@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
@@ -31,9 +32,14 @@ const tokenHex = addressHex(nileToken);
 export const nileConfigured = () =>
   Boolean(process.env.TATUM_TESTNET_API_KEY || process.env.TATUM_API_KEY);
 
+// Space RPC starts across concurrent invoices to stay within the testnet key's 3 RPS.
+let nextCallAt = 0;
 async function request(path: string, body: unknown) {
   const key = process.env.TATUM_TESTNET_API_KEY || process.env.TATUM_API_KEY;
   if (!key) throw new Error('Missing Tatum configuration');
+  const at = Math.max(nextCallAt, Date.now());
+  nextCallAt = at + 375;
+  await wait(Math.max(0, at - Date.now()));
   const r = await fetch('https://tron-nile.gateway.tatum.io/' + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-api-key': key },
@@ -109,16 +115,7 @@ export async function registerReceiver(strapi: Core.Strapi, input: unknown) {
     return nilePool(strapi);
   });
 }
-// Called inside the same transaction as invoice creation. A receiver is permanently tied to its first invoice.
-export async function reserveNile(strapi: Core.Strapi, reference: string, totalCents: number) {
-  const receiver = await strapi.db
-    .query(receivers)
-    .findOne({ where: { invoice: { $null: true } }, orderBy: { id: 'asc' } });
-  if (!receiver)
-    throw new errors.ValidationError('Добавьте свободный адрес TRON Nile в разделе продаж.');
-  if (await strapi.db.query(treasury).count({ where: { publicAddress: receiver.address } }))
-    throw new errors.ValidationError('Тестовый адрес используется в казначействе.');
-  let baseline;
+export async function nileReadiness(receiver: string = nileToken) {
   try {
     const [chain, raw, head] = await Promise.all([
       rpc('eth_chainId', []),
@@ -142,19 +139,35 @@ export async function reserveNile(strapi: Core.Strapi, reference: string, totalC
         address: '0x' + tokenHex,
         fromBlock: at,
         toBlock: at,
-        topics: ['0x' + transfer, null, '0x' + addressHex(receiver.address).padStart(64, '0')],
+        topics: ['0x' + transfer, null, '0x' + addressHex(receiver).padStart(64, '0')],
       },
     ]);
     if (!Array.isArray(check)) throw new Error('Nile log index unavailable');
-    baseline = {
-      tokenUnits: (BigInt(totalCents) * 10n ** (BigInt(raw) - 2n)).toString(),
-      nextBlock: head.number + 1,
+    return {
+      block: head.number,
+      blockTime: new Date(head.timestamp).toISOString(),
+      decimals: Number(BigInt(raw)),
     };
   } catch {
     throw new errors.ValidationError(
       'Tatum не подтвердил доступ к TRON Nile. Проверьте защищённый API-ключ и повторите.'
     );
   }
+}
+// Called inside the same transaction as invoice creation. A receiver is permanently tied to its first invoice.
+export async function reserveNile(strapi: Core.Strapi, reference: string, totalCents: number) {
+  const receiver = await strapi.db
+    .query(receivers)
+    .findOne({ where: { invoice: { $null: true } }, orderBy: { id: 'asc' } });
+  if (!receiver)
+    throw new errors.ValidationError('Добавьте свободный адрес TRON Nile в разделе продаж.');
+  if (await strapi.db.query(treasury).count({ where: { publicAddress: receiver.address } }))
+    throw new errors.ValidationError('Тестовый адрес используется в казначействе.');
+  const network = await nileReadiness(receiver.address);
+  const baseline = {
+    tokenUnits: (BigInt(totalCents) * 10n ** BigInt(network.decimals - 2)).toString(),
+    nextBlock: network.block + 1,
+  };
   const result = await strapi.db.query(receivers).updateMany({
     where: { id: receiver.id, invoice: { $null: true } },
     data: { invoice: reference },

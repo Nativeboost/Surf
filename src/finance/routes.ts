@@ -1,4 +1,4 @@
-import { guardNile, registerReceiver } from './nile';
+import { guardNile, nileReadiness, registerReceiver } from './nile';
 import { registerTopUpTariffs } from './top-up-settings';
 import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
@@ -45,6 +45,14 @@ export function registerFinance(strapi: Core.Strapi) {
         async handler(ctx: Context) {
           requireFinanceAdmin(ctx);
           ctx.body = await openTestSale(strapi, ctx.request.body ?? {});
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/sales/nile-rpc-check',
+        info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await nileReadiness();
         },
       },
       {

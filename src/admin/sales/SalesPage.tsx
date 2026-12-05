@@ -60,7 +60,14 @@ export default function SalesPage() {
   const [customer, setCustomer] = useState(''),
     [invoice, setInvoice] = useState<Sale>();
   const [nile,setNile] = useState(false), [receiver,setReceiver] = useState('');
-  const [poolMessage,setPoolMessage] = useState('');
+  const [poolMessage,setPoolMessage] = useState(''), [rpcMessage,setRpcMessage] = useState('');
+  async function verifyNile() {
+    setBusy(true); setError(''); setRpcMessage('');
+    try {
+      const {data} = await post<{block:number; decimals:number}>('/surf-finance/sales/nile-rpc-check',{});
+      setRpcMessage('Tatum подтвердил блок Nile №'+data.block+' и доступ к переводам USDT ('+data.decimals+' десятичных знаков).');
+    } catch (e) {setError(errorText(e));} finally {setBusy(false);}
+  }
   const retry = useRef<{ body: string; reference: string }>();
   const [params, setParams] = useSearchParams();
   const selectedRef = params.get('invoice');
@@ -260,6 +267,8 @@ export default function SalesPage() {
                 <h3>Адреса для TRON Nile</h3>
                 <p>Свободно адресов: {data.nile.available}. Каждый адрес закрепляется за одним счётом.</p>
                 <p>{data.nile.keyConfigured ? 'Доступ к Tatum проверяется при создании счёта.' : 'Добавьте TATUM_TESTNET_API_KEY в Cloudflare Worker Secrets.'}</p>
+                <button type="button" onClick={verifyNile} disabled={busy || !data.nile.keyConfigured}>Проверить Tatum RPC</button>
+                {rpcMessage && <p role="status">{rpcMessage}</p>}
                 <label>Публичный адрес отдельного тестового кошелька Nile
                   <input value={receiver} required maxLength={34} autoComplete="off" onChange={e=>setReceiver(e.target.value)}/>
                 </label>
