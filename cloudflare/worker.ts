@@ -33,24 +33,10 @@ export class SurfStrapi extends Container {
     }
   }
 
-  async issueVisitorInvoice(order: string): Promise<Response> {
-    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_JWT_SECRET), {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
-    const bytes = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode('surf-nile-guest-v1:' + order));
-    const mac = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
-    // Arm the scanner before committing the order, just like admin-created invoices.
-    const stamp = () => Date.now() + '/' + crypto.randomUUID();
-    await this.ctx.storage.put('nile-watch', stamp());
-    const reply = await this.forwardReady(new Request('https://cms.surf.cards/internal-nile-guest', {
-      method:'POST', headers:{'X-Surf-Nile-Order':order, 'X-Surf-Nile-Mac':mac}
-    }));
-    if (reply.ok) await this.ctx.storage.put('nile-watch', stamp());
-    return reply;
-  }
-
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path === "/internal-nile-scan" || path === "/internal-nile-guest") return new Response(null,{status:404});
-    const nileOrder = path === "/surf-finance/sales/nile" || path === "/surf-finance/sales/nile-first-invoice";
+    if (path === "/internal-nile-scan") return new Response(null,{status:404});
+    const nileOrder = path === "/internal-nile-guest" || path === "/surf-finance/sales/nile" || path === "/surf-finance/sales/nile-first-invoice";
     if (!nileOrder || request.method !== "POST") return this.forwardReady(request);
     const stamp = () => Date.now() + "/" + crypto.randomUUID();
     await this.ctx.storage.put("nile-watch",stamp());
@@ -101,6 +87,7 @@ export class SurfStrapi extends Container {
 
 interface SurfEnv {
   SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
+  ADMIN_JWT_SECRET: string;
   NILE_VISITOR_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
 }
 
@@ -156,13 +143,17 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
   }
   const order = new TextDecoder().decode(bytes.subarray(0, used));
   if (!/^(virtual-card|apple-google-pay)\|([1-9][0-9]?|100)\|[0-9a-f]{64}$/.test(order)) return fail('invalid', 400);
-  const response = await env.SURF_STRAPI.getByName('cms').issueVisitorInvoice(order);
-  if (!response.ok) {
-    let code = 'unavailable';
-    try { if ((await response.json() as {code?:string}).code === 'wallet_pending') code = 'wallet_pending'; } catch { /* No backend detail is public. */ }
-    return fail(code, 503);
-  }
-  return new Response(response.body, {headers:{...headers, 'Content-Type':'application/json'}});
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.ADMIN_JWT_SECRET), {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
+  const digest = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('surf-nile-guest-v1:' + order));
+  const mac = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('');
+  const response = await env.SURF_STRAPI.getByName('cms').fetch(new Request('https://cms.surf.cards/internal-nile-guest', {
+    method:'POST', headers:{'X-Surf-Nile-Order':order, 'X-Surf-Nile-Mac':mac}
+  }));
+  if (!response.ok) return fail(response.status === 404 ? 'service_updating' : 'network_unavailable', 503);
+  const result = await response.json() as {code?:string; checkoutUrl?:string};
+  if (result.code === 'wallet_pending') return fail('wallet_pending', 503);
+  if (!result.checkoutUrl) return fail('network_unavailable', 503);
+  return Response.json({checkoutUrl:result.checkoutUrl}, {headers});
 }
 
 export default {
@@ -217,6 +208,7 @@ export default {
     if (host !== "cms.surf.cards") {
       return new Response("Not found", { status: 404 });
     }
+    if (url.pathname === '/internal-nile-guest') return new Response(null, {status:404});
     if (request.method === "TRACE") {
       return new Response("Method not allowed", { status: 405 });
     }
