@@ -1,0 +1,50 @@
+/**
+ * Experimental Cloudflare Containers adapter for the Strapi admin.
+ *
+ * SECURITY: Do not configure a public route until Cloudflare Access has an
+ * allowlist/MFA policy covering the entire cms.surf.cards hostname.
+ * workers_dev=false in Wrangler prevents the default public workers.dev URL.
+ *
+ * The payment monitor must run independently from this on-demand admin
+ * container: this container can sleep, restart, or be redeployed.
+ */
+import { Container } from "@cloudflare/containers";
+import { env } from "cloudflare:workers";
+
+export class SurfStrapi extends Container {
+  defaultPort = 1337;
+  sleepAfter = "10m";
+
+  // Secrets are injected through Cloudflare Worker Secrets, never committed.
+  envVars = {
+    NODE_ENV: "production",
+    HOST: "0.0.0.0",
+    PORT: "1337",
+    PUBLIC_URL: "https://cms.surf.cards",
+    TRUST_PROXY: "true",
+    DATABASE_CLIENT: "postgres",
+    DATABASE_URL: env.DATABASE_URL,
+    DATABASE_SSL: "true",
+    APP_KEYS: env.APP_KEYS,
+    API_TOKEN_SALT: env.API_TOKEN_SALT,
+    ADMIN_JWT_SECRET: env.ADMIN_JWT_SECRET,
+    TRANSFER_TOKEN_SALT: env.TRANSFER_TOKEN_SALT,
+    JWT_SECRET: env.JWT_SECRET,
+    ENCRYPTION_KEY: env.ENCRYPTION_KEY,
+  };
+}
+
+interface SurfEnv {
+  SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
+}
+
+export default {
+  async fetch(request: Request, env: SurfEnv): Promise<Response> {
+    // Only configure this Worker behind a correctly enforced Cloudflare
+    // Access application. A JWT header check alone is NOT authorization.
+    if (request.method === "TRACE") {
+      return new Response("Method not allowed", { status: 405 });
+    }
+    return env.SURF_STRAPI.getByName("cms").fetch(request);
+  },
+};
