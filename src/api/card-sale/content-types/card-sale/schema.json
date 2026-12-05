@@ -11,6 +11,7 @@
   "attributes": {
     "reference": { "type": "string", "required": true, "unique": true },
     "customerRef": { "type": "string", "required": true },
+    "cardholderEmail": { "type": "email", "private": true },
     "product": {
       "type": "relation",
       "relation": "manyToOne",

@@ -1,7 +1,7 @@
 import { ensureManagedNileSource } from './nile-addresses';
 import { nilePool, nileToken, reserveNile } from './nile';
 import { checkoutLink } from './customer-invoice';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 
@@ -11,6 +11,22 @@ const orderId = 'api::card-order.card-order';
 const walletId = 'api::treasury-wallet.treasury-wallet';
 export const salesNetworks = ['ETHEREUM', 'BNB', 'ARBITRUM', 'SOLANA', 'TRON'] as const;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function normalizeCardholderEmail(value: unknown) {
+  if (typeof value !== 'string' || value.length > 260 || /[\x00-\x1f\x7f]/.test(value)) return null;
+  const email = value.trim();
+  const parts = email.split('@');
+  if (parts.length !== 2 || email.length > 254) return null;
+  const [local, domain] = parts;
+  if (!/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}$/.test(local) ||
+      local.startsWith('.') || local.endsWith('.') || local.includes('..') || !domain.includes('.') ||
+      !domain.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) return null;
+  return local + '@' + domain.toLowerCase();
+}
+
+export class CardholderEmailRequired extends errors.ValidationError {
+  constructor() { super('Укажите email владельца карты.'); }
+}
 
 async function paidCounts(strapi: Core.Strapi, uid: typeof saleId | typeof orderId) {
   const metadata = strapi.db.metadata.get(uid);
@@ -27,7 +43,9 @@ async function paidCounts(strapi: Core.Strapi, uid: typeof saleId | typeof order
     .connection({ sale: metadata.tableName })
     .join({ link: link.name }, 'link.' + link.joinColumn.name, 'sale.id')
     .select({ productId: productColumn })
-    .countDistinct({ buyers: 'sale.customer_ref' })
+    .select(uid === saleId
+      ? strapi.db.connection.raw('count(distinct coalesce(lower(??), ??)) as ??', ['sale.cardholder_email', 'sale.customer_ref', 'buyers'])
+      : strapi.db.connection.raw('count(distinct ??) as ??', ['sale.customer_ref', 'buyers']))
     .count({ purchases: 'sale.id' })
     .groupBy(productColumn);
   if (uid === saleId) query.whereNotNull('sale.paid_at');
@@ -53,6 +71,7 @@ function present(strapi: Core.Strapi, sale: Record<string, unknown>) {
     reference: sale.reference,
     checkoutUrl: checkoutLink(strapi, String(sale.reference), sale.checkoutMode === 'tron_nile'),
     customerRef: sale.customerRef,
+    cardholderEmail: sale.cardholderEmail ?? null,
     productName: sale.productName,
     totalCents: sale.totalCents,
     quantity: sale.quantity,
@@ -100,9 +119,14 @@ export async function salesOverview(strapi: Core.Strapi, page = 1) {
     page,
   };
 }
-export async function openTestSale(strapi: Core.Strapi, input: Record<string, unknown> = {}, checkoutMode: 'simulation' | 'tron_nile' = 'simulation', automaticWallet = false) {
+export async function openTestSale(strapi: Core.Strapi, input: Record<string, unknown> = {}, checkoutMode: 'simulation' | 'tron_nile' = 'simulation', automaticWallet = false, requireEmail = false) {
   const nile = checkoutMode === 'tron_nile';
-  const { reference, customerRef, slug, network, quantity } = input;
+  const { reference, slug, network, quantity } = input;
+  const email = normalizeCardholderEmail(input.cardholderEmail);
+  if (input.cardholderEmail !== undefined && !email)
+    throw new errors.ValidationError('Проверьте email владельца карты.');
+  const customerRef = input.customerRef ?? (email && 'holder-' + createHmac('sha256', strapi.config.get<string[]>('server.app.keys')[0])
+    .update('surf-cardholder:' + email.toLowerCase()).digest('hex').slice(0,32));
   if (
     typeof reference !== 'string' ||
     !uuid.test(reference) ||
@@ -130,6 +154,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
       if (
         (prior.checkoutMode ?? 'simulation') !== checkoutMode ||
         prior.customerRef !== customerRef ||
+        (email && prior.cardholderEmail !== email) ||
         prior.product?.slug !== slug ||
         prior.network !== network ||
         prior.quantity !== quantity
@@ -137,6 +162,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
         throw new errors.ValidationError('Номер запроса уже использован для другого заказа.');
       return present(strapi, prior);
     }
+    if (requireEmail && !email) throw new CardholderEmailRequired();
     const product = await strapi.db.query(productId).findOne({ where: { slug } });
     if (!product || product.availability !== 'available')
       throw new errors.ValidationError('Этот продукт недоступен для заказа.');
@@ -169,6 +195,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
       data: {
         reference,
         customerRef,
+        ...(email ? {cardholderEmail: email} : {}),
         product: product.documentId,
         productName: product.name,
         quantity,
@@ -188,6 +215,16 @@ export async function getTestSale(strapi: Core.Strapi, reference: string) {
   const sale = await strapi.db.query(saleId).findOne({ where: { reference } });
   if (!sale) throw new errors.NotFoundError('Тестовый заказ не найден.');
   return present(strapi, sale);
+}
+
+export async function attachCardholderEmail(strapi: Core.Strapi, reference: string, value: unknown) {
+  const email = normalizeCardholderEmail(value);
+  if (!uuid.test(reference) || !email) throw new errors.ValidationError('Проверьте заказ и email владельца.');
+  const store = strapi.db.query(saleId);
+  await store.updateMany({ where: { reference, cardholderEmail: { $null: true } }, data: { cardholderEmail: email } });
+  const sale = await getTestSale(strapi, reference);
+  if (sale.cardholderEmail !== email) throw new errors.ValidationError('В этом заказе уже указан другой email.');
+  return sale;
 }
 
 // Both admin workflows use one matcher. Only the address from the simulated receipt selects an invoice.

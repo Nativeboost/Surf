@@ -123,16 +123,16 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
   const fail = (code: string, status: number) => Response.json({code}, {status, headers});
   if (request.method !== 'POST') return fail('method', 405);
   if (request.headers.get('Origin') !== 'https://surf.cards') return fail('origin', 403);
-  // Plain text with a fixed maximum size avoids streaming unbounded public JSON.
-  if (!request.headers.get('Content-Type')?.startsWith('text/plain')) return fail('invalid', 415);
+  const type = request.headers.get('Content-Type')?.split(';')[0];
+  if (type !== 'application/json' && type !== 'text/plain') return fail('invalid', 415);
   const size = request.headers.get('Content-Length');
-  if (size !== null && (!/^\d+$/.test(size) || Number(size) > 128)) return fail('invalid', 400);
+  if (size !== null && (!/^\d+$/.test(size) || Number(size) > 1024)) return fail('invalid', 400);
   const ip = request.headers.get('CF-Connecting-IP');
   if (!ip || !(await env.NILE_VISITOR_LIMIT.limit({key:'nile-guest:' + ip})).success)
     return Response.json({code:'limited'}, {status:429, headers:{...headers, 'Retry-After':'60'}});
   const reader = request.body?.getReader();
   if (!reader) return fail('invalid', 400);
-  const bytes = new Uint8Array(128);
+  const bytes = new Uint8Array(1024);
   let used = 0;
   for (;;) {
     const {done, value} = await reader.read();
@@ -141,11 +141,28 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
     bytes.set(value, used); used += value.length;
   }
   const order = new TextDecoder().decode(bytes.subarray(0, used));
-  if (!/^(virtual-card|apple-google-pay)\|([1-9][0-9]?|100)\|[0-9a-f]{64}$/.test(order)) return fail('invalid', 400);
-  const [slug, quantity, nonce] = order.split('|');
+  let input;
+  if (type === 'text/plain') {
+    const [slug, qty, nonce, ...extra] = order.split('|');
+    if (extra.length) return fail('invalid', 400);
+    input = {slug, quantity: Number(qty), nonce};
+  } else {
+    try { input = JSON.parse(order); } catch { return fail('invalid', 400); }
+  }
+  if (!input || !['virtual-card','apple-google-pay'].includes(input.slug) ||
+      !Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 100 ||
+      typeof input.nonce !== 'string' || !/^[a-f0-9]{64}$/.test(input.nonce)) return fail('invalid', 400);
+  const {slug, quantity, nonce, cardholderEmail} = input;
+  if (cardholderEmail !== undefined && (typeof cardholderEmail !== 'string' || cardholderEmail.length > 260))
+    return fail('invalid_email', 422);
   const response = await env.SURF_STRAPI.getByName('cms').fetch(new Request('https://cms.surf.cards/surf-nile-guest-invoice', {
-    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({slug, quantity:Number(quantity), nonce})
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({slug, quantity, nonce, cardholderEmail})
   }));
+  if (response.status === 422) {
+    const error = await response.json() as {code?: string};
+    return fail(error.code === 'email_required' ? 'email_required' : 'invalid_email', 422);
+  }
+  if (response.status === 400) return fail('invalid_order', 400);
   if (!response.ok) return fail(response.status === 404 ? 'service_updating' : 'network_unavailable', 503);
   const result = await response.json() as {code?:string; checkoutUrl?:string};
   if (result.code === 'wallet_pending') return fail('wallet_pending', 503);

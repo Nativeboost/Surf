@@ -23,6 +23,7 @@ export type Sale = {
   receiptRef?: string;
   expiresAt?: string;
   customerRef: string;
+  cardholderEmail: string | null;
   productName: string;
   quantity: number;
   network: string;
@@ -60,6 +61,7 @@ export default function SalesPage() {
     [chain, chooseChain] = useState('ETHEREUM');
   const [customer, setCustomer] = useState(''),
     [invoice, setInvoice] = useState<Sale>();
+  const [legacyEmail, setLegacyEmail] = useState('');
   const [params, setParams] = useSearchParams();
   const [walletSetup, setWalletSetup] = useState(false);
   const [walletCheck, setWalletCheck] = useState<{reference: string; message: string}>();
@@ -92,6 +94,7 @@ export default function SalesPage() {
     return () => ctrl.abort();
   }, [get, selectedRef]);
   function selectInvoice(sale: Sale) {
+    setLegacyEmail('');
     setInvoice(sale);
     setParams({invoice:sale.reference}, {replace:true});
   }
@@ -122,7 +125,7 @@ export default function SalesPage() {
   async function order(e: React.FormEvent) {
     e.preventDefault();
     if (!product || !network || busy) return;
-    const payload = { slug, quantity, network, customerRef: customer.trim() };
+    const payload = { slug, quantity, network, cardholderEmail: customer.trim() };
     const body = JSON.stringify([nile,payload]);
     if (retry.current?.body !== body) retry.current = { body, reference: crypto.randomUUID() };
     setBusy(true);
@@ -141,6 +144,16 @@ export default function SalesPage() {
     } finally {
       setBusy(false);
     }
+  }
+  async function saveLegacyEmail(event: React.FormEvent) {
+    event.preventDefault();
+    if (!invoice || busy) return;
+    setBusy(true); setError('');
+    try {
+      const {data} = await post<Sale>('/surf-finance/sales/test/' + invoice.reference + '/cardholder', {cardholderEmail: legacyEmail.trim()});
+      selectInvoice(data);
+      refresh(n => n + 1);
+    } catch (e) {setError(errorText(e));} finally {setBusy(false);}
   }
   async function addReceiver(e: React.FormEvent) {
     e.preventDefault();
@@ -244,12 +257,13 @@ export default function SalesPage() {
                   </select>
                 </label>
                 <label>
-                  Тестовый покупатель
+                  Email владельца карт в заказе
                   <input
                     required
-                    pattern="[A-Za-z0-9_\-]{1,64}"
-                    maxLength={64}
-                    placeholder="customer-01"
+                    type="email"
+                    autoComplete="off"
+                    maxLength={254}
+                    placeholder="client@example.com"
                     value={customer}
                     onChange={(e) => setCustomer(e.target.value)}
                   />
@@ -331,6 +345,8 @@ export default function SalesPage() {
                 <h2>{invoice.productName}</h2>
                 <strong className={'sc-badge ' + invoice.paymentStatus}>{invoice.badge}</strong>
                 <dl>
+                  <dt>Email владельца карты</dt>
+                  <dd>{invoice.cardholderEmail || 'Не указан'}</dd>
                   <dt>Статус оплаты</dt>
                   <dd>{invoice.paidAt ? 'Оплачен' : 'Не оплачен'}</dd>
                   <dt>Сумма · {invoice.quantity} шт.</dt>
@@ -338,6 +354,10 @@ export default function SalesPage() {
                   <dt>Сеть</dt>
                   <dd>{invoice.checkoutMode === 'tron_nile' ? 'TRON Nile · тестовый USDT' : labels[invoice.network]}</dd>
                 </dl>
+                {!invoice.cardholderEmail && <form onSubmit={saveLegacyEmail}>
+                  <label>Указать email для этого заказа<input type="email" autoComplete="off" maxLength={254} required value={legacyEmail} onChange={e => setLegacyEmail(e.target.value)}/></label>
+                  <button type="submit" disabled={busy}>Сохранить email</button>
+                </form>}
                 <a href={invoice.checkoutUrl} target="_blank" rel="noreferrer" className="sc-pay-link">Открыть шаг оплаты на surf.cards ↗</a>
                 {invoice.paidAt ? (
                   <p>Оплачен {new Date(invoice.paidAt).toLocaleString('ru-RU')}</p>
@@ -368,7 +388,7 @@ export default function SalesPage() {
                 <table>
                   <thead>
                     <tr>
-                      {['Продукт', 'Покупатель', 'Сеть', 'Количество', 'Сумма', 'Оплата', ''].map(
+                      {['Продукт', 'Покупатель · email', 'Сеть', 'Количество', 'Сумма', 'Оплата', ''].map(
                         (h, i) => (
                           <th key={i}>{h}</th>
                         )
@@ -379,7 +399,7 @@ export default function SalesPage() {
                     {data.sales.map((s) => (
                       <tr key={s.reference}>
                         <td>{s.productName}</td>
-                        <td>{s.customerRef}</td>
+                        <td>{s.cardholderEmail || 'Не указан'}</td>
                         <td>{s.checkoutMode === 'tron_nile' ? 'TRON Nile' : labels[s.network]}</td>
                         <td>{s.quantity}</td>
                         <td>{dollars.format(s.totalCents / 100)}</td>

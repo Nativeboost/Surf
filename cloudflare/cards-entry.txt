@@ -125,7 +125,7 @@
   );
   const style = document.createElement('style');
   style.textContent =
-    '[data-surf-obsolete]{display:none!important}.surf-nile-panel{display:grid;gap:10px}.surf-nile-panel [hidden]{display:none!important}.surf-nile-panel h2{margin:0}.surf-nile-panel small,.surf-nile-panel label{font-size:12px}.surf-nile-transfer{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.surf-nile-transfer img{width:128px;height:128px;background:white;image-rendering:pixelated}.surf-nile-fields{flex:1;min-width:min(220px,100%)}.surf-nile-fields label,.surf-nile-fields dl{display:block}.surf-nile-copy{display:flex;gap:4px;border:1px solid #ddd;border-radius:7px}.surf-nile-copy input{min-width:0;width:100%;padding:8px;border:0;background:transparent;color:inherit}.surf-nile-panel button{cursor:pointer;padding:6px 10px;color:#5343ae;background:#f5f2fd;border:0;border-radius:6px}.surf-nile-fields dl>div{display:flex;justify-content:space-between;gap:10px;font-size:12px}.surf-nile-fields dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}.surf-nile-status{font-size:13px}.surf-nile-panel .surf-nile-code{font:11px monospace;overflow-wrap:anywhere}';
+    '[data-surf-obsolete]{display:none!important}.surf-nile-panel{display:grid;gap:10px}.surf-nile-panel [hidden]{display:none!important}.surf-nile-panel h2{margin:0}.surf-nile-panel small,.surf-nile-panel label{font-size:12px}.surf-nile-transfer{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.surf-nile-email{margin:16px 0;display:grid;gap:8px;max-width:380px}.surf-nile-email[hidden]{display:none}.surf-nile-email input{box-sizing:border-box;display:block;width:100%;padding:9px;border:1px solid #ccc;border-radius:6px}.surf-nile-transfer img{width:128px;height:128px;background:white;image-rendering:pixelated}.surf-nile-fields{flex:1;min-width:min(220px,100%)}.surf-nile-fields label,.surf-nile-fields dl{display:block}.surf-nile-copy{display:flex;gap:4px;border:1px solid #ddd;border-radius:7px}.surf-nile-copy input{min-width:0;width:100%;padding:8px;border:0;background:transparent;color:inherit}.surf-nile-panel button{cursor:pointer;padding:6px 10px;color:#5343ae;background:#f5f2fd;border:0;border-radius:6px}.surf-nile-fields dl>div{display:flex;justify-content:space-between;gap:10px;font-size:12px}.surf-nile-fields dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}.surf-nile-status{font-size:13px}.surf-nile-panel .surf-nile-code{font:11px monospace;overflow-wrap:anywhere}';
   document.head.append(style);
   function mountPanel(host) {
     unmount();
@@ -141,12 +141,14 @@
   function showTest(host) {
     const root = mountPanel(host);
     root.innerHTML =
-      '<h2 data-field="headline">Preparing invoice…</h2><small>USDT · TRC-20 · TRON Nile testnet</small><div class="surf-nile-transfer" hidden><img alt="QR for this order’s TRON Nile receiving address"><div class="surf-nile-fields"><label>Send to this address<div class="surf-nile-copy"><input aria-label="Test receiving address" readonly spellcheck="false"><button type="button">Copy</button></div></label><dl><div><dt>Exact amount</dt><dd data-field="amount"></dd></div><div><dt>Invoice expires in</dt><dd data-field="time"></dd></div></dl></div></div><p class="surf-nile-status" role="status"></p><code class="surf-nile-code"></code><button data-retry type="button" hidden>Try again</button>';
+      '<h2 data-field="headline">Preparing invoice…</h2><small>USDT · TRC-20 · TRON Nile testnet</small><div class="surf-nile-transfer" hidden><img alt="QR for this order’s TRON Nile receiving address"><div class="surf-nile-fields"><label>Send to this address<div class="surf-nile-copy"><input aria-label="Test receiving address" readonly spellcheck="false"><button type="button">Copy</button></div></label><dl><div><dt>Exact amount</dt><dd data-field="amount"></dd></div><div><dt>Invoice expires in</dt><dd data-field="time"></dd></div></dl></div></div><form class="surf-nile-email" hidden><label>Cardholder email<input type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label><small>This email applies to every card in this order.</small><button type="submit">Show payment QR</button></form><p class="surf-nile-status" role="status"></p><code class="surf-nile-code"></code><button data-retry type="button" hidden>Try again</button>';
     const field = (id) => root.querySelector('[data-field="' + id + '"]');
     const group = root.querySelector('.surf-nile-transfer'),
       status = root.querySelector('[role=status]'),
       retry = root.querySelector('[data-retry]');
-    const address = root.querySelector('input'),
+    const emailForm = root.querySelector('.surf-nile-email');
+    const emailInput = emailForm.querySelector('input');
+    const address = root.querySelector('.surf-nile-copy input'),
       copy = root.querySelector('.surf-nile-copy button'),
       img = root.querySelector('img');
     const order = attempt;
@@ -187,7 +189,7 @@
         address.select();
       }
     };
-    async function load() {
+    async function load(cardholderEmail) {
       stop();
       controller = new AbortController();
       const signal = controller.signal;
@@ -199,16 +201,25 @@
           method: 'POST',
           credentials: 'omit',
           cache: 'no-store',
-          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
-          body: [order.slug, order.quantity, order.nonce].join('|'),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({slug: order.slug, quantity: order.quantity, nonce: order.nonce, cardholderEmail}),
           signal,
         });
+        if (issued.status === 422) {
+          const error = await issued.json();
+          setText(field('headline'), 'Cardholder email');
+          setText(status, error.code === 'invalid_email' ? 'Enter a valid email address.' : '');
+          emailForm.hidden = false;
+          return;
+        }
         if (!issued.ok)
           throw new Error(
             issued.status === 429
               ? 'Too many requests. Try again in one minute.'
               : 'The test payment service is temporarily unavailable.',
           );
+        emailForm.hidden = true;
+        emailInput.value = '';
         const link = new URL((await issued.json()).checkoutUrl),
           token = link.hash.slice(1);
         if (
@@ -319,7 +330,14 @@
         }
       }
     }
-    retry.onclick = load;
+    async function submitEmail() {
+      const button = emailForm.querySelector('button');
+      if (button.disabled) return;
+      button.disabled = true;
+      try { await load(emailInput.value.trim()); } finally { button.disabled = false; }
+    }
+    emailForm.onsubmit = (event) => { event.preventDefault(); submitEmail(); };
+    retry.onclick = () => emailForm.hidden ? load() : emailForm.requestSubmit();
     load();
   }
   function mount() {

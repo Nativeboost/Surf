@@ -92,15 +92,20 @@
         url.hash = 'request=' + nonce;
         history.replaceState(null, '', url.href);
       }
-      async function issue() {
+      async function issue(cardholderEmail) {
         el('retry-order').hidden = true;
         notice('Preparing your TRON Nile test invoice…');
         try {
           const reply = await fetch('/dashboard/cards/pay-test/new', {
-            method:'POST', headers:{'Content-Type':'text/plain;charset=UTF-8'},
-            body:product + '|' + quantity + '|' + nonce, credentials:'omit', cache:'no-store', signal:AbortSignal.timeout(90000),
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({slug:product, quantity, nonce, cardholderEmail}), credentials:'omit', cache:'no-store', signal:AbortSignal.timeout(90000),
           });
           const result = await reply.json();
+          if (reply.status === 422) {
+            el('cardholder-form').hidden = false;
+            notice(result.code === 'invalid_email' ? 'Enter a valid email address.' : '');
+            return;
+          }
           if (!reply.ok) {
             if (result.code === 'wallet_pending') throw new Error('Surf’s TRON Nile test wallet is not connected yet. No receiving address has been issued.');
             if (reply.status === 429) throw new Error('Too many requests. Try again in one minute.');
@@ -116,7 +121,14 @@
           el('retry-order').hidden = false;
         }
       }
-      el('retry-order').addEventListener('click', issue);
+      el('cardholder-form').addEventListener('submit', async event => {
+        event.preventDefault();
+        const submit = el('cardholder-form').querySelector('button');
+        if (submit.disabled) return;
+        submit.disabled = true;
+        try { await issue(el('cardholder-email').value.trim()); } finally { submit.disabled = false; }
+      });
+      el('retry-order').addEventListener('click', () => el('cardholder-form').hidden ? issue() : el('cardholder-form').requestSubmit());
       issue();
     } else {
       el('ticket-form').addEventListener('submit', event => {

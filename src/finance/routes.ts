@@ -5,7 +5,7 @@ import { registerTopUpTariffs } from './top-up-settings';
 import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
 import { custodyStatus, guardTreasuryPairs } from './custody';
-import { getTestSale, matchTestReceipt, openTestSale, salesOverview, settleTestSale } from './sales';
+import { attachCardholderEmail, getTestSale, matchTestReceipt, openTestSale, salesOverview, settleTestSale } from './sales';
 import { importUsdtReceivers } from './import-receivers';
 import { readProvider } from './provider';
 
@@ -46,7 +46,7 @@ export function registerFinance(strapi: Core.Strapi) {
         config: { policies: ['admin::isAuthenticatedAdmin'] },
         async handler(ctx: Context) {
           requireFinanceAdmin(ctx);
-          ctx.body = await openTestSale(strapi, ctx.request.body ?? {});
+          ctx.body = await openTestSale(strapi, ctx.request.body ?? {}, 'simulation', false, true);
         },
       },
       {
@@ -100,7 +100,15 @@ export function registerFinance(strapi: Core.Strapi) {
         info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
         async handler(ctx: Context) {
           requireFinanceAdmin(ctx);
-          ctx.body = await openTestSale(strapi, ctx.request.body ?? {}, 'tron_nile', true);
+          ctx.body = await openTestSale(strapi, ctx.request.body ?? {}, 'tron_nile', true, true);
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/sales/test/:reference/cardholder',
+        info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await attachCardholderEmail(strapi, ctx.params.reference, ctx.request.body?.cardholderEmail);
         },
       },
       {

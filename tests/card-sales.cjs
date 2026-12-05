@@ -16,6 +16,7 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
     quantity: 2,
     network,
     customerRef,
+    cardholderEmail: customerRef + '@example.test',
   });
   const pay = (sale, overrides = {}) =>
     post('/test/' + sale.reference + '/confirm', {
@@ -68,7 +69,7 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
       assert.equal(saved.status,200);
       assert.equal((await saved.json()).available,1);
     }
-    assert.equal((await post('/nile',newOrder('TRON'))).status,400);
+    assert.equal((await post('/nile',{...newOrder('TRON'),network:'ETHEREUM'})).status,400);
     const orders = [];
     for (const network of data.networks) {
       const input = newOrder(network);
@@ -101,6 +102,18 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
     assert.match(Buffer.from(left.qr.split(',')[1],'base64').toString(), /<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
     assert.notEqual(left.qr,right.qr);
     assert.equal(Object.hasOwn(left,'customerRef'),false);
+    assert.equal(Object.hasOwn(left,'cardholderEmail'),false);
+    const missing = newOrder('TRON');
+    delete missing.cardholderEmail;
+    assert.equal((await post('/test',missing)).status,400);
+    const legacyRef = randomUUID();
+    await create('card-sale',{customerRef:'legacy',quantity:2,network:'TRON',reference:legacyRef,product:product.documentId,productName:product.name,
+      totalCents:9800,testDestination:'TEST-TRON-'+randomUUID()});
+    const legacy = '/test/' + legacyRef + '/cardholder';
+    assert.equal((await fetch(root + legacy, {method:'POST'})).status,401);
+    assert.equal((await post(legacy,{cardholderEmail:'cust'})).status,400);
+    assert.equal((await (await post(legacy,{cardholderEmail:'legacy@EXAMPLE.TEST'})).json()).cardholderEmail,'legacy@example.test');
+    assert.equal((await post(legacy,{cardholderEmail:'someone-else@example.test'})).status,400);
     assert.equal(Object.hasOwn(left,'treasuryWallet'),false);
     assert.equal((await portal(second,second.reference)).status,404);
     assert.equal((await portal(second,new URL(orders[0].checkoutUrl).hash.slice(1).replace(orders[0].reference,second.reference))).status,404);
@@ -150,17 +163,39 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
     assert.equal((await guest({slug:'physical-card',quantity:1,nonce:'a'.repeat(64)})).status,400);
     assert.equal((await post('/nile-first-invoice',{account:fixture.account,firstAddress:fixture.addresses[1],reference:randomUUID()})).status,400);
     assert.equal((await post('/nile-account',{account:fixture.account,firstAddress:fixture.addresses[1]})).status,400);
-    for (const account of [fixture.account,fixture.tpub]) {
-      const saved = await post('/nile-account',{account,firstAddress:fixture.addresses[0]});
-      assert.equal(saved.status,200);
-      assert.deepEqual(await saved.json(),{automatic:true});
-    }
+    const input = {slug:'apple-google-pay', quantity:2, nonce:'b'.repeat(64)};
+    assert.equal((await guest(input)).status,422);
+    assert.equal((await guest({...input,cardholderEmail:'cust'})).status,422);
+    const results = await Promise.all([input,input,{...input,nonce:'c'.repeat(64)}].map(data =>
+      guest({...data,cardholderEmail:'guest@example.test'})));
+    const links = await Promise.all(results.map(async r => {
+      assert.equal(r.status,200);
+      const result = await r.json();
+      assert.deepEqual(Object.keys(result),['checkoutUrl']);
+      return result.checkoutUrl;
+    }));
+    assert.equal(links[0],links[1]);
+    assert.equal((await (await guest(input)).json()).checkoutUrl,links[0]);
+    assert.equal((await guest({...input,cardholderEmail:'other@example.test'})).status,400);
+    assert.notEqual(links[0],links[2]);
+    const views = await Promise.all([links[0],links[2]].map(async link => {
+      const r = await fetch(base+'/sandbox-invoice-view',{headers:{Authorization:'Bearer '+new URL(link).hash.slice(1)}});
+      assert.equal(r.status,200);
+      return r.json();
+    }));
+    assert.notEqual(views[0].address,views[1].address);
+    assert.equal(views[0].network,'TRON_NILE');
+    assert.equal(views[0].totalCents,11800);
+    assert.equal(Object.hasOwn(views[0],'cardholderEmail'),false);
+    assert.equal((await post('/nile-account',{account:fixture.account,firstAddress:fixture.addresses[0]})).status,400);
   }
   const snapshot = await board();
   assert.equal(snapshot.nile.automatic,true);
   assert.ok(!JSON.stringify(snapshot).includes(fixture.account));
   assert.deepEqual(product.test, { buyers: 2, purchases: 3 });
   assert.deepEqual(product.live, { buyers: 1, purchases: 2 });
-  assert.equal(report.sales.filter((s) => s.paymentStatus === 'unpaid').length, 3);
+  assert.equal(snapshot.sales.filter(s => s.cardholderEmail === 'guest@example.test').length,2);
+  assert.equal(snapshot.sales.filter(s => s.cardholderEmail === 'legacy@example.test').length,1);
+  assert.equal(snapshot.sales.filter((s) => s.paymentStatus === 'unpaid').length, 6);
   assert.equal(report.sales.filter((s) => s.badge === 'Active').length, 3);
 };

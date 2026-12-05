@@ -107,8 +107,11 @@ jobs:
           node tests/finance-persistence.cjs setup
           test "$(sql 'select count(*) from surf_card_products')" = 3
           test "$(sql "select count(*) from surf_card_products where (name,price_usd,availability) in (('Virtual Card',49,'available'),('Apple & Google Pay',59,'available'),('Physical Crypto Card',450,'coming_soon'))")" = 3
+          test "$(sql 'select count(*) from surf_nile_address_sources where sealed_entropy is not null')" = 1
+          sql 'select reference, test_destination from surf_sandbox_card_sales order by reference' > /tmp/invoices-before
           sql 'select document_id from surf_card_products order by slug' > /tmp/catalog-before
           docker rm -f cms
           start_cms false
           node tests/finance-persistence.cjs verify
+          sql 'select reference, test_destination from surf_sandbox_card_sales order by reference' | diff /tmp/invoices-before -
           sql 'select document_id from surf_card_products order by slug' | diff /tmp/catalog-before -
