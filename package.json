@@ -4,6 +4,7 @@
   "private": true,
   "description": "A Strapi application",
   "scripts": {
+    "prebuild": "node scripts/check-admin-runtime.cjs",
     "build": "strapi build",
     "issuer:check": "node scripts/check-issuer.cjs",
     "finance:demo": "node scripts/finance-demo.cjs",
@@ -24,6 +25,7 @@
     "@trustwallet/wallet-core": "4.10.0",
     "better-sqlite3": "12.11.1",
     "jsqr": "1.4.0",
+    "pg": "8.16.3",
     "qrcode.react": "4.2.0",
     "react": "^18.0.0",
     "react-dom": "^18.0.0",
