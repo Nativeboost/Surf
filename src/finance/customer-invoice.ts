@@ -60,6 +60,7 @@ export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQ
         )
       : null;
   return {
+    invoiceCode: 'SC-' + reference,
     productName: sale.productName,
     quantity: sale.quantity,
     totalCents: sale.totalCents,

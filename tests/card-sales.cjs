@@ -84,6 +84,7 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
     assert.equal(new URL(orders[0].checkoutUrl).pathname,'/dashboard/cards/pay-test/');
     assert.equal(left.address,orders[0].testDestination);
     assert.equal(left.state,'awaiting');
+    assert.equal(left.invoiceCode,'SC-'+orders[0].reference);
     assert.equal(left.purpose,'card_purchase');
     assert.match(left.qr,/^data:image\/svg\+xml;base64,/);
     assert.match(Buffer.from(left.qr.split(',')[1],'base64').toString(), /<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);

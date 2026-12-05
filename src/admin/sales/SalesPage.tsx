@@ -174,7 +174,7 @@ export default function SalesPage() {
           <section className="sf-card sc-checkout">
             <div>
               <h2>Тестовая покупка</h2>
-              <p>01 Карта → 02 Оплата → 03 Готово</p>
+              <p>01 Карта → 02 Сеть → 03 Оплата</p>
               <form onSubmit={order}>
                 <label>
                   Продукт

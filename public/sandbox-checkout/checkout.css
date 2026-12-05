@@ -22,3 +22,5 @@ dl{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:9px;font
 label{font-size:.88rem}.copy{border:1px solid #d8d4df;border-radius:7px;margin:6px 0 15px;overflow:hidden}.copy input{flex:1;min-width:0;width:100%;padding:9px;border:0;font:inherit;font-size:.84rem}.copy button{background:#f5f2fc;color:#513ba5;font-weight:650;border:0;padding:10px;cursor:pointer}
 .hint,#notice{margin-top:16px;background:#f3f0fb;padding:10px 12px;border-radius:8px;font-size:.85rem}#notice{margin-bottom:14px}#finished{margin-top:14px}[hidden]{display:none!important}
 @media(max-width:660px){.layout{grid-template-columns:1fr}.card-frame{float:left;width:110px;margin:0 14px 10px 0;padding:7px}aside dl{clear:both}.transfer{align-items:flex-start;flex-direction:column}.transfer>div{width:100%}.transfer img{align-self:center;max-width:100%}}
+
+.invoice-code{margin-top:17px;border-top:1px solid #e9e6ef;padding-top:12px;display:flex;gap:5px 12px;align-items:baseline;flex-wrap:wrap}.invoice-code code{font: .8rem/1.5 ui-monospace,monospace;overflow-wrap:anywhere;color:#413d50}#time{font-variant-numeric:tabular-nums}

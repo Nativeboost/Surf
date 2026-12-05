@@ -15,7 +15,10 @@
   function tick() {
     if (invoice?.state !== 'awaiting') return;
     const left = remaining();
-    el('time').textContent = Number.isFinite(left) ? Math.ceil(Math.max(left,0)/60000) + ' min' : 'No expiry';
+    const seconds = Math.ceil(Math.max(left,0)/1000);
+    el('time').textContent = Number.isFinite(left)
+      ? [Math.floor(seconds/3600), Math.floor(seconds/60)%60, seconds%60].map(v => String(v).padStart(2,'0')).join(':')
+      : 'No expiry';
     if (left <= 0) { el('instructions').hidden = true; el('status').textContent = 'Checking invoice expiry…'; }
   }
   function render(data) {
@@ -25,6 +28,7 @@
     const waiting = data.state === 'awaiting', paid = data.state === 'paid';
     el('details').hidden = false;
     el('product').textContent = data.productName;
+    el('invoice-code').textContent = data.invoiceCode;
     el('quantity').textContent = 'Virtual card · ' + data.quantity + (data.quantity === 1 ? ' card' : ' cards');
     el('price').textContent = '$' + usd;
     el('network').textContent = networks[data.network];
@@ -33,8 +37,7 @@
       paid ? 'Test payment confirmed. Your sandbox card is active.' : 'Request a new test invoice to continue.';
     el('instructions').hidden = !waiting;
     el('finished').hidden = waiting;
-    el(paid ? 'step-payment' : 'step-done').removeAttribute('aria-current');
-    el(paid ? 'step-done' : 'step-payment').setAttribute('aria-current','step');
+    el('step-payment').textContent = paid ? '03 Done' : '03 Payment';
     el('address').value = waiting ? data.address : '';
     el('amount').textContent = usd + ' USDT';
     if (waiting && data.qr) el('qr').src = data.qr;

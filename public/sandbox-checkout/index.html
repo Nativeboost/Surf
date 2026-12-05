@@ -12,7 +12,7 @@
 <body>
   <header><span class="brand">Surf<span>.</span></span><span>Card checkout</span></header>
   <main>
-    <nav aria-label="Checkout progress"><span>01 Card</span><i></i><span id="step-payment" aria-current="step">02 Payment</span><i></i><span id="step-done">03 Done</span></nav>
+    <nav aria-label="Checkout progress"><span>01 Card</span><i></i><span>02 Network</span><i></i><span id="step-payment" aria-current="step">03 Payment</span></nav>
     <p id="loading" role="status">Loading invoice…</p>
     <p id="notice" role="status" hidden></p>
     <div class="layout" id="details" hidden>
@@ -33,11 +33,12 @@
               <img id="qr" width="156" height="156" alt="QR code for this invoice’s test address">
               <div><label for="address">Test receiving address</label>
                 <div class="copy"><input id="address" readonly spellcheck="false"><button type="button" id="copy">Copy</button></div>
-                <dl><dt>Exact amount</dt><dd id="amount"></dd><dt>Invoice expires in</dt><dd id="time"></dd></dl>
+                <dl><dt>Exact amount</dt><dd id="amount"></dd><dt>Invoice expires in</dt><dd id="time" role="timer"></dd></dl>
               </div>
             </div>
             <p class="hint">This QR and address are for a simulation. Do not send cryptocurrency.</p>
           </div>
+          <p class="invoice-code">Invoice code <code id="invoice-code"></code></p>
           <a href="/dashboard/cards" class="back" id="finished" hidden>Back to cards</a>
         </div>
       </section>
