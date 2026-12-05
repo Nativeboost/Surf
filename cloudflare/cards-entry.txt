@@ -1,0 +1,40 @@
+(() => {
+  if (window.__surfNileCardsEntry) return;
+  window.__surfNileCardsEntry = true;
+  const link = document.createElement('a');
+  const products = {'Virtual Card':'virtual-card', 'Apple & Google Pay':'apple-google-pay'};
+  let selection;
+  const onCards = () => location.pathname === '/dashboard/cards';
+  function paymentLink(slug, quantity) {
+    const params = new URLSearchParams({step:'payment',test:'nile'});
+    if (slug) {params.set('card',slug);params.set('quantity',String(quantity));}
+    return '/dashboard/cards?' + params;
+  }
+  document.addEventListener('click', event => {
+    const button = event.target instanceof Element && event.target.closest('button');
+    if (!onCards() || !button) return;
+    const card = button.closest('article');
+    if (!card || button.hasAttribute('aria-label')) return;
+    const title = card.querySelector('h2,h3')?.textContent.trim();
+    const qty = Number(card.querySelector('[aria-label="Decrease quantity"]')?.nextElementSibling?.textContent);
+    selection = products[title] ? {title,slug:products[title],quantity:Number.isInteger(qty) && qty >= 1 && qty <= 100 ? qty : 1} : null;
+  }, true);
+  function mount() {
+    if (!onCards()) { selection = undefined; if (link.isConnected) link.remove(); return; }
+    const choice = document.querySelector('section[aria-label="Choose payment method"]');
+    const method = Array.from(document.querySelectorAll('section h2'))
+      .find(heading => heading.textContent.trim() === 'Payment method')?.closest('section');
+    const section = choice || method;
+    if (!section) {if (link.isConnected) link.remove();return;}
+    const label = selection ? 'Pay with test USDT · TRON Nile · ' + selection.title + ' × ' + selection.quantity : 'Pay with test USDT · TRON Nile';
+    const href = paymentLink(selection?.slug, selection?.quantity);
+    if (link.textContent !== label) link.textContent = label;
+    if (link.getAttribute('href') !== href) link.setAttribute('href', href);
+    if (link.parentNode !== section) {
+      link.style.cssText = 'display:block;margin:14px 0 0;padding:12px 16px;border:1px solid #6654cf;border-radius:10px;color:#4d3ead;font-weight:650;text-decoration:none';
+      section.append(link);
+    }
+  }
+  new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});
+  mount();
+})();

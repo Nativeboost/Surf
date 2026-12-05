@@ -54,7 +54,7 @@ A 1,000 USDT top up at 3% has a nominal USD card credit of 970. The issuer budge
 
 ## Customer payment step for a test card purchase
 
-In Продажи карт create a test invoice or open an existing row. «Открыть шаг оплаты на surf.cards» opens a read-only customer view under /dashboard/cards/pay-test/. The signed link grants access to this single test invoice. Keep the full link with the intended tester. The normal Pages checkout uses its existing deployment.
+In Продажи карт create a test invoice or open an existing row. «Открыть шаг оплаты на surf.cards» opens the personal TRON Nile payment step at /dashboard/cards?step=payment&test=nile. Simulated invoices and previously issued links remain available under /dashboard/cards/pay-test/. The signed link grants access to this single test invoice. Keep the full link with the intended tester. On the public dashboard, visitors can select a card and quantity and choose the TRON Nile test payment option. An anonymous same-origin request creates one test invoice per random checkout attempt. The server assigns the price and receiving address. Refreshing or retrying reuses the same invoice. Production card payments and issuer operations stay separate.
 
 | Participant | Responsibility |
 | --- | --- |

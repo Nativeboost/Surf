@@ -6,6 +6,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import type { Core } from '@strapi/strapi';
 
 const route = 'https://surf.cards/dashboard/cards/pay-test/';
+const nileDashboard = 'https://surf.cards/dashboard/cards?step=payment&test=nile';
 const scope = 'surf-sandbox-invoice-v1:';
 const ticket =
   /^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/;
@@ -14,9 +15,9 @@ function signature(key: string, reference: string) {
     .update(scope + reference)
     .digest('base64url');
 }
-export function checkoutLink(strapi: Core.Strapi, reference: string) {
+export function checkoutLink(strapi: Core.Strapi, reference: string, nile = false) {
   const [key] = strapi.config.get<string[]>('server.app.keys');
-  return route + '#' + reference + '.' + signature(key, reference);
+  return (nile ? nileDashboard : route) + '#' + reference + '.' + signature(key, reference);
 }
 
 export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQr: boolean) {

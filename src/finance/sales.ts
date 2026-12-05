@@ -50,7 +50,7 @@ async function paidCounts(strapi: Core.Strapi, uid: typeof saleId | typeof order
 function present(strapi: Core.Strapi, sale: Record<string, unknown>) {
   return {
     reference: sale.reference,
-    checkoutUrl: checkoutLink(strapi, String(sale.reference)),
+    checkoutUrl: checkoutLink(strapi, String(sale.reference), sale.checkoutMode === 'tron_nile'),
     customerRef: sale.customerRef,
     productName: sale.productName,
     totalCents: sale.totalCents,

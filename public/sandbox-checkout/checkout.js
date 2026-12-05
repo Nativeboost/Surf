@@ -49,7 +49,7 @@
   async function refresh() {
     let retry = true;
     try {
-      const response = await fetch('./invoice' + (invoice ? '?status=1' : ''), {
+      const response = await fetch('/dashboard/cards/pay-test/invoice' + (invoice ? '?status=1' : ''), {
         headers: { Authorization: 'Bearer ' + token }, credentials: 'omit', cache:'no-store',
         signal: AbortSignal.timeout(15000),
       });
@@ -72,8 +72,61 @@
     try { await navigator.clipboard.writeText(invoice.address); el('copy').textContent='Copied'; }
     catch { el('address').select(); notice('Select and copy the test address.'); }
   });
-  if (!/^[a-f0-9-]{36}\.[A-Za-z0-9_-]{43}$/.test(token)) {
-    el('loading').hidden = true; notice('Open the test invoice link issued in Strapi.');
+  const signature = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$/;
+  const url = new URL(location.href);
+  const dashboard = url.pathname === '/dashboard/cards' && url.searchParams.get('test') === 'nile';
+  if (!signature.test(token)) {
+    el('loading').hidden = true;
+    if (!dashboard || (token && !/^request=[a-f0-9]{64}$/.test(token))) {
+      notice('This invoice link is invalid. Open the original Surf Card link.'); return;
+    }
+    el('open-ticket').hidden = false;
+    const product = url.searchParams.get('card');
+    const quantity = Number(url.searchParams.get('quantity'));
+    const selected = ['virtual-card','apple-google-pay'].includes(product) && Number.isInteger(quantity) && quantity >= 1 && quantity <= 100;
+    if (selected) {
+      el('ticket-form').hidden = true;
+      let nonce = token.slice(8);
+      if (!nonce) {
+        nonce = Array.from(crypto.getRandomValues(new Uint8Array(32)), b=>b.toString(16).padStart(2,'0')).join('');
+        url.hash = 'request=' + nonce;
+        history.replaceState(null, '', url.href);
+      }
+      async function issue() {
+        el('retry-order').hidden = true;
+        notice('Preparing your TRON Nile test invoice…');
+        try {
+          const reply = await fetch('/dashboard/cards/pay-test/new', {
+            method:'POST', headers:{'Content-Type':'text/plain;charset=UTF-8'},
+            body:product + '|' + quantity + '|' + nonce, credentials:'omit', cache:'no-store', signal:AbortSignal.timeout(90000),
+          });
+          const result = await reply.json();
+          if (!reply.ok) {
+            if (result.code === 'wallet_pending') throw new Error('Surf’s TRON Nile test wallet is not connected yet. No receiving address has been issued.');
+            if (reply.status === 429) throw new Error('Too many requests. Try again in one minute.');
+            throw new Error('Your test invoice is temporarily unavailable. Try again.');
+          }
+          const issued = new URL(result.checkoutUrl);
+          if (issued.origin !== 'https://surf.cards' || issued.pathname !== '/dashboard/cards' ||
+              issued.searchParams.get('test') !== 'nile' || !signature.test(issued.hash.slice(1))) throw new Error('Unable to verify the invoice link.');
+          history.replaceState(null, '', issued.pathname + issued.search + issued.hash);
+          location.reload();
+        } catch (e) {
+          notice(e.name === 'TimeoutError' ? 'The test network is taking longer than expected. Try again.' : e.message);
+          el('retry-order').hidden = false;
+        }
+      }
+      el('retry-order').addEventListener('click', issue);
+      issue();
+    } else {
+      el('ticket-form').addEventListener('submit', event => {
+        event.preventDefault();
+        url.searchParams.set('card', el('test-card').value);
+        url.searchParams.set('quantity', el('test-quantity').value);
+        url.hash = '';
+        location.assign(url.href);
+      });
+    }
     return;
   }
   const clock = setInterval(tick,1000);

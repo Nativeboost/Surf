@@ -9,6 +9,7 @@
  */
 import { Container } from "@cloudflare/containers";
 import { env } from "cloudflare:workers";
+import cardsEntry from "./cards-entry.txt";
 
 export class SurfStrapi extends Container {
   defaultPort = 1337;
@@ -32,10 +33,25 @@ export class SurfStrapi extends Container {
     }
   }
 
+  async issueVisitorInvoice(order: string): Promise<Response> {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_JWT_SECRET), {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
+    const bytes = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode('surf-nile-guest-v1:' + order));
+    const mac = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
+    // Arm the scanner before committing the order, just like admin-created invoices.
+    const stamp = () => Date.now() + '/' + crypto.randomUUID();
+    await this.ctx.storage.put('nile-watch', stamp());
+    const reply = await this.forwardReady(new Request('https://cms.surf.cards/internal-nile-guest', {
+      method:'POST', headers:{'X-Surf-Nile-Order':order, 'X-Surf-Nile-Mac':mac}
+    }));
+    if (reply.ok) await this.ctx.storage.put('nile-watch', stamp());
+    return reply;
+  }
+
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path === "/internal-nile-scan") return new Response(null,{status:404});
-    if (path !== "/surf-finance/sales/nile" || request.method !== "POST") return this.forwardReady(request);
+    if (path === "/internal-nile-scan" || path === "/internal-nile-guest") return new Response(null,{status:404});
+    const nileOrder = path === "/surf-finance/sales/nile" || path === "/surf-finance/sales/nile-first-invoice";
+    if (!nileOrder || request.method !== "POST") return this.forwardReady(request);
     const stamp = () => Date.now() + "/" + crypto.randomUUID();
     await this.ctx.storage.put("nile-watch",stamp());
     const response = await this.forwardReady(request);
@@ -85,6 +101,7 @@ export class SurfStrapi extends Container {
 
 interface SurfEnv {
   SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
+  NILE_VISITOR_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
 }
 
 const checkoutPrefix = '/dashboard/cards/pay-test/';
@@ -95,11 +112,9 @@ const checkoutPaths = new Map([
   [checkoutPrefix + 'invoice', '/sandbox-invoice-view'],
 ]);
 
-async function serveCheckout(request: Request, app: DurableObjectStub<SurfStrapi>) {
+async function serveCheckout(request: Request, app: DurableObjectStub<SurfStrapi>, path: string) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
   const url = new URL(request.url);
-  const path = checkoutPaths.get(url.pathname);
-  if (!path) return new Response(null, { status: 404 });
   const headers = new Headers();
   if (path === '/sandbox-invoice-view') {
     const bearer = request.headers.get('Authorization');
@@ -117,6 +132,39 @@ async function serveCheckout(request: Request, app: DurableObjectStub<SurfStrapi
   return new Response(reply.ok ? reply.body : null, { status: reply.status, headers: resultHeaders });
 }
 
+async function issueVisitorInvoice(request: Request, env: SurfEnv) {
+  const headers = { 'Cache-Control':'private, no-store', 'Referrer-Policy':'no-referrer' };
+  const fail = (code: string, status: number) => Response.json({code}, {status, headers});
+  if (request.method !== 'POST') return fail('method', 405);
+  if (request.headers.get('Origin') !== 'https://surf.cards') return fail('origin', 403);
+  // Plain text with a fixed maximum size avoids streaming unbounded public JSON.
+  if (!request.headers.get('Content-Type')?.startsWith('text/plain')) return fail('invalid', 415);
+  const size = request.headers.get('Content-Length');
+  if (size !== null && (!/^\d+$/.test(size) || Number(size) > 128)) return fail('invalid', 400);
+  const ip = request.headers.get('CF-Connecting-IP');
+  if (!ip || !(await env.NILE_VISITOR_LIMIT.limit({key:'nile-guest:' + ip})).success)
+    return Response.json({code:'limited'}, {status:429, headers:{...headers, 'Retry-After':'60'}});
+  const reader = request.body?.getReader();
+  if (!reader) return fail('invalid', 400);
+  const bytes = new Uint8Array(128);
+  let used = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    if (used + value.length > bytes.length) { await reader.cancel(); return fail('invalid', 400); }
+    bytes.set(value, used); used += value.length;
+  }
+  const order = new TextDecoder().decode(bytes.subarray(0, used));
+  if (!/^(virtual-card|apple-google-pay)\|([1-9][0-9]?|100)\|[0-9a-f]{64}$/.test(order)) return fail('invalid', 400);
+  const response = await env.SURF_STRAPI.getByName('cms').issueVisitorInvoice(order);
+  if (!response.ok) {
+    let code = 'unavailable';
+    try { if ((await response.json() as {code?:string}).code === 'wallet_pending') code = 'wallet_pending'; } catch { /* No backend detail is public. */ }
+    return fail(code, 503);
+  }
+  return new Response(response.body, {headers:{...headers, 'Content-Type':'application/json'}});
+}
+
 export default {
   async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
     ctx.waitUntil(env.SURF_STRAPI.getByName("cms").scanNileIfPending());
@@ -124,9 +172,45 @@ export default {
   async fetch(request: Request, env: SurfEnv): Promise<Response> {
     // Only configure this Worker behind a correctly enforced Cloudflare
     // Access application. A JWT header check alone is NOT authorization.
-    const host = new URL(request.url).hostname;
+    const url = new URL(request.url);
+    const host = url.hostname;
     if (host === "surf.cards") {
-      try { return await serveCheckout(request, env.SURF_STRAPI.getByName("cms")); }
+      if (url.pathname.startsWith('/assets/index-')) {
+        const origin = await fetch(request);
+        if (request.method !== 'GET' || origin.status !== 200 || request.headers.has('Range') ||
+            !/^\/assets\/index-[\w-]+\.js$/.test(url.pathname) ||
+            !/javascript/.test(origin.headers.get('Content-Type') || '')) return origin;
+        // A client-side link from the landing page does not request fresh dashboard HTML.
+        // Load the optional Cards feature on that navigation; ordinary pages keep their existing UI.
+        const bootstrap = "\n;(()=>{function cards(){if(location.pathname==='/dashboard/cards')import('/dashboard/cards/pay-test/cards-entry.js').catch(()=>{});}cards();window.navigation?.addEventListener('currententrychange',cards);window.addEventListener('popstate',cards);document.addEventListener('click',e=>{const a=e.target?.closest?.('a');if(a?.pathname==='/dashboard/cards')import('/dashboard/cards/pay-test/cards-entry.js').catch(()=>{});},true);})();\n";
+        const headers = new Headers(origin.headers);
+        for (const header of ['Content-Length','Content-Encoding','ETag','Last-Modified','Content-MD5','Content-Digest']) headers.delete(header);
+        headers.set('Cache-Control','public, max-age=300, must-revalidate');
+        return new Response(await origin.text() + bootstrap, {headers});
+      }
+      if (url.pathname === checkoutPrefix + 'new') {
+        try { return await issueVisitorInvoice(request, env); }
+        catch { return Response.json({code:'unavailable'}, {status:503, headers:{'Cache-Control':'no-store'}}); }
+      }
+      const invoicePage = url.pathname === '/dashboard/cards' && url.searchParams.get('step') === 'payment' && url.searchParams.get('test') === 'nile';
+      if (!invoicePage && !url.pathname.startsWith(checkoutPrefix)) {
+        const origin = await fetch(request);
+        if (!(url.pathname === '/dashboard' || url.pathname.startsWith('/dashboard/')) || request.method !== 'GET' || origin.status !== 200 ||
+            !origin.headers.get('Content-Type')?.includes('text/html')) return origin;
+        return new HTMLRewriter().on('body', { element(body) {
+          body.append('<script defer src="/dashboard/cards/pay-test/cards-entry.js"></script>', { html: true });
+        } }).transform(origin);
+      }
+      if (url.pathname === checkoutPrefix + 'cards-entry.js') {
+        if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, {status: 405});
+        return new Response(request.method === 'HEAD' ? null : cardsEntry, {headers: {
+          'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300',
+          'X-Content-Type-Options': 'nosniff',
+        }});
+      }
+      const path = invoicePage ? '/sandbox-checkout/index.html' : checkoutPaths.get(url.pathname);
+      if (!path) return new Response(null, { status: 404 });
+      try { return await serveCheckout(request, env.SURF_STRAPI.getByName("cms"), path); }
       catch { return new Response("Checkout temporarily unavailable", { status: 503,
         headers: { "Retry-After": "10", "Cache-Control": "no-store" } }); }
     }

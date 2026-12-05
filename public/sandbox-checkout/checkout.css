@@ -24,3 +24,5 @@ label{font-size:.88rem}.copy{border:1px solid #d8d4df;border-radius:7px;margin:6
 @media(max-width:660px){.layout{grid-template-columns:1fr}.card-frame{float:left;width:110px;margin:0 14px 10px 0;padding:7px}aside dl{clear:both}.transfer{align-items:flex-start;flex-direction:column}.transfer>div{width:100%}.transfer img{align-self:center;max-width:100%}}
 
 .invoice-code{margin-top:17px;border-top:1px solid #e9e6ef;padding-top:12px;display:flex;gap:5px 12px;align-items:baseline;flex-wrap:wrap}.invoice-code code{font: .8rem/1.5 ui-monospace,monospace;overflow-wrap:anywhere;color:#413d50}#time{font-variant-numeric:tabular-nums}
+
+#open-ticket{max-width:580px}#ticket-form{display:grid;gap:8px;margin:18px 0}#ticket-form input,#ticket-form select{font:inherit;border:1px solid #c7c3d4;border-radius:7px;padding:10px}#ticket-form button,#retry-order{justify-self:start;border:0;border-radius:8px;background:#5840c1;color:white;font:inherit;padding:9px 16px;cursor:pointer}
