@@ -21,6 +21,8 @@ export class SurfStrapi extends Container {
     HOST: "0.0.0.0",
     PORT: "1337",
     PUBLIC_URL: "https://cms.surf.cards",
+    SURF_ENVIRONMENT: "staging",
+    SURF_SEED_PRODUCTS: "true",
     TRUST_PROXY: "true",
     DATABASE_CLIENT: "postgres",
     DATABASE_URL: env.DATABASE_URL,
@@ -42,6 +44,9 @@ export default {
   async fetch(request: Request, env: SurfEnv): Promise<Response> {
     // Only configure this Worker behind a correctly enforced Cloudflare
     // Access application. A JWT header check alone is NOT authorization.
+    if (new URL(request.url).hostname !== "cms.surf.cards") {
+      return new Response("Not found", { status: 404 });
+    }
     if (request.method === "TRACE") {
       return new Response("Method not allowed", { status: 405 });
     }
