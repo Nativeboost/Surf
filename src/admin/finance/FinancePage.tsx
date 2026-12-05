@@ -319,7 +319,7 @@ export default function FinancePage() {
           <p>Схема интеграции. Статус подключения Tatum доступен в виджете Ethereum Mainnet.</p>
         </aside>
         <div className="sf-center">
-          {section === 'wallets' && source === 'ledger' && <Custody revision={revision} />}
+          {section === 'wallets' && source === 'ledger' && <Custody revision={revision} onImport={() => refresh((n) => n + 1)} />}
           {section === 'deposits' && (
             <section className="sf-card">
               <div className="sf-heading">

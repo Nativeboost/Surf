@@ -53,7 +53,7 @@ test('deposit cohort, linked stages, search, missing valuation and reconciliatio
 
 test('Trust Wallet receives only configured tokens and rejects token contracts as recipients', async t => {
   const {validateReceivingPool,mainnets,custodyStatus}=require('../dist/src/finance/custody');
-  assert.equal(Object.keys(mainnets).length,6);
+  assert.equal(Object.keys(mainnets).length,8);
   const tron={network:'TRON',asset:'USDT',publicAddress:mainnets.TRON.tokens.USDT};
   await assert.rejects(()=>validateReceivingPool({...tron,asset:'USDC'}),/Unsupported/);
   await assert.rejects(()=>validateReceivingPool(tron),/token identifier/);
@@ -65,10 +65,24 @@ test('Trust Wallet receives only configured tokens and rejects token contracts a
     {chain:'aptos-mainnet',testnet:true,types:['INCOMING_FUNGIBLE_TX']},
   ]}));
   const rows=await custodyStatus(db);
-  assert.equal(rows.length,11);
+  assert.equal(rows.length,13);
   assert.equal(rows.find(r=>r.chain==='TRON').alerts,'supported');
   assert.equal(rows.find(r=>r.chain==='APTOS').alerts,'unsupported');
   assert.ok(rows.every(r=>r.addresses.length===0));
+});
+
+test('EVM checksums and chain-specific receiving rules', async () => {
+  const {validateReceivingPool, mainnets} = require('../dist/src/finance/custody');
+  const sample = '0x8ba1f109551bD432803012645Ac136ddd64DBA72';
+  for (const network of ['ETHEREUM','BNB','ARBITRUM']) {
+    for (const publicAddress of [sample, sample.toLowerCase()])
+      await validateReceivingPool({network,asset:'USDT',publicAddress});
+    await assert.rejects(validateReceivingPool({network,asset:'USDT',publicAddress:sample.replace('D432','d432')}));
+    await assert.rejects(validateReceivingPool({network,asset:'USDT',publicAddress:mainnets[network].tokens.USDT}));
+  }
+  for (const [network, publicAddress] of [['TRON',sample],['SOLANA',sample],
+    ['SOLANA','11111111111111111111111111111111'],['TRON','T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb']])
+    await assert.rejects(validateReceivingPool({network,asset:'USDT',publicAddress}));
 });
 
 test('daily chart sums match ledger KPIs and networks include every deposit once',async()=>{

@@ -53,7 +53,8 @@
         "BITCOIN",
         "AVALANCHE",
         "CELO",
-        "APTOS"
+        "APTOS",
+        "ARBITRUM"
       ]
     },
     "paymentStatus": {

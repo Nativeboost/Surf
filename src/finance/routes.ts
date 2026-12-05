@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
 import { custodyStatus, guardTreasuryPairs } from './custody';
+import { importUsdtReceivers } from './import-receivers';
 import { readProvider } from './provider';
 
 import { csv, parseQuery, report } from './report';
@@ -78,6 +79,16 @@ export function registerFinance(strapi: Core.Strapi) {
           }
         },
       })),
+      {
+        method: 'POST',
+        path: '/surf-finance/custody/import',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await importUsdtReceivers(strapi, ctx.request.body?.addresses);
+        },
+      },
       {
         method: 'PUT',
         path: '/surf-finance/pools/:documentId/rotation',

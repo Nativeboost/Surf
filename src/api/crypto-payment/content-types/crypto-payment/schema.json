@@ -33,7 +33,8 @@
         "BITCOIN",
         "AVALANCHE",
         "CELO",
-        "APTOS"
+        "APTOS",
+        "ARBITRUM"
       ],
       "required": true
     },

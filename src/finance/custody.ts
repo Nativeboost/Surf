@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { validDestination } from './network';
 
-// Issuer-published mainnet identifiers. These are token contracts/mints, never deposit addresses.
+// Mainnet token identifiers, including explicitly labeled bridged representations. These are token contracts/mints, never deposit addresses.
 export const mainnets = {
   ETHEREUM: {
     tatum: 'ethereum-mainnet',
@@ -10,6 +10,14 @@ export const mainnets = {
       USDT: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
       USDC: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
     },
+  },
+  BNB: {
+    tatum: 'bsc-mainnet',
+    tokens: { USDT: '0x55d398326f99059fF775485246999027B3197955' },
+  },
+  ARBITRUM: {
+    tatum: 'arbitrum-one-mainnet',
+    tokens: { USDT: '0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9' },
   },
   SOLANA: {
     tatum: 'solana-mainnet',
@@ -100,6 +108,8 @@ export async function validateReceivingPool(entry: {
   const normalise = (s: string) => (s.startsWith('0x') ? s.toLowerCase() : s);
   if (
     /^0x0+$/i.test(addr) ||
+    addr === '11111111111111111111111111111111' ||
+    addr === 'T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb' ||
     Object.values(mainnets).some((n) =>
       Object.values(n.tokens).some((t) => normalise(t) === normalise(addr))
     )

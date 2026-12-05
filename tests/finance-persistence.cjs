@@ -26,7 +26,25 @@ async function main() {
     const body = await response.json();
     return (body.data ?? body).documentId;
   };
+  const importReceivers = (addresses) => fetch(base + '/surf-finance/custody/import', {
+    method: 'POST', headers, body: JSON.stringify({ addresses }),
+  });
+  const receiver = '0x1111111111111111111111111111111111111111';
+  const batch = { ETHEREUM: receiver, BNB: receiver, ARBITRUM: receiver };
+  const unauthorized = await fetch(base + '/surf-finance/custody/import', {method: 'POST',
+    headers: {'content-type':'application/json'}, body: JSON.stringify({addresses:batch})});
+  assert.equal(unauthorized.status, 401);
   if (mode === 'setup') {
+    const invalid = await importReceivers({ ETHEREUM: receiver, TRON: 'wrong-network' });
+    assert.equal(invalid.status, 400);
+    const saved = await Promise.all([importReceivers(batch), importReceivers(batch)]);
+    assert.ok(saved.every(r => r.ok));
+    const counts = await Promise.all(saved.map(r => r.json()));
+    assert.deepEqual(counts.sort((a,b) => b.created-a.created), [{created:3,existing:0},{created:0,existing:3}]);
+    const conflicting = await importReceivers({
+      AVALANCHE: receiver, ETHEREUM: '0x2222222222222222222222222222222222222222',
+    });
+    assert.equal(conflicting.status, 400);
     const pool = await create('treasury-wallet',{poolRef:'CI-TRON-USDT',network:'TRON',asset:'USDT'});
     const changed = await fetch(base+'/content-manager/collection-types/api::treasury-wallet.treasury-wallet/'+pool,{
       method:'PUT',headers,body:JSON.stringify({asset:'USDC'}),
@@ -35,7 +53,7 @@ async function main() {
     const custody = await fetch(base+'/surf-finance/custody',{headers});
     assert.equal(custody.status,200);
     const ledger = await custody.json();
-    assert.equal(ledger.length,11);
+    assert.equal(ledger.length,13);
     assert.deepEqual(ledger.filter(r=>r.chain==='TRON').map(r=>r.asset),['USDT']);
     const deposit = await create('crypto-payment', {
       network: 'TRON',
@@ -68,6 +86,14 @@ async function main() {
       entryStatus: 'settled',
     });
   }
+  const retry = await importReceivers(batch);
+  assert.equal(retry.status, 200);
+  assert.deepEqual(await retry.json(), {created:0,existing:3});
+  const body = await (await fetch(base+'/surf-finance/custody',{headers})).json();
+  for (const network of Object.keys(batch)) {
+    assert.deepEqual(body.find(r=>r.chain===network && r.asset==='USDT').addresses,[receiver]);
+  }
+  assert.deepEqual(body.find(r=>r.chain==='AVALANCHE' && r.asset==='USDT').addresses,[]);
   for (const [section, end] of [
     ['reconciliation', 'matched'],
     ['transactions', 'settled'],

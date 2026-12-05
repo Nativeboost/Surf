@@ -1,12 +1,25 @@
 import { initWasm } from '@trustwallet/wallet-core';
 
 let core: ReturnType<typeof initWasm> | undefined;
-const coins = { AVALANCHE: 'avalancheCChain', CELO: 'celo', APTOS: 'aptos', BITCOIN: 'bitcoin', ETHEREUM: 'ethereum', TRON: 'tron', SOLANA: 'solana', BNB: 'ethereum', POLYGON: 'polygon' } as const;
+const coins = { AVALANCHE: 'avalancheCChain', CELO: 'celo', APTOS: 'aptos', BITCOIN: 'bitcoin', ETHEREUM: 'ethereum', TRON: 'tron', SOLANA: 'solana', BNB: 'smartChain', ARBITRUM: 'arbitrum', POLYGON: 'polygon' } as const;
 export async function validDestination(network: keyof typeof coins, address: string) {
-  if (!coins[network] || !address) return false;
+  if (!Object.hasOwn(coins, network) || typeof address !== 'string' || !address) return false;
   core ??= initWasm().catch(error => { core = undefined; throw error; });
   const wallet = await core;
-  return wallet.AnyAddress.isValid(address, wallet.CoinType[coins[network]]);
+  const coin = wallet.CoinType[coins[network]];
+  if (!wallet.AnyAddress.isValid(address, coin)) return false;
+  // Mixed-case EVM addresses encode an EIP-55 checksum. Wallet Core also accepts
+  // unchecksummed input, so compare its canonical rendering for mixed case.
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) return true;
+  const hex = address.slice(2);
+  if (hex === hex.toLowerCase() || hex === hex.toUpperCase()) return true;
+  const parsed = wallet.AnyAddress.createWithString(address, coin);
+  if (!parsed) return false;
+  try {
+    return parsed.description() === address;
+  } finally {
+    parsed.delete();
+  }
 }
 
 type Block = { height: string; checkedAt: number };
