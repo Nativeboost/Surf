@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 
 const config: Core.Config.Middlewares = [
+  'global::container-readiness',
   'strapi::logger',
   'strapi::errors',
   'strapi::security',
