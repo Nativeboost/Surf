@@ -1,0 +1,28 @@
+name: Strapi build checks
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feature/surf-wallet-mvp]
+
+jobs:
+  strapi-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Build Strapi admin and server
+        env:
+          NODE_ENV: production
+          APP_KEYS: ci_key_1,ci_key_2
+          ADMIN_JWT_SECRET: ci_admin_jwt_secret
+          API_TOKEN_SALT: ci_api_salt
+          TRANSFER_TOKEN_SALT: ci_transfer_salt
+          JWT_SECRET: ci_jwt_secret
+          ENCRYPTION_KEY: ci_encryption_key
+        run: npm run build
