@@ -138,3 +138,24 @@ test('Top up keeps network fees, purchase receipts, and unclassified history out
 });
 
 require('./nile-check.cjs');
+
+test('issuer sandbox keeps card lifecycle, fees and preview requests consistent without a provider call', t=>{
+  const {runIssuerSandbox,issuerOperations}=require('../dist/src/finance/issuer-sandbox.js');
+  const fetch=t.mock.method(global,'fetch',()=>{throw Error('unexpected issuer connection');});
+  const run=(history,action,rates)=>runIssuerSandbox({history,action},rates);
+  const cardId='demo-6048',freeze={op:'freeze',cardId},fund={op:'fund',cardId,amount:'1000'};
+  assert.equal(new Set(issuerOperations.map(([, ,method,path])=>method+' '+path)).size,15);
+  assert.throws(()=>run([freeze],fund),/active/);
+  assert.deepEqual(run([],fund).quote,{gross:1000,fee:30,cost:20,margin:10,card:970});
+  assert.equal(run([],{...fund,cardId:'demo-3721'}).quote.margin,15);
+  assert.equal(run([],fund,{virtual:300,apple:400}).request.body.amount,960);
+  assert.equal(run([freeze],{op:'unfreeze',cardId}).response.status,'active');
+  assert.equal(run([fund],{op:'card',cardId}).response.balance,2210);
+  assert.equal(run([fund],{op:'withdraw',cardId}).response.card_balance,0);
+  assert.equal(run([{op:'close',cardId}],{op:'cards'}).response.data.find(x=>x.id===cardId).status,'terminated');
+  assert.throws(()=>run([],{op:'issue',amount:'49'}),/at least/);
+  assert.equal(run([],{op:'issue',amount:'50'}).request.body.amount,50);
+  assert.throws(()=>run([],{op:'card',cardId:'other-customer'}),/Invalid demo/);
+  assert.throws(()=>run(new Array(49).fill(fund),fund),/Reset/);
+  assert.equal(fetch.mock.callCount(),0);
+});

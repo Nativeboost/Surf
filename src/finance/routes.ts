@@ -12,6 +12,9 @@ import { readProvider } from './provider';
 import { csv, parseQuery, report } from './report';
 import { networkStatus, validDestination } from './network';
 
+import { IssuerDemoError } from './issuer-sandbox';
+import { previewIssuer } from './issuer-preview';
+
 function requireFinanceAdmin(ctx: Context) {
   ctx.set('Cache-Control', 'private, no-store');
   if (!ctx.state.user?.roles?.some((role: { code: string }) => role.code === 'strapi-super-admin')) {
@@ -27,6 +30,15 @@ export function registerFinance(strapi: Core.Strapi) {
   strapi.server.routes({
     type: 'admin',
     routes: [
+      {
+        method:'POST', path:'/surf-finance/issuer/preview',
+        info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          try { ctx.body=await previewIssuer(strapi,ctx.request.body); }
+          catch(error) { if(error instanceof IssuerDemoError) return ctx.throw(400,error.message); throw error; }
+        },
+      },
       {
         method: 'GET',
         path: '/surf-finance/sales',

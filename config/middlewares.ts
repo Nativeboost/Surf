@@ -12,6 +12,7 @@ const config: Core.Config.Middlewares = [
   'strapi::query',
   'strapi::body',
   'global::nile-guest-checkout',
+  'global::issuer-demo',
   'strapi::session',
   'strapi::favicon',
   'strapi::public',

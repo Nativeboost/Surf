@@ -87,6 +87,7 @@ export class SurfStrapi extends Container {
 
 interface SurfEnv {
   SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
+  ISSUER_DEMO_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
   NILE_VISITOR_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
 }
 
@@ -118,6 +119,36 @@ async function serveCheckout(request: Request, app: DurableObjectStub<SurfStrapi
   return new Response(reply.ok ? reply.body : null, { status: reply.status, headers: resultHeaders });
 }
 
+async function boundedText(request: Request, limit: number) {
+  const reader=request.body?.getReader();
+  if (!reader) return null;
+  const bytes=new Uint8Array(limit);
+  let used=0;
+  for (;;) {
+    const {done,value}=await reader.read();
+    if(done) return new TextDecoder().decode(bytes.subarray(0,used));
+    if(used+value.length>limit){await reader.cancel();return null;}
+    bytes.set(value,used);used+=value.length;
+  }
+}
+
+async function demoAction(request:Request, env:SurfEnv) {
+  const headers={'Cache-Control':'private, no-store'};
+  if(request.method!=='POST') return new Response(null,{status:405,headers});
+  if(request.headers.get('Origin')!=='https://surf.cards') return new Response(null,{status:403,headers});
+  if(request.headers.get('Content-Type')?.split(';')[0]!=='application/json') return new Response(null,{status:415,headers});
+  const ip=request.headers.get('CF-Connecting-IP');
+  if(!ip || !(await env.ISSUER_DEMO_LIMIT.limit({key:ip})).success) return new Response(null,{status:429,headers});
+  const body=await boundedText(request,12000);
+  if(!body) return new Response(null,{status:400,headers});
+  const reply=await env.SURF_STRAPI.getByName('cms').fetch(new Request('https://cms.surf.cards/surf-dashboard-issuer-demo',{
+    method:'POST',headers:{'Content-Type':'application/json'},body
+  }));
+  if (![200,400].includes(reply.status) || !reply.headers.get('Content-Type')?.includes('application/json'))
+    return new Response(null,{status:503,headers});
+  return new Response(reply.body,{status:reply.status,headers:{...headers,'Content-Type':'application/json','X-Content-Type-Options':'nosniff'}});
+}
+
 async function issueVisitorInvoice(request: Request, env: SurfEnv) {
   const headers = { 'Cache-Control':'private, no-store', 'Referrer-Policy':'no-referrer' };
   const fail = (code: string, status: number) => Response.json({code}, {status, headers});
@@ -130,17 +161,8 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
   const ip = request.headers.get('CF-Connecting-IP');
   if (!ip || !(await env.NILE_VISITOR_LIMIT.limit({key:'nile-guest:' + ip})).success)
     return Response.json({code:'limited'}, {status:429, headers:{...headers, 'Retry-After':'60'}});
-  const reader = request.body?.getReader();
-  if (!reader) return fail('invalid', 400);
-  const bytes = new Uint8Array(1024);
-  let used = 0;
-  for (;;) {
-    const {done, value} = await reader.read();
-    if (done) break;
-    if (used + value.length > bytes.length) { await reader.cancel(); return fail('invalid', 400); }
-    bytes.set(value, used); used += value.length;
-  }
-  const order = new TextDecoder().decode(bytes.subarray(0, used));
+  const order=await boundedText(request,1024);
+  if (!order) return fail('invalid',400);
   let input;
   if (type === 'text/plain') {
     const [slug, qty, nonce, ...extra] = order.split('|');
@@ -180,6 +202,12 @@ export default {
     const url = new URL(request.url);
     const host = url.hostname;
     if (host === "surf.cards") {
+      if (url.pathname==='/dashboard/issuer-demo/run') return demoAction(request,env);
+      const demoPage=url.pathname==='/dashboard' && url.searchParams.get('issuer')==='demo';
+      if (demoPage || ['/dashboard/issuer-demo/ui.js','/dashboard/issuer-demo/ui.css'].includes(url.pathname)){
+        const path=demoPage?'/issuer-demo/index.html':url.pathname.slice('/dashboard'.length);
+        return serveCheckout(request,env.SURF_STRAPI.getByName('cms'),path);
+      }
       if (url.pathname.startsWith('/assets/index-')) {
         const origin = await fetch(request);
         if (request.method !== 'GET' || origin.status !== 200 || request.headers.has('Range') ||
@@ -225,7 +253,7 @@ export default {
     // The visitor endpoint is available only through the public route with its origin and rate checks.
     // Normalize the path before forwarding to Koa, which also accepts optional trailing slashes.
     const cmsPath = url.pathname.replace(/\/+$/, '');
-    if (cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest') return new Response(null, {status:404});
+    if (cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest' || cmsPath === '/surf-dashboard-issuer-demo') return new Response(null, {status:404});
     if (request.method === "TRACE") {
       return new Response("Method not allowed", { status: 405 });
     }

@@ -327,3 +327,17 @@
 .sf-topup dl {display:grid;gap:5px;margin:12px 0}
 .sf-topup dl div {display:flex;justify-content:space-between;gap:10px}
 .sf-topup dd {font-weight:650;font-variant-numeric:tabular-nums}
+
+.sf-issuer-actions {border-top:1px solid var(--sf-line,#dadbe7);margin-top:16px;padding-top:16px}
+.sf-issuer-actions fieldset {display:flex;flex-wrap:wrap;align-items:end;gap:12px;padding:12px 0;border:0}
+.sf-issuer-actions label {display:grid;gap:5px;font-size:.85rem}
+.sf-issuer-actions input,.sf-issuer-actions select {max-width:100%;min-height:34px;padding:5px 8px;color:inherit;background:transparent;border:1px solid #a5a5ba;border-radius:5px}
+.sf-issuer-actions p,.sf-issuer-actions details {margin:.65rem 0}
+.sf-issuer-packets {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr))}
+.sf-issuer-packets pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:19rem;overflow:auto;border:1px solid #c8c8d6;border-radius:5px;padding:10px;margin-top:5px}
+.sf-issuer-method {display:flex;align-items:center;gap:9px;margin:10px 0}
+.sf-issuer-method select {max-width:100%;padding:6px;border:1px solid #a5a5ba;border-radius:5px;color:inherit;background:transparent}
+.sf-issuer-results {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:10px;padding:6px 0}
+.sf-issuer-results dl {border:1px solid #d1d0df;border-radius:5px;padding:8px;min-width:0}
+.sf-issuer-results dl div {display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 10px;padding:3px 0}
+.sf-issuer-results dt {font-size:.83rem}.sf-issuer-results dd {margin:0;overflow-wrap:anywhere}

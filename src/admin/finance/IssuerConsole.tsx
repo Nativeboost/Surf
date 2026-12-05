@@ -1,37 +1,113 @@
 import { useState } from 'react';
+import { IssuerActions } from './IssuerActions';
 import { Balance, Bins, Cards, IssuerPreview, Transactions } from './Widgets';
+import { issuerOperations, type IssuerOp } from '../../finance/issuer-sandbox';
 
-const reads = [
-  { title: 'Баланс', path: '/wallet/balance', View: Balance },
-  { title: 'Карты', path: '/cards', View: Cards },
-  { title: 'Операции', path: '/transactions', View: Transactions },
-  { title: 'BIN-каталог', path: '/bins', View: Bins },
+const groups: { title: string; ops: IssuerOp[] }[] = [
+  { title: 'Баланс', ops: ['balance', 'deposit'] },
+  {
+    title: 'Карты',
+    ops: ['cards', 'card', 'details', 'issue', 'freeze', 'unfreeze', 'close'],
+  },
+  { title: 'Операции', ops: ['transactions'] },
+  { title: 'BIN-каталог', ops: ['bins'] },
+  { title: 'Пополнение и вывод', ops: ['fund', 'withdraw'] },
+  { title: '3-D Secure', ops: ['threeDS'] },
+  { title: 'Webhooks', ops: ['webhooks'] },
 ];
-export function IssuerConsole({ demo, revision }: { demo: boolean; revision: number }) {
-  const [active, select] = useState(0);
-  const { View, path } = reads[active];
+const widgets = {
+  balance: Balance,
+  bins: Bins,
+  cards: Cards,
+  transactions: Transactions,
+};
+
+export function IssuerConsole({
+  demo,
+  revision,
+}: {
+  demo: boolean;
+  revision: number;
+}) {
+  const [group, setGroup] = useState(0),
+    [op, choose] = useState<IssuerOp>('balance'),
+    [preview, setPreview] = useState(false);
+  const legacy = Object.prototype.hasOwnProperty.call(widgets, op);
+  const liveWidget = !demo && !preview && legacy;
+  const View = widgets[op as keyof typeof widgets];
+  const info = issuerOperations.find(([id]) => id === op)!;
   return (
-    <section className="sf-card sf-issuer">
+    <section
+      className="sf-card sf-issuer"
+      id="issuer-api"
+      aria-label="API эмитента"
+    >
       <div className="sf-heading">
         <h2>API эмитента</h2>
-        <a href="https://usdtcryptocard.com/en/api-docs" target="_blank" rel="noreferrer">
+        <a
+          href="https://usdtcryptocard.com/en/api-docs"
+          target="_blank"
+          rel="noreferrer"
+        >
           Документация ↗
         </a>
       </div>
-      <div className="sf-tools" role="group" aria-label="Запросы к API эмитента">
-        {reads.map((r, i) => (
-          <button key={r.path} aria-pressed={active === i} onClick={() => select(i)}>
-            {r.title}
+      <div className="sf-tools" role="group" aria-label="Разделы API эмитента">
+        {groups.map(({ title, ops }, i) => (
+          <button
+            key={title}
+            aria-pressed={i === group}
+            onClick={() => {
+              setGroup(i);
+              choose(ops[0]);
+              setPreview(false);
+            }}
+          >
+            {title}
           </button>
         ))}
       </div>
+      {groups[group].ops.length > 1 && (
+        <label className="sf-issuer-method">
+          Метод API
+          <select
+            value={op}
+            onChange={(e) => {
+              choose(e.target.value as IssuerOp);
+              setPreview(false);
+            }}
+          >
+            {groups[group].ops.map((id) => (
+              <option key={id} value={id}>
+                {issuerOperations.find(([key]) => key === id)![1]}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <p>
-        <code>GET /api/v1{path}</code>
-        {[1, 2].includes(active) && ' · первые 5 записей'}
+        <code>
+          {info[2]} /api/v1{info[3]}
+        </code>
       </p>
-      <IssuerPreview.Provider value={demo}>
-        <View key={revision + '-' + active + '-' + demo} />
-      </IssuerPreview.Provider>
+      {liveWidget && (
+        <IssuerPreview.Provider value={false}>
+          <View key={revision + '-' + op} />
+        </IssuerPreview.Provider>
+      )}
+      {legacy && !demo && (
+        <button type="button" onClick={() => setPreview((v) => !v)}>
+          {preview ? 'Вернуться к данным виджета' : 'Проверить запрос в демо'}
+        </button>
+      )}
+      <IssuerActions op={op} visible={!liveWidget} revision={revision} />
+      <a
+        href="https://surf.cards/dashboard?issuer=demo"
+        target="_blank"
+        rel="noreferrer"
+      >
+        Демокабинет клиента ↗
+      </a>
     </section>
   );
 }

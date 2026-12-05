@@ -15,6 +15,14 @@ async function main() {
       Array.isArray(packet.data) ? packet.data.length + ' rows' : 'ok'
     );
   }
+  if (!live) {
+    const {issuerOperations, runIssuerSandbox} = require('../dist/src/finance/issuer-sandbox.js');
+    for (const [op] of issuerOperations) {
+      const history=op==='unfreeze'?[{op:'freeze',cardId:'demo-6048'}]:[];
+      const {request,status}=runIssuerSandbox({history,action:{op,cardId:'demo-6048',amount:'1000'}});
+      console.log('demo',request.method,request.path,status);
+    }
+  }
 }
 main().catch((error) => {
   console.error(error.message);
