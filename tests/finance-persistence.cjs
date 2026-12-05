@@ -30,7 +30,7 @@ async function main() {
     method: 'POST', headers, body: JSON.stringify({ addresses }),
   });
   const receiver = '0x1111111111111111111111111111111111111111';
-  const batch = { ETHEREUM: receiver, BNB: receiver, ARBITRUM: receiver };
+  const batch = { ETHEREUM: receiver, BNB: receiver, ARBITRUM: receiver, SOLANA:'11111111111111111111111111111112', TRON:'TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV' };
   const unauthorized = await fetch(base + '/surf-finance/custody/import', {method: 'POST',
     headers: {'content-type':'application/json'}, body: JSON.stringify({addresses:batch})});
   assert.equal(unauthorized.status, 401);
@@ -40,7 +40,7 @@ async function main() {
     const saved = await Promise.all([importReceivers(batch), importReceivers(batch)]);
     assert.ok(saved.every(r => r.ok));
     const counts = await Promise.all(saved.map(r => r.json()));
-    assert.deepEqual(counts.sort((a,b) => b.created-a.created), [{created:3,existing:0},{created:0,existing:3}]);
+    assert.deepEqual(counts.sort((a,b) => b.created-a.created), [{created:5,existing:0},{created:0,existing:5}]);
     const conflicting = await importReceivers({
       AVALANCHE: receiver, ETHEREUM: '0x2222222222222222222222222222222222222222',
     });
@@ -88,12 +88,13 @@ async function main() {
   }
   const retry = await importReceivers(batch);
   assert.equal(retry.status, 200);
-  assert.deepEqual(await retry.json(), {created:0,existing:3});
+  assert.deepEqual(await retry.json(), {created:0,existing:5});
   const body = await (await fetch(base+'/surf-finance/custody',{headers})).json();
   for (const network of Object.keys(batch)) {
-    assert.deepEqual(body.find(r=>r.chain===network && r.asset==='USDT').addresses,[receiver]);
+    assert.deepEqual(body.find(r=>r.chain===network && r.asset==='USDT').addresses,[batch[network]]);
   }
   assert.deepEqual(body.find(r=>r.chain==='AVALANCHE' && r.asset==='USDT').addresses,[]);
+  await require('./card-sales.cjs')({base,headers,mode,create});
   for (const [section, end] of [
     ['reconciliation', 'matched'],
     ['transactions', 'settled'],

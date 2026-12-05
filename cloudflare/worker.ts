@@ -68,6 +68,21 @@ export default {
     if (request.method === "TRACE") {
       return new Response("Method not allowed", { status: 405 });
     }
-    return env.SURF_STRAPI.getByName("cms").fetch(request);
+    try {
+      return await env.SURF_STRAPI.getByName("cms").fetch(request);
+    } catch (error) {
+      // An instance can stop between the readiness check and the proxied request.
+      // Only a browser navigation can refresh itself; do not replay a write.
+      console.error("Strapi container request failed", error instanceof Error ? error.name : "unknown");
+      const navigation = request.method === "GET" && request.headers.get("Accept")?.includes("text/html");
+      const headers = { "Cache-Control": "no-store", "Retry-After": "10" };
+      if (navigation) {
+        return new Response(
+          '<!doctype html><html lang="ru"><meta charset="utf-8"><meta http-equiv="refresh" content="10"><title>Surf Card CMS</title><h1>Strapi временно недоступна</h1><p>Повторная попытка через 10 секунд.</p></html>',
+          { status: 503, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } },
+        );
+      }
+      return Response.json({ error: "CMS temporarily unavailable" }, { status: 503, headers });
+    }
   },
 };

@@ -37,3 +37,9 @@ Run `npm run build && npm run issuer:check` to exercise all four adapters withou
 ## Importing company USDT receive addresses
 
 Open Finance → Treasury Wallets with the Strapi ledger selected. A super administrator can expand the USDT import form, enter public Receive addresses for individual networks and save them together. The addresses are stored in the CMS database. Each new pool starts with rotation disabled. The importer validates all entries before committing any change. Repeating a successful import preserves the original pool. A conflicting or disabled pool must be reviewed in Content Manager. Importing addresses does not create Tatum subscriptions or initiate transfers.
+
+## Card sales
+
+Open Продажи карт in the Strapi admin to see paid purchases and distinct customer references per catalog product. Live figures use confirmed Card Orders, excluding sandbox activations. A separate Test Card Sale collection stores only simulated checkouts. Each freezes the catalog price and quantity, selected network, treasury pool and a unique TEST-prefixed destination. Replaying the checkout request reopens the same invoice. Two independent purchases always receive different test destinations. Coming Soon products cannot be ordered.
+
+The preview shows Awaiting payment until an operator simulates a matching USDT receipt for the invoice, network and amount. Confirmation sets the paid date once and displays Active in the sandbox preview. Test sales, buyer counts and badges are isolated from the live payment ledger. No issuer or blockchain calls are made. Treasury addresses stay within the protected CMS and are not included in checkout responses.

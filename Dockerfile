@@ -18,4 +18,4 @@ COPY --from=build /app /app
 RUN mkdir -p /app/public/uploads && chown -R node:node /app
 USER node
 EXPOSE 1337
-CMD ["npm", "run", "start"]
+CMD ["node", "node_modules/@strapi/strapi/bin/strapi.js", "start"]

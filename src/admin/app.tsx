@@ -9,6 +9,12 @@ export default {
       permissions: [{ action: 'admin::roles.read', subject: null }],
       Component: () => import('./finance/FinancePage'),
     });
+    app.addMenuLink({
+      to:'surf-sales',icon:List,position:3,
+      intlLabel:{id:'surf.sales.menu',defaultMessage:'Продажи карт'},
+      permissions:[{action:'admin::roles.read',subject:null}],
+      Component:()=>import('./sales/SalesPage'),
+    });
     const widgets = [
       ['network', 'Surf · Ethereum Mainnet', 'Network'],
       ['balance', 'Surf · Treasury', 'Balance'],

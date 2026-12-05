@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
 import { custodyStatus, guardTreasuryPairs } from './custody';
+import { openTestSale, salesOverview, settleTestSale } from './sales';
 import { importUsdtReceivers } from './import-receivers';
 import { readProvider } from './provider';
 
@@ -20,6 +21,38 @@ export function registerFinance(strapi: Core.Strapi) {
   strapi.server.routes({
     type: 'admin',
     routes: [
+      {
+        method: 'GET',
+        path: '/surf-finance/sales',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          const page = String(ctx.query.page ?? '1');
+          if (!/^[1-9]\d{0,5}$/.test(page)) return ctx.throw(400);
+          ctx.body = await salesOverview(strapi, Number(page));
+        },
+      },
+      {
+        method: 'POST',
+        path: '/surf-finance/sales/test',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await openTestSale(strapi, ctx.request.body ?? {});
+        },
+      },
+      {
+        method: 'POST',
+        path: '/surf-finance/sales/test/:reference/confirm',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await settleTestSale(strapi, ctx.params.reference, ctx.request.body ?? {});
+        },
+      },
       ...resources.map((resource) => ({
         method: 'GET' as const,
         info: { type: 'admin' as const },

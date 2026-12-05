@@ -1,0 +1,76 @@
+.sc-sales .sc-products {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+}
+.sc-sales .sc-price {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-bottom: 0;
+}
+.sc-sales dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 8px;
+  margin: 16px 0 0;
+}
+.sc-sales dd {
+  margin: 0;
+  font-weight: 650;
+}
+.sc-sales dt {
+  color: var(--muted);
+}
+.sc-checkout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 24px;
+  margin: 16px 0;
+}
+.sc-checkout form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+.sc-checkout label {
+  display: grid;
+  gap: 4px;
+}
+.sc-checkout button {
+  grid-column: 1/-1;
+  justify-self: start;
+}
+.sc-checkout select,
+.sc-checkout input {
+  min-width: 0;
+  width: 100%;
+}
+.sc-invoice {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f9f9ff;
+}
+.sc-invoice code {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.sc-badge {
+  display: inline-block;
+  border-radius: 24px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.sc-badge.paid {
+  color: #145536;
+  background: #ddf6e8;
+}
+.sc-badge.unpaid {
+  color: #754b00;
+  background: #fff1c9;
+}

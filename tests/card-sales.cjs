@@ -1,0 +1,98 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+
+module.exports = async function checkCardSales({ base, headers, mode, create }) {
+  const root = base + '/surf-finance/sales';
+  const post = (path, payload) =>
+    fetch(root + path, { method: 'POST', headers, body: JSON.stringify(payload) });
+  const board = async () => {
+    const r = await fetch(root, { headers });
+    assert.equal(r.status, 200);
+    return r.json();
+  };
+  const newOrder = (network, customerRef = 'qa-a') => ({
+    reference: randomUUID(),
+    slug: 'virtual-card',
+    quantity: 2,
+    network,
+    customerRef,
+  });
+  const pay = (sale, overrides = {}) =>
+    post('/test/' + sale.reference + '/confirm', {
+      testDestination: sale.testDestination,
+      network: sale.network,
+      asset: 'USDT',
+      totalCents: sale.totalCents,
+      ...overrides,
+    });
+  if (mode === 'setup') {
+    assert.equal((await fetch(root)).status, 401);
+    assert.equal((await fetch(root + '/test', { method: 'POST' })).status, 401);
+    assert.equal(
+      (await post('/test', { ...newOrder('BNB'), slug: 'physical-crypto-card' })).status,
+      400
+    );
+    assert.equal((await post('/test', { ...newOrder('ETHEREUM'), quantity: -1 })).status, 400);
+    const products = await (
+      await fetch(base + '/content-manager/collection-types/api::card-product.card-product', {
+        headers,
+      })
+    ).json();
+    const product = products.results.find((p) => p.slug === 'virtual-card');
+    for (const [index, paymentStatus, productStatus, customerRef] of [
+      [1, 'confirmed', 'issuer_pending', 'ci-same'],
+      [2, 'confirmed', 'issuer_active', 'ci-same'],
+      [3, 'pending', 'inactive', 'ci-unpaid'],
+      [4, 'confirmed', 'sandbox_active', 'ci-demo'],
+    ])
+      await create('card-order', {
+        orderRef: 'CI-SALES-' + index,
+        customerRef,
+        product: product.documentId,
+        priceUsd: '49',
+        paymentStatus,
+        productStatus,
+      });
+    const data = await board();
+    assert.deepEqual(
+      new Set(data.networks),
+      new Set(['ETHEREUM', 'BNB', 'ARBITRUM', 'SOLANA', 'TRON'])
+    );
+    const orders = [];
+    for (const network of data.networks) {
+      const input = newOrder(network);
+      const r = await post('/test', input);
+      assert.equal(r.status, 200);
+      const sale = await r.json();
+      orders.push(sale);
+      assert.equal(sale.paymentStatus, 'unpaid');
+      assert.equal(sale.totalCents, 9800);
+      assert.ok(sale.testDestination.startsWith('TEST-' + network + '-'));
+      const retry = await (await post('/test', input)).json();
+      assert.equal(retry.testDestination, sale.testDestination);
+      assert.equal((await post('/test', { ...input, customerRef: 'qa-conflict' })).status, 400);
+    }
+    const second = await (await post('/test', newOrder(orders[0].network, 'qa-b'))).json();
+    assert.notEqual(second.testDestination, orders[0].testDestination);
+    assert.equal((await pay(second, { testDestination: orders[0].testDestination })).status, 400);
+    assert.equal((await pay(orders[0], { asset: 'USDC' })).status, 400);
+    assert.equal((await pay(orders[0], { totalCents: 1 })).status, 400);
+    const attempts = await Promise.all([pay(orders[0]), pay(orders[0])]);
+    const paid = await Promise.all(
+      attempts.map((r) => {
+        assert.equal(r.status, 200);
+        return r.json();
+      })
+    );
+    assert.equal(paid[0].badge, 'Active');
+    assert.equal(paid[0].paidAt, paid[1].paidAt);
+    assert.equal((await pay(orders[1])).status, 200);
+    assert.equal((await pay(second)).status, 200);
+  }
+  const report = await board(),
+    product = report.products.find((p) => p.slug === 'virtual-card');
+  assert.deepEqual(product.test, { buyers: 2, purchases: 3 });
+  assert.deepEqual(product.live, { buyers: 1, purchases: 2 });
+  assert.equal(report.sales.filter((s) => s.paymentStatus === 'unpaid').length, 3);
+  assert.equal(report.sales.filter((s) => s.badge === 'Active').length, 3);
+};
