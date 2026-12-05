@@ -1,5 +1,5 @@
-# Staging/local environment: port 1337 bound to loopback, no public TLS.
-# For internet access, put a trusted HTTPS reverse proxy in front of Strapi.
+# First-launch staging stack: localhost-only Strapi port; no public TLS.
+# Expose publicly only behind a dedicated HTTPS reverse proxy with access controls.
 services:
   postgres:
     image: postgres:16-alpine
@@ -18,7 +18,10 @@ services:
     networks: [backend]
 
   strapi:
-    build: .
+    build:
+      context: .
+      args:
+        PUBLIC_URL: ${PUBLIC_URL:-http://localhost:1337}
     restart: unless-stopped
     depends_on:
       postgres:
