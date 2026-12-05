@@ -1,15 +1,14 @@
-# Surf Card Strapi 5 — initial staging image
-# Node 22 LTS; build an image for this repository (Strapi provides no official image).
+# Strapi 5 first-launch image. Strapi doesn't provide an official Docker image.
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 RUN npm ci
-# Temporary pinned PostgreSQL driver install until lockfile is regenerated in a follow-up PR.
-# TODO: add pg to package.json + lockfile and return to npm ci only.
+# Temporary pinned PostgreSQL driver until the lockfile update is committed.
 RUN npm install --no-save --no-package-lock pg@8.16.3
 COPY . .
-ENV NODE_ENV=production
+ARG PUBLIC_URL=http://localhost:1337
+ENV NODE_ENV=production PUBLIC_URL=${PUBLIC_URL}
 RUN npm run build
 
 FROM node:22-bookworm-slim
