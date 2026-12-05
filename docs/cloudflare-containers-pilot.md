@@ -1,6 +1,6 @@
-# Cloudflare Containers pilot for Surf Strapi (NOT DEPLOYED)
+# Cloudflare Containers pilot for Surf Strapi
 
-**Status:** design prototype only. The Cloudflare account/zone is not connected to this assistant, so no real services, domain records or secrets were changed.
+Workers Builds tracks `feature/surf-wallet-mvp` in `Nativeboost/Surf`. The build root is `/cloudflare` and the deploy command is `npm run deploy`. The target is `surf-strapi-cms` with the custom domain `cms.surf.cards`. Check the latest Cloudflare deployment and authenticated `/admin` response for live status.
 
 ## Current baseline
 - `Nativeboost/Surf` contains Strapi 5.64.0 and 5 early content-type schemas.
@@ -32,7 +32,7 @@ A Cloudflare Container may go idle and stop. Strapi's internal cron or recurring
 - The staging Worker seeds the three sandbox products. Verify their document IDs before and after a deployed container restart.
 - Cloudflare Access is mandatory. Do not treat the presence of `Cf-Access-Jwt-Assertion` header by itself as proof of authentication; enforce Access at the edge.
 - Cloudflare Container is not a substitute for a durable background worker.
-- Deployment from this draft PR is not automatic and `main` has not been modified.
+- Pushes to the selected branch trigger a build. The app uses the Neon database `surf_strapi` and encrypted Worker runtime secrets. The apex and `www` continue to serve the separate Pages project.
 
 ## Documentation
 - https://developers.cloudflare.com/containers/get-started/
