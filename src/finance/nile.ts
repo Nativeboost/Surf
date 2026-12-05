@@ -1,3 +1,4 @@
+import { hasAutoSource, nextNileReceiver, sourceId } from './nile-addresses';
 import { setTimeout as wait } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
@@ -99,7 +100,7 @@ async function solidHead() {
 }
 export async function nilePool(strapi: Core.Strapi) {
   const available = await strapi.db.query(receivers).count({ where: { invoice: { $null: true } } });
-  return { available, keyConfigured: nileConfigured(), contract: nileToken };
+  return { available, automatic: await hasAutoSource(strapi), keyConfigured: nileConfigured(), contract: nileToken };
 }
 export async function registerReceiver(strapi: Core.Strapi, input: unknown) {
   const address = typeof input === 'string' ? input.trim() : '';
@@ -180,9 +181,7 @@ export async function nileReadiness(receiver: string = nileToken) {
 }
 // Called inside the same transaction as invoice creation. A receiver is permanently tied to its first invoice.
 export async function reserveNile(strapi: Core.Strapi, reference: string, totalCents: number) {
-  const receiver = await strapi.db
-    .query(receivers)
-    .findOne({ where: { invoice: { $null: true } }, orderBy: { id: 'asc' } });
+  const receiver = await nextNileReceiver(strapi,nileToken);
   if (!receiver)
     throw new errors.ValidationError('Добавьте свободный адрес TRON Nile в разделе продаж.');
   if (await strapi.db.query(treasury).count({ where: { publicAddress: receiver.address } }))
@@ -353,7 +352,7 @@ export async function scanNile(strapi: Core.Strapi) {
 export function guardNile(strapi: Core.Strapi) {
   strapi.documents.use(async (ctx, next) => {
     if (
-      ctx.uid === receivers &&
+      (ctx.uid === receivers || ctx.uid === sourceId) &&
       ['create', 'update', 'delete', 'publish', 'unpublish', 'discardDraft'].includes(ctx.action)
     )
       throw new errors.ValidationError('Управляйте тестовыми адресами в разделе «Продажи карт».');
@@ -363,7 +362,8 @@ export function guardNile(strapi: Core.Strapi) {
         return strapi.db.transaction(async ({ trx }) => {
           if (strapi.db.dialect.client === 'postgres')
             await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 1)');
-          if (await strapi.db.query(receivers).count({ where: { address: data.publicAddress } }))
+          if (await strapi.db.query(receivers).count({ where: { address: data.publicAddress } }) ||
+              await strapi.db.query(sourceId).count({where:{firstAddress:data.publicAddress}}))
             throw new errors.ValidationError('Этот адрес зарезервирован для тестов TRON Nile.');
           return next();
         });

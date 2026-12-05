@@ -141,6 +141,20 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
   const report = await board(),
     product = report.products.find((p) => p.slug === 'virtual-card');
   assert.equal(report.nile.available,1);
+  const fixture = require('./nile-derivation.cjs');
+  if (mode === 'setup') {
+    assert.equal(report.nile.automatic,false);
+    assert.equal((await fetch(root+'/nile-account',{method:'POST'})).status,401);
+    assert.equal((await post('/nile-account',{account:fixture.account,firstAddress:fixture.addresses[1]})).status,400);
+    for (const account of [fixture.account,fixture.tpub]) {
+      const saved = await post('/nile-account',{account,firstAddress:fixture.addresses[0]});
+      assert.equal(saved.status,200);
+      assert.deepEqual(await saved.json(),{automatic:true});
+    }
+  }
+  const snapshot = await board();
+  assert.equal(snapshot.nile.automatic,true);
+  assert.ok(!JSON.stringify(snapshot).includes(fixture.account));
   assert.deepEqual(product.test, { buyers: 2, purchases: 3 });
   assert.deepEqual(product.live, { buyers: 1, purchases: 2 });
   assert.equal(report.sales.filter((s) => s.paymentStatus === 'unpaid').length, 3);

@@ -1,0 +1,13 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_nile_address_sources",
+  "info": { "singularName": "nile-address-source", "pluralName": "nile-address-sources", "displayName": "Nile address source" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": { "content-manager": { "visible": false }, "content-type-builder": { "visible": false } },
+  "attributes": {
+    "scope": { "type": "string", "required": true, "unique": true, "column": { "unique": true } },
+    "sealedAccount": { "type": "text", "required": true, "private": true },
+    "firstAddress": { "type": "string", "required": true, "private": true },
+    "lastIndex": { "type": "integer", "required": true, "default": -1 }
+  }
+}

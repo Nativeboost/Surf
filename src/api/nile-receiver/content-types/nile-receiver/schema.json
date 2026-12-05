@@ -6,6 +6,7 @@
   "pluginOptions": { "content-manager": { "visible": false }, "content-type-builder": { "visible": false } },
   "attributes": {
     "address": { "type": "string", "required": true, "unique": true, "column": { "unique": true }, "private": true },
+    "childIndex": { "type": "integer", "private": true, "min": 0 },
     "invoice": { "type": "string", "unique": true, "column": { "unique": true }, "private": true }
   }
 }

@@ -31,7 +31,7 @@ type Sale = {
   badge: string;
   paymentStatus: 'paid' | 'unpaid';
 };
-type Overview = { nile: { available:number; keyConfigured:boolean; contract:string }; products: Product[]; sales: Sale[]; networks: string[]; total: number };
+type Overview = { nile: { available:number; automatic:boolean; keyConfigured:boolean; contract:string }; products: Product[]; sales: Sale[]; networks: string[]; total: number };
 const labels: Record<string, string> = {
   ETHEREUM: 'Ethereum · ERC-20',
   BNB: 'BNB Smart Chain · BEP-20',
@@ -60,6 +60,15 @@ export default function SalesPage() {
   const [customer, setCustomer] = useState(''),
     [invoice, setInvoice] = useState<Sale>();
   const [nile,setNile] = useState(false), [receiver,setReceiver] = useState('');
+  const [account,setAccount] = useState(''), [firstAddress,setFirstAddress] = useState('');
+  async function connectAccount(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      await post('/surf-finance/sales/nile-account',{account:account.trim(),firstAddress:firstAddress.trim()});
+      setAccount(''); setFirstAddress(''); refresh(n=>n+1);
+    } catch (e) {setError(errorText(e));} finally {setBusy(false);}
+  }
   const [poolMessage,setPoolMessage] = useState(''), [rpcMessage,setRpcMessage] = useState('');
   async function verifyNile() {
     setBusy(true); setError(''); setRpcMessage('');
@@ -258,24 +267,43 @@ export default function SalesPage() {
                 {!network && <p>Для теста добавьте адрес USDT в Treasury Wallets.</p>}
                 <button
                   type="submit"
-                  disabled={busy || !network || (nile && (!data.nile.keyConfigured || !data.nile.available)) || product?.availability !== 'available'}
+                  disabled={busy || !network || (nile && (!data.nile.keyConfigured || (!data.nile.automatic && !data.nile.available))) || product?.availability !== 'available'}
                 >
                   Создать тестовый заказ
                 </button>
               </form>
-              {nile && <form onSubmit={addReceiver}>
+              {nile && <section>
                 <h3>Адреса для TRON Nile</h3>
-                <p>Свободно адресов: {data.nile.available}. Каждый адрес закрепляется за одним счётом.</p>
+                {data.nile.automatic ? <p role="status">Автовыдача включена. Каждый новый счёт получает отдельный адрес вашего тестового кошелька.</p> :
+                  <form onSubmit={connectAccount}>
+                    <p>Подключите отдельный тестовый аккаунт один раз, чтобы выдавать адреса и QR автоматически.</p>
+                    <label>Расширенный публичный ключ аккаунта (xpub / tpub)
+                      <input type="password" autoComplete="off" spellCheck={false} required maxLength={111}
+                        pattern="(xpub|tpub)[1-9A-HJ-NP-Za-km-z]{107}" value={account}
+                        onChange={e=>setAccount(e.target.value)} />
+                    </label>
+                    <label>Первый адрес получения этого аккаунта (индекс 0)
+                      <input autoComplete="off" spellCheck={false} required maxLength={34}
+                        value={firstAddress} onChange={e=>setFirstAddress(e.target.value)} />
+                    </label>
+                    <small>Путь аккаунта TRON — m/44′/195′/account′. Скопируйте первый адрес из того же кошелька для сверки.</small>
+                    <button type="submit" disabled={busy || !account || !firstAddress}>Включить автовыдачу</button>
+                  </form>}
                 <p>{data.nile.keyConfigured ? 'Доступ к Tatum проверяется при создании счёта.' : 'Добавьте TATUM_TESTNET_API_KEY в Cloudflare Worker Secrets.'}</p>
                 <button type="button" onClick={verifyNile} disabled={busy || !data.nile.keyConfigured}>Проверить Tatum RPC</button>
                 {rpcMessage && <p role="status">{rpcMessage}</p>}
-                <label>Публичный адрес отдельного тестового кошелька Nile
-                  <input value={receiver} required maxLength={34} autoComplete="off" onChange={e=>setReceiver(e.target.value)}/>
-                </label>
-                <button type="submit" disabled={busy || !receiver.trim()}>Добавить тестовый адрес</button>
-                {poolMessage && <p role="status">{poolMessage}</p>}
+                {!data.nile.automatic && <details>
+                  <summary>Ручной пул · свободно адресов: {data.nile.available}</summary>
+                  <form onSubmit={addReceiver}>
+                    <label>Публичный адрес отдельного тестового кошелька Nile
+                      <input value={receiver} required maxLength={34} autoComplete="off" onChange={e=>setReceiver(e.target.value)}/>
+                    </label>
+                    <button type="submit" disabled={busy || !receiver.trim()}>Добавить тестовый адрес</button>
+                    {poolMessage && <p role="status">{poolMessage}</p>}
+                  </form>
+                </details>}
                 <small>Контракт тестового USDT: <code>{data.nile.contract}</code></small>
-              </form>}
+              </section>}
             </div>
             {invoice && (
               <article aria-label="Предпросмотр карточки покупателя" className="sc-invoice">

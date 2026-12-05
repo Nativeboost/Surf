@@ -37,7 +37,7 @@ test('Nile reservations, finality, exact amounts, retries and expiry use only th
   };
   const db = {
     query: (uid) =>
-      uid.includes('treasury-wallet')
+      uid.includes('nile-address-source') ? {findOne:async()=>null} : uid.includes('treasury-wallet')
         ? { count: async () => 0 }
         : uid.includes('nile-receiver')
           ? {
@@ -155,4 +155,16 @@ test('Nile reservations, finality, exact amounts, retries and expiry use only th
   assert.deepEqual(await scanNile(strapi), { pending: false });
   assert.equal(sale.receiptRef, 'NILE-' + hash + '-0');
   assert.ok(sale.paidAt);
+});
+
+test('Wallet Core derives the same TRON receive branch as the independent public BIP32 vector', async () => {
+  const { deriveNileAddress } = require('../dist/src/finance/nile-addresses');
+  const {account,tpub,addresses} = require('./nile-derivation.cjs');
+  for (const [index,address] of addresses.entries()) {
+    assert.deepEqual(await deriveNileAddress(account,index),{canonical:account,address});
+    assert.deepEqual(await deriveNileAddress(tpub,index),{canonical:account,address});
+  }
+  for (const invalid of [addresses[0],account.slice(0,-1)+'1','xprv'+'1'.repeat(107)])
+    await assert.rejects(deriveNileAddress(invalid,0));
+  await assert.rejects(deriveNileAddress(account,0x80000000));
 });
