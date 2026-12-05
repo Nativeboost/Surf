@@ -100,7 +100,7 @@ export function registerFinance(strapi: Core.Strapi) {
         info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
         async handler(ctx: Context) {
           requireFinanceAdmin(ctx);
-          ctx.body = await openTestSale(strapi, ctx.request.body ?? {}, 'tron_nile');
+          ctx.body = await openTestSale(strapi, ctx.request.body ?? {}, 'tron_nile', true);
         },
       },
       {

@@ -1,4 +1,5 @@
-import { nilePool, reserveNile } from './nile';
+import { ensureManagedNileSource } from './nile-addresses';
+import { nilePool, nileToken, reserveNile } from './nile';
 import { checkoutLink } from './customer-invoice';
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
@@ -99,7 +100,7 @@ export async function salesOverview(strapi: Core.Strapi, page = 1) {
     page,
   };
 }
-export async function openTestSale(strapi: Core.Strapi, input: Record<string, unknown> = {}, checkoutMode: 'simulation' | 'tron_nile' = 'simulation') {
+export async function openTestSale(strapi: Core.Strapi, input: Record<string, unknown> = {}, checkoutMode: 'simulation' | 'tron_nile' = 'simulation', automaticWallet = false) {
   const nile = checkoutMode === 'tron_nile';
   const { reference, customerRef, slug, network, quantity } = input;
   if (
@@ -160,8 +161,9 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
       throw new errors.ValidationError('Сумма заказа вне допустимого диапазона.');
     if (nile && strapi.db.dialect.client === 'postgres')
       await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 1)');
+    if (nile && automaticWallet) await ensureManagedNileSource(strapi, nileToken);
     const destination = nile
-      ? {...await reserveNile(strapi, reference, totalCents), lastScanAt: new Date().toISOString()}
+      ? {...await reserveNile(strapi, reference, totalCents, automaticWallet), lastScanAt: new Date().toISOString()}
       : {testDestination: 'TEST-' + network + '-' + randomUUID()};
     const sale = await strapi.documents(saleId).create({
       data: {

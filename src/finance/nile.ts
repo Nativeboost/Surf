@@ -42,13 +42,13 @@ export const nileConfigured = () =>
 let nextCallAt = 0;
 async function request(path: string, body: unknown) {
   const key = process.env.TATUM_TESTNET_API_KEY || process.env.TATUM_API_KEY;
-  if (!key) throw new Error('Missing Tatum configuration');
+  const base = key ? 'https://tron-nile.gateway.tatum.io/' : 'https://nile.trongrid.io/';
   const at = Math.max(nextCallAt, Date.now());
   nextCallAt = at + 375;
   await wait(Math.max(0, at - Date.now()));
-  const r = await fetch('https://tron-nile.gateway.tatum.io/' + path, {
+  const r = await fetch(base + path, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+    headers: { 'Content-Type': 'application/json', ...(key ? { 'x-api-key': key } : {}) },
     body: JSON.stringify(body),
     redirect: 'error',
     signal: AbortSignal.timeout(6000),
@@ -180,16 +180,16 @@ export async function nileReadiness(receiver: string = nileToken) {
   }
 }
 // Called inside the same transaction as invoice creation. A receiver is permanently tied to its first invoice.
-export async function reserveNile(strapi: Core.Strapi, reference: string, totalCents: number) {
+export async function reserveNile(strapi: Core.Strapi, reference: string, totalCents: number, deferScan = false) {
   const receiver = await nextNileReceiver(strapi,nileToken);
   if (!receiver)
     throw new errors.ValidationError('Добавьте свободный адрес TRON Nile в разделе продаж.');
   if (await strapi.db.query(treasury).count({ where: { publicAddress: receiver.address } }))
     throw new errors.ValidationError('Тестовый адрес используется в казначействе.');
-  const network = await nileReadiness(receiver.address);
+  const network = deferScan ? null : await nileReadiness(receiver.address);
   const baseline = {
-    tokenUnits: (BigInt(totalCents) * 10n ** BigInt(network.decimals - 2)).toString(),
-    nextBlock: network.block + 1,
+    tokenUnits: (BigInt(totalCents) * 10n ** BigInt(tokenDecimals - 2)).toString(),
+    nextBlock: network ? network.block + 1 : null,
   };
   const result = await strapi.db.query(receivers).updateMany({
     where: { id: receiver.id, invoice: { $null: true } },
@@ -263,7 +263,36 @@ async function scanNative(strapi: Core.Strapi, sale: any, head: SolidHead, cache
     if (completed || result.count !== 1) return;
   }
 }
+// Recover the first eligible block from the persisted creation time even if the
+// monitor starts late. Never advance a cursor on an unverified RPC response.
+async function firstInvoiceBlock(created: number, head: SolidHead) {
+  if (!Number.isFinite(created)) throw new Error('Invalid invoice creation time');
+  if (head.timestamp < created) return head.number + 1;
+  async function timestamp(height: number) {
+    const data = await request('walletsolidity/getblockbynum', {num:height});
+    const raw = data.block_header?.raw_data;
+    if (raw?.number !== height || !Number.isSafeInteger(raw.timestamp)) throw new Error('Missing Nile block');
+    return raw.timestamp!;
+  }
+  let high = head.number, step = 32, low = Math.max(1, high - step);
+  while (low > 1 && await timestamp(low) >= created) {
+    high = low; step *= 2; low = Math.max(1, high - step);
+  }
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (await timestamp(mid) < created) low = mid + 1; else high = mid;
+  }
+  return low;
+}
 async function scanOne(strapi: Core.Strapi, sale: any, head: SolidHead, cache: ReceiptCache) {
+  if (sale.nextBlock == null) {
+    const baseline = await firstInvoiceBlock(new Date(sale.createdAt).getTime(), head);
+    const saved = await strapi.db.query(sales).updateMany({
+      where: { id: sale.id, nextBlock: { $null: true }, ...pending }, data: { nextBlock: baseline },
+    });
+    if (saved.count !== 1) return;
+    sale = { ...sale, nextBlock: baseline };
+  }
   const from = sale.nextBlock;
   if (!Number.isSafeInteger(from) || from < 1 || !sale.tokenUnits)
     throw new Error('Invalid invoice cursor');
@@ -333,7 +362,9 @@ export async function scanNile(strapi: Core.Strapi) {
     // PostgreSQL sorts nulls last for ascending dates. Initialize the date when opening each invoice.
   });
   if (!rows.length) return { pending: false };
-  const head = await solidHead();
+  const [head, chain] = await Promise.all([solidHead(), rpc('eth_chainId', [])]);
+  if (typeof chain !== 'string' || BigInt(chain) !== 3448148188n) throw new Error('Unexpected Nile network');
+  if (!nileConfigured()) nativeReceiptsOnly = true;
   const cache: ReceiptCache = new Map();
   for (const sale of rows) {
     try {

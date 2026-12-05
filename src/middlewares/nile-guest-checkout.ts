@@ -1,6 +1,5 @@
 import { createHmac } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
-import { hasAutoSource } from '../finance/nile-addresses';
 import { openTestSale } from '../finance/sales';
 
 // Anonymous test checkout. Its only external entry point is the rate-limited
@@ -16,7 +15,6 @@ const middleware: Core.MiddlewareFactory = (_config, { strapi }) => async (ctx, 
     ctx.body = { code: 'invalid' };
     return;
   }
-  if (!(await hasAutoSource(strapi))) { ctx.body = { code: 'wallet_pending' }; return; }
   const [key] = strapi.config.get<string[]>('server.app.keys');
   const id = createHmac('sha256', key).update('surf-guest-reference-v1:' + nonce).digest();
   id[6] = (id[6] & 15) | 64;
@@ -25,7 +23,7 @@ const middleware: Core.MiddlewareFactory = (_config, { strapi }) => async (ctx, 
   const reference = [hex.slice(0,8), hex.slice(8,12), hex.slice(12,16), hex.slice(16,20), hex.slice(20,32)].join('-');
   const sale = await openTestSale(strapi, {
     reference, slug, quantity, network: 'TRON', customerRef: 'nile-guest-' + hex.slice(32,48),
-  }, 'tron_nile');
+  }, 'tron_nile', true);
   ctx.body = { checkoutUrl: sale.checkoutUrl };
 };
 export default middleware;

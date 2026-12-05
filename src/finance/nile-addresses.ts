@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { validateReceivingPool } from './custody';
@@ -52,6 +52,27 @@ export async function hasAutoSource(strapi: Core.Strapi) {
   return Boolean(await strapi.db.query(sourceId).count({ where: { scope } }));
 }
 
+// Called while the invoice transaction holds the Nile allocation lock.
+export async function ensureManagedNileSource(strapi: Core.Strapi, token: string) {
+  if (await hasAutoSource(strapi)) return;
+  const core = await walletCore();
+  const entropy = randomBytes(32);
+  const wallet = core.HDWallet.createWithEntropy(entropy, '');
+  try {
+    if (!wallet) throw new errors.ApplicationError('Не удалось создать тестовый кошелёк.');
+    const account = wallet.getExtendedPublicKey(core.Purpose.bip44, core.CoinType.tron, core.HDVersion.xpub);
+    const firstAddress = wallet.getAddressForCoin(core.CoinType.tron);
+    if (!account || !firstAddress) throw new errors.ApplicationError('Не удалось получить тестовый адрес.');
+    const sealed = strapi.service('admin::encryption').encrypt(entropy.toString('base64'));
+    if (!sealed) throw new errors.ApplicationError('Защищённое хранение кошелька недоступно.');
+    await configureAutoSource(strapi, { account, firstAddress }, token);
+    await strapi.db.query(sourceId).update({ where: { scope }, data: { sealedEntropy: sealed } });
+  } finally {
+    entropy.fill(0);
+    wallet?.delete();
+  }
+}
+
 export async function configureAutoSource(
   strapi: Core.Strapi,
   input: { account?: unknown; firstAddress?: unknown },
@@ -98,7 +119,7 @@ export async function configureAutoSource(
 export async function nextNileReceiver(strapi: Core.Strapi, token: string) {
   const store = strapi.db.query(sourceId),
     pool = strapi.db.query(receivers);
-  const source = await store.findOne({ where: { scope } });
+  const source = await store.findOne({ where: { scope }, select: ['id', 'sealedAccount', 'lastIndex'] });
   if (!source) return pool.findOne({ where: { invoice: { $null: true } }, orderBy: { id: 'asc' } });
   const account = strapi.service('admin::encryption').decrypt(source.sealedAccount);
   if (!account) throw new errors.ApplicationError('Не удалось открыть настройки тестового кошелька.');

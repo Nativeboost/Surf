@@ -7,6 +7,7 @@
   "attributes": {
     "scope": { "type": "string", "required": true, "unique": true, "column": { "unique": true } },
     "sealedAccount": { "type": "text", "required": true, "private": true },
+    "sealedEntropy": { "type": "text", "private": true },
     "firstAddress": { "type": "string", "required": true, "private": true },
     "lastIndex": { "type": "integer", "required": true, "default": -1 }
   }

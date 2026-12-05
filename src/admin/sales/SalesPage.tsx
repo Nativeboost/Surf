@@ -61,7 +61,7 @@ export default function SalesPage() {
   const [customer, setCustomer] = useState(''),
     [invoice, setInvoice] = useState<Sale>();
   const [params, setParams] = useSearchParams();
-  const [walletSetup, setWalletSetup] = useState(params.get('wallet') === 'nile');
+  const [walletSetup, setWalletSetup] = useState(false);
   const [walletCheck, setWalletCheck] = useState<{reference: string; message: string}>();
   const [nile,setNile] = useState(params.get('wallet') === 'nile'), [receiver,setReceiver] = useState('');
   const [account,setAccount] = useState(''), [firstAddress,setFirstAddress] = useState('');
@@ -278,13 +278,15 @@ export default function SalesPage() {
                 {!network && <p>Для теста добавьте адрес USDT в Treasury Wallets.</p>}
                 <button
                   type="submit"
-                  disabled={busy || !network || (nile && (!data.nile.keyConfigured || (!data.nile.automatic && !data.nile.available))) || product?.availability !== 'available'}
+                  disabled={busy || !network || product?.availability !== 'available'}
                 >
                   Создать тестовый заказ
                 </button>
               </form>
               {nile && <section>
                 <h3>Адреса для TRON Nile</h3>
+                <p role="status">Каждый заказ получает свой адрес USDT. Первый заказ автоматически создаёт защищённый тестовый кошелёк Surf.</p>
+                <details open={walletSetup || undefined}><summary>Настройки тестового кошелька</summary>
                 {walletSetup
                   ? <NileWalletSetup connected={data.nile.automatic} onInvoice={onWalletInvoice}/>
                   : <button type="button" onClick={() => setWalletSetup(true)}>
@@ -305,7 +307,7 @@ export default function SalesPage() {
                     <small>Путь аккаунта TRON — m/44′/195′/account′. Скопируйте первый адрес из того же кошелька для сверки.</small>
                     <button type="submit" disabled={busy || !account || !firstAddress}>Включить автовыдачу</button>
                   </form>}
-                <p>{data.nile.keyConfigured ? 'Доступ к Tatum проверяется при создании счёта.' : 'Добавьте TATUM_TESTNET_API_KEY в Cloudflare Worker Secrets.'}</p>
+                <p>{data.nile.keyConfigured ? 'Доступ к Tatum проверяется при создании счёта.' : 'Для подтверждений используется публичный узел TRON Nile.'}</p>
                 <button type="button" onClick={verifyNile} disabled={busy || !data.nile.keyConfigured}>Проверить Tatum RPC</button>
                 {rpcMessage && <p role="status">{rpcMessage}</p>}
                 {!data.nile.automatic && <details>
@@ -318,6 +320,7 @@ export default function SalesPage() {
                     {poolMessage && <p role="status">{poolMessage}</p>}
                   </form>
                 </details>}
+                </details>
                 <small>Контракт тестового USDT: <code>{data.nile.contract}</code></small>
               </section>}
             </div>

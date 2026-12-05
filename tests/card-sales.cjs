@@ -148,7 +148,6 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
     assert.equal((await fetch(root+'/nile-first-invoice',{method:'POST'})).status,401);
     const guest = (data) => fetch(base+'/surf-nile-guest-invoice',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
     assert.equal((await guest({slug:'physical-card',quantity:1,nonce:'a'.repeat(64)})).status,400);
-    assert.deepEqual(await (await guest({slug:'virtual-card',quantity:1,nonce:'a'.repeat(64)})).json(),{code:'wallet_pending'});
     assert.equal((await post('/nile-first-invoice',{account:fixture.account,firstAddress:fixture.addresses[1],reference:randomUUID()})).status,400);
     assert.equal((await post('/nile-account',{account:fixture.account,firstAddress:fixture.addresses[1]})).status,400);
     for (const account of [fixture.account,fixture.tpub]) {

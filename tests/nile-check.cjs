@@ -168,3 +168,22 @@ test('Wallet Core derives the same TRON receive branch as the independent public
     await assert.rejects(deriveNileAddress(invalid,0));
   await assert.rejects(deriveNileAddress(account,0x80000000));
 });
+
+test('a deferred Nile invoice starts at the first finalized block in its payment window', async t => {
+  const created = Date.now() - 45000;
+  const sale = {id: 12, createdAt: new Date(created).toISOString(), nextBlock: null};
+  const head = 5100;
+  let savedBlock;
+  const store = {
+    findMany: async () => [sale], count: async () => 1,
+    updateMany: async ({data}) => { if ('nextBlock' in data) savedBlock = data.nextBlock; return {count:0}; },
+  };
+  t.mock.method(global, 'fetch', async (url, options) => {
+    const stamp = n => created + (n - 5085) * 3000;
+    if (url.endsWith('/jsonrpc')) return Response.json({jsonrpc:'2.0',id:1,result:'0xcd8690dc'});
+    const height = url.endsWith('/getnowblock') ? head : JSON.parse(options.body).num;
+    return Response.json({block_header:{raw_data:{number:height,timestamp:stamp(height)}}});
+  });
+  await scanNile({db:{query:()=>store},log:{warn(){}}});
+  assert.equal(savedBlock,5085);
+});
