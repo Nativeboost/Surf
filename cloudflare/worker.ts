@@ -15,6 +15,21 @@ export class SurfStrapi extends Container {
   defaultPort = 1337;
   sleepAfter = "10m";
 
+  async fetch(request: Request): Promise<Response> {
+    if ((await this.getState()).status !== "healthy") {
+      await this.startAndWaitForPorts({
+        ports: this.defaultPort,
+        cancellationOptions: {
+          abort: request.signal,
+          instanceGetTimeoutMS: 60_000,
+          portReadyTimeoutMS: 240_000,
+          waitInterval: 1_000,
+        },
+      });
+    }
+    return super.fetch(request);
+  }
+
   // Secrets are injected through Cloudflare Worker Secrets, never committed.
   envVars = {
     NODE_ENV: "production",
