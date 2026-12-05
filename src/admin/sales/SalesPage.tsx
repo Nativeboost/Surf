@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
-import { Link } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
+import { Link, useSearchParams } from 'react-router-dom';
 import '../finance/finance.css';
 import './sales.css';
 
@@ -14,6 +15,9 @@ type Product = {
 };
 type Sale = {
   reference: string;
+  checkoutUrl: string;
+  receiptRef?: string;
+  expiresAt?: string;
   customerRef: string;
   productName: string;
   quantity: number;
@@ -53,6 +57,20 @@ export default function SalesPage() {
   const [customer, setCustomer] = useState(''),
     [invoice, setInvoice] = useState<Sale>();
   const retry = useRef<{ body: string; reference: string }>();
+  const [params, setParams] = useSearchParams();
+  const selectedRef = params.get('invoice');
+  useEffect(() => {
+    if (!selectedRef) return;
+    const ctrl = new AbortController();
+    get<Sale>('/surf-finance/sales/test/' + encodeURIComponent(selectedRef), {signal:ctrl.signal})
+      .then(({data}) => { if (!ctrl.signal.aborted) setInvoice(data); })
+      .catch(e => { if (!ctrl.signal.aborted) setError(errorText(e)); });
+    return () => ctrl.abort();
+  }, [get, selectedRef]);
+  function selectInvoice(sale: Sale) {
+    setInvoice(sale);
+    setParams({invoice:sale.reference}, {replace:true});
+  }
   useEffect(() => {
     const controller = new AbortController();
     get<Overview>('/surf-finance/sales?page=' + page, { signal: controller.signal })
@@ -82,7 +100,7 @@ export default function SalesPage() {
         ...payload,
         reference: retry.current.reference,
       });
-      setInvoice(data);
+      selectInvoice(data);
       retry.current = undefined;
       setPage(1);
       refresh((n) => n + 1);
@@ -96,7 +114,8 @@ export default function SalesPage() {
     setBusy(true);
     setError('');
     try {
-      const { data } = await post<Sale>('/surf-finance/sales/test/' + sale.reference + '/confirm', {
+      const { data } = await post<Sale>('/surf-finance/sales/test-receipts', {
+        receiptRef: 'SIM-' + sale.reference,
         network: sale.network,
         testDestination: sale.testDestination,
         totalCents: sale.totalCents,
@@ -222,15 +241,23 @@ export default function SalesPage() {
                   <dt>Сеть</dt>
                   <dd>{labels[invoice.network]}</dd>
                 </dl>
-                <p>Тестовый адрес заказа</p>
-                <code>{invoice.testDestination}</code>
+                <a href={invoice.checkoutUrl} target="_blank" rel="noreferrer" className="sc-pay-link">Открыть шаг оплаты на surf.cards ↗</a>
                 {invoice.paidAt ? (
                   <p>Оплачен {new Date(invoice.paidAt).toLocaleString('ru-RU')}</p>
+                ) : invoice.expiresAt && Date.parse(invoice.expiresAt) <= Date.now() ? (
+                  <p>Срок счёта истёк. Создайте новый тестовый заказ.</p>
                 ) : (
-                  <button type="button" disabled={busy} onClick={() => confirm(invoice)}>
-                    Подтвердить тестовое поступление
-                  </button>
+                  <>
+                    <p>Тестовый адрес заказа</p>
+                    <QRCodeSVG value={invoice.testDestination} size={120} marginSize={4} level="M" className="sc-qr" title="QR тестового адреса"/>
+                    <code>{invoice.testDestination}</code>
+                    <button type="button" disabled={busy} onClick={() => confirm(invoice)}>
+                      Подтвердить тестовое поступление
+                    </button>
+                  </>
                 )}
+                {invoice.receiptRef && <p>Событие <code>{invoice.receiptRef}</code></p>}
+
               </article>
             )}
           </section>
@@ -265,7 +292,7 @@ export default function SalesPage() {
                           </span>
                         </td>
                         <td>
-                          <button disabled={busy} onClick={() => setInvoice(s)}>
+                          <button disabled={busy} onClick={() => selectInvoice(s)}>
                             Открыть
                           </button>
                         </td>

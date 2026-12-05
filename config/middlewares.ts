@@ -5,6 +5,7 @@ const config: Core.Config.Middlewares = [
   'strapi::logger',
   'strapi::errors',
   'strapi::security',
+  'global::sandbox-invoice',
   'strapi::cors',
   'strapi::poweredBy',
   'strapi::query',

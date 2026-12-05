@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Card payment · Surf Card</title>
+  <link rel="stylesheet" href="./checkout.css">
+  <script src="./checkout.js" defer></script>
+</head>
+<body>
+  <header><span class="brand">Surf<span>.</span></span><span>Card checkout</span></header>
+  <main>
+    <nav aria-label="Checkout progress"><span>01 Card</span><i></i><span id="step-payment" aria-current="step">02 Payment</span><i></i><span id="step-done">03 Done</span></nav>
+    <p id="loading" role="status">Loading invoice…</p>
+    <p id="notice" role="status" hidden></p>
+    <div class="layout" id="details" hidden>
+      <aside class="panel">
+        <div class="card-frame" aria-hidden="true"><div class="plastic"><b>Surf<span>.</span></b><small>VIRTUAL</small></div></div>
+        <h2 id="product"></h2><p id="quantity"></p>
+        <dl><dt>Issuance fee</dt><dd id="price"></dd></dl>
+        <a class="back" href="/dashboard/cards">Back to cards</a>
+      </aside>
+      <section>
+        <div class="panel method"><h2>Payment method</h2><div class="network"><b class="coin" aria-hidden="true">₮</b><div><strong>USDT</strong><small id="network"></small></div></div></div>
+        <div class="panel payment">
+          <span class="sandbox">Test invoice</span>
+          <h1 id="headline"></h1>
+          <p id="status" aria-live="polite"></p>
+          <div id="instructions" hidden>
+            <div class="transfer">
+              <img id="qr" width="156" height="156" alt="QR code for this invoice’s test address">
+              <div><label for="address">Test receiving address</label>
+                <div class="copy"><input id="address" readonly spellcheck="false"><button type="button" id="copy">Copy</button></div>
+                <dl><dt>Exact amount</dt><dd id="amount"></dd><dt>Invoice expires in</dt><dd id="time"></dd></dl>
+              </div>
+            </div>
+            <p class="hint">This QR and address are for a simulation. Do not send cryptocurrency.</p>
+          </div>
+          <a href="/dashboard/cards" class="back" id="finished" hidden>Back to cards</a>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

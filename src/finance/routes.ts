@@ -2,7 +2,7 @@ import { registerTopUpTariffs } from './top-up-settings';
 import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
 import { custodyStatus, guardTreasuryPairs } from './custody';
-import { openTestSale, salesOverview, settleTestSale } from './sales';
+import { getTestSale, matchTestReceipt, openTestSale, salesOverview, settleTestSale } from './sales';
 import { importUsdtReceivers } from './import-receivers';
 import { readProvider } from './provider';
 
@@ -43,6 +43,26 @@ export function registerFinance(strapi: Core.Strapi) {
         async handler(ctx: Context) {
           requireFinanceAdmin(ctx);
           ctx.body = await openTestSale(strapi, ctx.request.body ?? {});
+        },
+      },
+      {
+        method: 'GET',
+        path: '/surf-finance/sales/test/:reference',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await getTestSale(strapi, ctx.params.reference);
+        },
+      },
+      {
+        method: 'POST',
+        path: '/surf-finance/sales/test-receipts',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await matchTestReceipt(strapi, ctx.request.body ?? {});
         },
       },
       {

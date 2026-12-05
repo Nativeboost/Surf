@@ -1,3 +1,4 @@
+import { checkoutLink } from './customer-invoice';
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
@@ -45,9 +46,10 @@ async function paidCounts(strapi: Core.Strapi, uid: typeof saleId | typeof order
   );
 }
 
-function present(sale: Record<string, unknown>) {
+function present(strapi: Core.Strapi, sale: Record<string, unknown>) {
   return {
     reference: sale.reference,
+    checkoutUrl: checkoutLink(strapi, String(sale.reference)),
     customerRef: sale.customerRef,
     productName: sale.productName,
     totalCents: sale.totalCents,
@@ -55,6 +57,8 @@ function present(sale: Record<string, unknown>) {
     network: sale.network,
     testDestination: sale.testDestination,
     paidAt: sale.paidAt,
+    expiresAt: sale.expiresAt,
+    receiptRef: sale.receiptRef,
     createdAt: sale.createdAt,
     paymentStatus: sale.paidAt ? 'paid' : 'unpaid',
     badge: sale.paidAt ? 'Active' : 'Awaiting payment',
@@ -84,7 +88,7 @@ export async function salesOverview(strapi: Core.Strapi, page = 1) {
       test: test.get(p.id) ?? { buyers: 0, purchases: 0 },
     })),
     networks: salesNetworks.filter((n) => pools.some((p) => p.network === n && p.publicAddress)),
-    sales: recent.map(present),
+    sales: recent.map(sale => present(strapi, sale)),
     total: count,
     page,
   };
@@ -121,7 +125,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
         prior.quantity !== quantity
       )
         throw new errors.ValidationError('Номер запроса уже использован для другого заказа.');
-      return present(prior);
+      return present(strapi, prior);
     }
     const product = await strapi.db.query(productId).findOne({ where: { slug } });
     if (!product || product.availability !== 'available')
@@ -155,33 +159,57 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
         totalCents,
         network: network as (typeof salesNetworks)[number],
         treasuryWallet: treasury.documentId,
+        expiresAt: new Date(Date.now() + 19 * 3600_000).toISOString(),
         testDestination: 'TEST-' + network + '-' + randomUUID(),
       },
     });
-    return present(sale);
+    return present(strapi, sale);
   });
 }
-export async function settleTestSale(
-  strapi: Core.Strapi,
-  reference: string,
-  input: Record<string, unknown> = {}
-) {
+export async function getTestSale(strapi: Core.Strapi, reference: string) {
   if (!uuid.test(reference)) throw new errors.ValidationError('Неверный номер заказа.');
-  const where = { reference };
-  return strapi.db.transaction(async () => {
-    const sale = await strapi.db.query(saleId).findOne({ where });
-    if (!sale) throw new errors.NotFoundError('Тестовый заказ не найден.');
-    if (
-      sale.testDestination !== input.testDestination ||
-      sale.network !== input.network ||
-      sale.totalCents !== input.totalCents ||
-      input.asset !== 'USDT'
-    )
+  const sale = await strapi.db.query(saleId).findOne({ where: { reference } });
+  if (!sale) throw new errors.NotFoundError('Тестовый заказ не найден.');
+  return present(strapi, sale);
+}
+
+// Both admin workflows use one matcher. Only the address from the simulated receipt selects an invoice.
+export async function matchTestReceipt(
+  strapi: Core.Strapi, input: Record<string, unknown>, expectedReference?: string
+) {
+  const { receiptRef, testDestination, network, asset, totalCents } = input;
+  if (typeof receiptRef !== 'string' || !receiptRef.startsWith('SIM-') || !uuid.test(receiptRef.slice(4)) ||
+      typeof testDestination !== 'string' || !/^TEST-[A-Z]+-[a-f0-9-]{36}$/.test(testDestination) ||
+      asset !== 'USDT' || !salesNetworks.some(n => n === network) ||
+      typeof totalCents !== 'number' || !Number.isSafeInteger(totalCents) || totalCents < 1)
+    throw new errors.ValidationError('Проверьте номер события, USDT, сеть, адрес и сумму.');
+  return strapi.db.transaction(async ({ trx }) => {
+    if (strapi.db.dialect.client === 'postgres')
+      await trx.raw('SELECT pg_advisory_xact_lock(1735082343, hashtext(?))', [receiptRef]);
+    const store = strapi.db.query(saleId);
+    const sale = await store.findOne({ where: { testDestination } });
+    if (!sale || (expectedReference && sale.reference !== expectedReference) ||
+        sale.network !== network || sale.totalCents !== totalCents)
       throw new errors.ValidationError('Тестовое поступление не совпадает со счётом.');
-    await strapi.db.query(saleId).updateMany({
-      where: { reference, paidAt: { $null: true } },
-      data: { paidAt: new Date().toISOString() },
+    const prior = await store.findOne({ where: { receiptRef }, select: ['reference'] });
+    if (prior && prior.reference !== sale.reference)
+      throw new errors.ValidationError('Это событие уже учтено по другому счёту.');
+    const now = new Date().toISOString();
+    // The conditional update arbitrates simultaneous receipts for one invoice and enforces expiry.
+    await store.updateMany({
+      where: { reference: sale.reference, paidAt: { $null: true },
+        $or: [{ expiresAt: { $null: true } }, { expiresAt: { $gt: now } }] },
+      data: { paidAt: now, receiptRef },
     });
-    return present(await strapi.db.query(saleId).findOne({ where }));
+    const saved = await store.findOne({ where: { reference: sale.reference } });
+    if (!saved.paidAt) throw new errors.ValidationError('Срок действия счёта истёк.');
+    if (saved.receiptRef && saved.receiptRef !== receiptRef)
+      throw new errors.ValidationError('Этот счёт уже оплачен другим событием.');
+    return present(strapi, saved);
   });
+}
+
+export async function settleTestSale(strapi: Core.Strapi, reference: string, input: Record<string, unknown> = {}) {
+  if (!uuid.test(reference)) throw new errors.ValidationError('Неверный номер заказа.');
+  return matchTestReceipt(strapi, { ...input, receiptRef: 'SIM-' + reference }, reference);
 }

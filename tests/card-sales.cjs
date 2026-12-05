@@ -77,6 +77,32 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
     assert.equal((await pay(second, { testDestination: orders[0].testDestination })).status, 400);
     assert.equal((await pay(orders[0], { asset: 'USDC' })).status, 400);
     assert.equal((await pay(orders[0], { totalCents: 1 })).status, 400);
+    const portal = async (sale, token = new URL(sale.checkoutUrl).hash.slice(1), search = '') =>
+      fetch(base + '/sandbox-invoice-view' + search, {headers: {Authorization: 'Bearer '+token}});
+    const left = await (await portal(orders[0])).json();
+    const right = await (await portal(second)).json();
+    assert.equal(new URL(orders[0].checkoutUrl).pathname,'/dashboard/cards/pay-test/');
+    assert.equal(left.address,orders[0].testDestination);
+    assert.equal(left.state,'awaiting');
+    assert.equal(left.purpose,'card_purchase');
+    assert.match(left.qr,/^data:image\/svg\+xml;base64,/);
+    assert.notEqual(left.qr,right.qr);
+    assert.equal(Object.hasOwn(left,'customerRef'),false);
+    assert.equal(Object.hasOwn(left,'treasuryWallet'),false);
+    assert.equal((await portal(second,second.reference)).status,404);
+    assert.equal((await portal(second,new URL(orders[0].checkoutUrl).hash.slice(1).replace(orders[0].reference,second.reference))).status,404);
+    assert.equal((await fetch(base+'/sandbox-invoice-view',{method:'POST'})).status,405);
+    assert.equal((await fetch(root+'/test-receipts',{method:'POST'})).status,401);
+    assert.equal((await fetch(root+'/test/'+second.reference)).status,401);
+    const receipt = {receiptRef:'SIM-'+orders[0].reference, testDestination:orders[0].testDestination,
+      totalCents:orders[0].totalCents, network:orders[0].network, asset:'USDT'};
+    for (const bad of [{totalCents:1},{asset:'USDC'},{network:'SOLANA'}])
+      assert.equal((await post('/test-receipts',{...receipt,...bad})).status,400);
+    assert.equal((await post('/test-receipts',receipt)).status,200);
+    assert.equal((await post('/test-receipts',{...receipt,testDestination:second.testDestination})).status,400);
+    assert.equal((await (await portal(orders[0])).json()).state,'paid');
+    assert.equal((await (await portal(second)).json()).state,'awaiting');
+    assert.equal((await (await portal(second,undefined,'?status=1')).json()).qr,undefined);
     const attempts = await Promise.all([pay(orders[0]), pay(orders[0])]);
     const paid = await Promise.all(
       attempts.map((r) => {
@@ -88,6 +114,16 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
     assert.equal(paid[0].paidAt, paid[1].paidAt);
     assert.equal((await pay(orders[1])).status, 200);
     assert.equal((await pay(second)).status, 200);
+    const salesCollection = base + '/content-manager/collection-types/api::card-sale.card-sale';
+    const entries = (await (await fetch(salesCollection,{headers})).json()).results;
+    const expired = orders[2], entry = entries.find(s=>s.reference===expired.reference);
+    assert.equal((await fetch(salesCollection+'/'+entry.documentId,{method:'PUT',headers,
+      body:JSON.stringify({expiresAt:new Date(Date.now()-10000).toISOString()})})).status,200);
+    assert.equal((await pay(expired)).status,400);
+    const expiredView = await (await portal(expired)).json();
+    assert.equal(expiredView.state,'expired');
+    assert.equal(expiredView.address,null);
+
   }
   const report = await board(),
     product = report.products.find((p) => p.slug === 'virtual-card');

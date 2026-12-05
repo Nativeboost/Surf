@@ -74,3 +74,6 @@
   color: #754b00;
   background: #fff1c9;
 }
+
+.sc-invoice .sc-pay-link {display:inline-block;margin-top:14px;font-weight:650;color:var(--primary)}
+.sc-invoice svg.sc-qr {width:120px;height:120px;background:white;border-radius:6px}

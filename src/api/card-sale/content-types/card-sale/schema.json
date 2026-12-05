@@ -32,6 +32,8 @@
       "required": true
     },
     "testDestination": { "type": "string", "unique": true, "required": true },
+    "expiresAt": { "type": "datetime" },
+    "receiptRef": { "type": "string", "unique": true },
     "paidAt": { "type": "datetime" }
   }
 }

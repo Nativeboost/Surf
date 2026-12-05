@@ -51,3 +51,17 @@ In Finance → Top up select the product to preview the split, or open its catal
 In Content Manager, set `paymentPurpose` on a Crypto Payment to `card_purchase`, `virtual_top_up_v1` or `apple_google_top_up_v1`. Only confirmed, classified receipts enter the corresponding cash-flow totals. Historical unclassified receipts remain visible for review. Selecting a tariff for an old receipt uses the rate effective at classification, so verify the historical terms first. The separate sales dashboard counts paid orders and unique buyers. Sandbox test-sale rows stay outside the ledger.
 
 A 1,000 USDT top up at 3% has a nominal USD card credit of 970. The issuer budget including cost is 985 for Virtual Card or 990 for Apple & Google Pay. Surf's calculated share is 15 or 10 respectively, before network expenses. The journal shows actual card credits from credited funding entries. The calculator and ledger make no issuer or blockchain transfers. The issuer's documented `POST /cards/{card_id}/fund` accepts only the USD card credit as `amount`; the budget including cost is an internal settlement estimate.
+
+## Customer payment step for a test card purchase
+
+In Продажи карт create a test invoice or open an existing row. «Открыть шаг оплаты на surf.cards» opens a read-only customer view under /dashboard/cards/pay-test/. The signed link grants access to this single test invoice. Keep the full link with the intended tester. The normal Pages checkout uses its existing deployment.
+
+| Participant | Responsibility |
+| --- | --- |
+| Strapi and PostgreSQL | Freeze the catalog price, quantity and network, assign a unique non-spendable TEST address, store the 19-hour deadline and record the matched receipt once. |
+| Customer checkout | Show the QR and copyable address for the same invoice, exact USDT amount and time remaining. Poll the server for the paid or expired state. |
+| Sandbox operator | Simulate a receipt in Strapi. Matching uses the receiving address, asset, network, exact amount and unique event ID. Identical purchase prices can be used concurrently. |
+| Cloudflare Worker | Serve only the test screen, its two assets and the read-only invoice projection on the customer hostname. |
+| Tatum, treasury and card issuer | Future production roles are chain observation, receiving funds and card issuance. The simulation uses no on-chain funds or issuer API. |
+
+New invoices expire after 19 hours. Older rows without a deadline keep their original behavior. Confirming a purchase changes the sandbox card sale status. It creates no card balance top up.

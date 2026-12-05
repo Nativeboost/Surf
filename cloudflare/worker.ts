@@ -58,11 +58,47 @@ interface SurfEnv {
   SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
 }
 
+const checkoutPrefix = '/dashboard/cards/pay-test/';
+const checkoutPaths = new Map([
+  [checkoutPrefix, '/sandbox-checkout/index.html'],
+  [checkoutPrefix + 'checkout.css', '/sandbox-checkout/checkout.css'],
+  [checkoutPrefix + 'checkout.js', '/sandbox-checkout/checkout.js'],
+  [checkoutPrefix + 'invoice', '/sandbox-invoice-view'],
+]);
+
+async function serveCheckout(request: Request, app: DurableObjectStub<SurfStrapi>) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+  const url = new URL(request.url);
+  const path = checkoutPaths.get(url.pathname);
+  if (!path) return new Response(null, { status: 404 });
+  const headers = new Headers();
+  if (path === '/sandbox-invoice-view') {
+    const bearer = request.headers.get('Authorization');
+    if (!bearer || bearer.length > 100) return new Response(null, { status: 404 });
+    headers.set('Authorization', bearer);
+  }
+  const query = path === '/sandbox-invoice-view' && url.searchParams.get('status') === '1' ? '?status=1' : '';
+  const reply = await app.fetch(new Request('https://cms.surf.cards' + path + query, { method: request.method, headers }));
+  const resultHeaders = new Headers({
+    'Content-Type': reply.headers.get('Content-Type') || 'text/plain',
+    'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
+    'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  });
+  return new Response(reply.ok ? reply.body : null, { status: reply.status, headers: resultHeaders });
+}
+
 export default {
   async fetch(request: Request, env: SurfEnv): Promise<Response> {
     // Only configure this Worker behind a correctly enforced Cloudflare
     // Access application. A JWT header check alone is NOT authorization.
-    if (new URL(request.url).hostname !== "cms.surf.cards") {
+    const host = new URL(request.url).hostname;
+    if (host === "surf.cards") {
+      try { return await serveCheckout(request, env.SURF_STRAPI.getByName("cms")); }
+      catch { return new Response("Checkout temporarily unavailable", { status: 503,
+        headers: { "Retry-After": "10", "Cache-Control": "no-store" } }); }
+    }
+    if (host !== "cms.surf.cards") {
       return new Response("Not found", { status: 404 });
     }
     if (request.method === "TRACE") {
