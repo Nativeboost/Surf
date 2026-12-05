@@ -5,10 +5,10 @@ const assert = require('node:assert/strict');
 
 Object.assign(process.env, {
   DATABASE_CLIENT: 'sqlite',
-  DATABASE_FILENAME: '.tmp/finance-demo.db',
+  DATABASE_FILENAME: '.tmp/finance-top-up-demo.db',
   DATABASE_URL: '',
-  SURF_ENVIRONMENT: 'sandbox',
-  SURF_SEED_PRODUCTS: 'false',
+  SURF_ENVIRONMENT: 'staging',
+  SURF_SEED_PRODUCTS: 'true',
   SURF_PROVIDER_MODE: 'demo',
   STRAPI_TELEMETRY_DISABLED: 'true',
   APP_KEYS: 'fixture-a,fixture-b',
@@ -58,6 +58,7 @@ async function run() {
           network: d.network,
           asset: d.asset,
           txHash: d.txHash,
+          paymentPurpose: d.paymentPurpose,
           toAddress: d.toAddress,
           amount: d.amount,
           entryStatus: d.entryStatus,

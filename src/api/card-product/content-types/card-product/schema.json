@@ -49,6 +49,12 @@
     "sortOrder": {
       "type": "integer",
       "default": 0
+    },
+    "topUpFeePercent": {
+      "type": "decimal",
+      "min": 0,
+      "max": 99.99,
+      "default": 3
     }
   }
 }

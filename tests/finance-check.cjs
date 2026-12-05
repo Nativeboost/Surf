@@ -37,15 +37,14 @@ const { inspect } = require('../dist/src/finance/ledger');
 test('deposit cohort, linked stages, search, missing valuation and reconciliation', async () => {
   const packet = await report(null,parseQuery({source:'demo',section:'deposits',search:'demo-address-2'}));
   assert.equal(packet.matches,1);
-  assert.equal(packet.metrics.inflow,'150.00');
-  assert.equal(packet.metrics.converted,'149.00');
-  assert.equal(packet.metrics.funded,'49.50');
-  assert.equal(packet.metrics.fees,'1.00');
+  for (const [key, value] of Object.entries({
+    sale:'108.00', topUp:'2000.00', funded:'1940.00', fees:'60.00', cost:'35.00', margin:'25.00',
+  })) assert.equal(packet.metrics[key], value);
   const [d] = fixture().deposits;
   assert.equal(inspect(d).state,'matched');
   d.valueUsdCents = null;
-  assert.equal(inspect(d).state,'unvalued');
-  d.conversions[0].fundings[0].amountUsdCents='5001';
+  assert.equal(inspect(d).state,'matched');
+  d.conversions[0].fundings[0].amountUsdCents='100001';
   assert.equal(inspect(d).state,'review');
   assert.throws(()=>parseQuery({section:'constructor'}));
   assert.match(csv([['=SUM(1,2)','a"b']]), /"'=SUM\(1,2\)","a""b"/);
@@ -89,11 +88,11 @@ test('daily chart sums match ledger KPIs and networks include every deposit once
   const r=await report(null,parseQuery({source:'demo',days:'7',search:'absent'}));
   assert.equal(r.matches,0);
   const cents=s=>BigInt(s.replace('.',''));
-  for(const key of ['inflow','converted','funded']){
+  for(const key of ['sale','topUp','funded','margin']){
     assert.equal(r.daily.reduce((sum,d)=>sum+cents(d[key]),0n),cents(r.metrics[key]));
   }
   assert.equal(r.networks.reduce((sum,n)=>sum+n.count,0),r.metrics.total);
-  assert.equal(r.daily.filter(d=>cents(d.inflow)>0n).length,2);
+  assert.equal(r.daily.filter(d=>cents(d.topUp)>0n).length,2);
 });
 
 test('issuer preview remains offline in live mode; BIN responses expose catalog fields only',async t=>{
@@ -106,4 +105,34 @@ test('issuer preview remains offline in live mode; BIN responses expose catalog 
   assert.equal(request.mock.callCount(),0);
   const packet=await readProvider('bins');
   assert.deepEqual(packet.data,[{id:'900001',network:'visa',category:'demo',applePay:true,googlePay:false,threeDS:true}]);
+});
+
+test('Top up keeps network fees, purchase receipts, and unclassified history outside its fee split', async () => {
+  const { quoteTopUp, usdtCents } = require('../dist/src/finance/top-up');
+  assert.equal(usdtCents('1000.005001'),100001n);
+  assert.equal(usdtCents('1e6'),null);
+  for (const gross of [1n,17n,33n,50n,100001n,900719925474099300n])
+    for (const cost of [150,200]) {
+      const q = quoteTopUp(gross, 375, cost);
+      assert.equal(q.card + q.cost + q.margin, gross);
+      assert.equal(q.margin + q.cost, q.fee);
+    }
+  assert.deepEqual(quoteTopUp(100000n,400,200), {
+    gross:100000n, fee:4000n, card:96000n, cost:2000n, margin:2000n, issuer:98000n,
+  });
+  const [v,a,sale,,pending]=fixture().deposits;
+  v.networkFeeUsdCents='100';
+  assert.equal(inspect(v).state,'matched');
+  a.topUpFeeBps=400;
+  assert.equal(inspect(a).state,'review');
+  const history={...v, paymentPurpose:null, topUpFeeBps:null};
+  const db={db:{query:uid=>({findMany:async()=>uid.includes('crypto-payment')?[v,history,sale,pending]:[]})}};
+  const r=await report(db,parseQuery({section:'conversions'}));
+  assert.equal(r.metrics.margin,'15.00');
+  assert.equal(r.metrics.sale,'49.00');
+  assert.equal(r.metrics.topUp,'1000.00');
+  assert.equal(r.metrics.networkFee,'2.00');
+  assert.equal(r.metrics.unclassified,1);
+  assert.equal(r.matches,2);
+  assert.deepEqual(r.rows[0].slice(3),['3','30.00','970.00','15.00','985.00','15.00','970.00','matched']);
 });

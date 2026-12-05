@@ -58,24 +58,26 @@ async function main() {
     const deposit = await create('crypto-payment', {
       network: 'TRON',
       asset: 'USDT',
-      amount: '49',
+      paymentPurpose: 'virtual_top_up_v1',
+      topUpFeeBps: 999,
+      amount: '1000',
       txHash: 'CI-DEPOSIT',
       toAddress: 'CI-ADDRESS',
       entryStatus: 'confirmed',
-      valueUsdCents: '4900',
+      valueUsdCents: '100000',
     });
     const conversion = await create('conversion', {
-      reference: 'CI-FX',
+      reference: 'CI-TOP-UP',
       deposit,
-      grossUsdCents: '4900',
-      feeUsdCents: '25',
-      netUsdCents: '4875',
+      grossUsdCents: '100000',
+      feeUsdCents: '3000',
+      netUsdCents: '97000',
       entryStatus: 'settled',
     });
     const funding = await create('card-funding', {
       reference: 'CI-FUND',
       conversion,
-      amountUsdCents: '4875',
+      amountUsdCents: '97000',
       entryStatus: 'credited',
     });
     await create('card-transaction', {
@@ -85,6 +87,19 @@ async function main() {
       kind: 'purchase',
       entryStatus: 'settled',
     });
+    const cm = base + '/content-manager/collection-types/api::';
+    const products = (await (await fetch(cm+'card-product.card-product',{headers})).json()).results;
+    const product = products.find(p => p.slug === 'virtual-card');
+    const update = (path,data) => fetch(cm+path,{method:'PUT',headers,body:JSON.stringify(data)});
+    const productPath = 'card-product.card-product/'+product.documentId;
+    assert.equal((await update(productPath,{topUpFeePercent:1})).status,400);
+    assert.equal((await update(productPath,{topUpFeePercent:4})).status,200);
+    assert.equal((await update('crypto-payment.crypto-payment/'+deposit,{paymentPurpose:'card_purchase'})).status,400);
+    assert.equal((await update('crypto-payment.crypto-payment/'+deposit,{topUpFeeBps:400})).status,200);
+    await create('crypto-payment', {network:'TRON',asset:'USDT',amount:'1000',txHash:'CI-SECOND-TOPUP',
+      toAddress:'CI-ADDRESS',entryStatus:'confirmed',paymentPurpose:'virtual_top_up_v1'});
+    await create('crypto-payment', {network:'TRON',asset:'USDT',amount:'59',txHash:'CI-CARD-SALE',
+      toAddress:'CI-ADDRESS',entryStatus:'confirmed',valueUsdCents:'5900',paymentPurpose:'card_purchase'});
   }
   const retry = await importReceivers(batch);
   assert.equal(retry.status, 200);
@@ -102,9 +117,14 @@ async function main() {
     const r = await fetch(base + '/surf-finance/report?section=' + section, { headers });
     assert.equal(r.status, 200);
     const result = await r.json();
-    assert.equal(result.rows.length, 1);
-    assert.equal(result.rows[0].at(-1), end);
-    assert.equal(result.metrics.funded, '48.75');
+    assert.equal(result.rows.length, section === 'reconciliation' ? 3 : 1);
+    const row = section === 'reconciliation' ? result.rows.find(x=>x[0] === 'CI-DEPOSIT') : result.rows[0];
+    assert.equal(row.at(-1), end);
+    assert.equal(result.metrics.funded, '970.00');
+    assert.equal(result.metrics.sale,'59.00');
+    assert.equal(result.metrics.cost,'30.00');
+    assert.equal(result.metrics.fees,'70.00');
+    assert.equal(result.metrics.margin,'40.00');
   }
 }
 main().catch((e) => {

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFetchClient } from '@strapi/strapi/admin';
 import { ArrowDown, Briefcase, ChartBubble, List } from '@strapi/icons';
+import { TopUp, type AdminTariff } from './TopUp';
 import { FinanceCharts, type ChartData } from './FinanceCharts';
 import { IssuerConsole } from './IssuerConsole';
 import { Custody } from './Custody';
@@ -9,7 +10,7 @@ import './finance.css';
 
 const sections = {
   deposits: 'Crypto Inflows',
-  conversions: 'Conversion (USDT/USD)',
+  conversions: 'Top up',
   wallets: 'Treasury Wallets',
   transactions: 'Card Transactions',
   reconciliation: 'Reconciliation',
@@ -19,14 +20,19 @@ const collections = {
   'treasury-wallet': 'Treasury Wallets',
   'payment-address': 'Deposit Addresses',
   'crypto-payment': 'Deposits',
-  conversion: 'Conversions',
+  conversion: 'Операции зачисления',
   'card-funding': 'Card Funding',
   'card-transaction': 'Card Transactions',
 };
 const cm = (name: string) => '/content-manager/collection-types/api::' + name + '.' + name;
 type Metrics = {
-  inflow: string;
-  converted: string;
+  sale: string;
+  topUp: string;
+  cost: string;
+  margin: string;
+  due: string;
+  networkFee: string;
+  unclassified: number;
   funded: string;
   fees: string;
   total: number;
@@ -44,12 +50,14 @@ type Report = ChartData & {
   pageSize: number;
   wallets: string[][];
   metrics: Metrics;
-  changes: (number | null)[];
+  changes: Record<string, number | null>;
+  tariffs: AdminTariff[];
   poolIds: Record<string, string>;
   asOf: string;
 };
 const icons = [ArrowDown, ChartBubble, Briefcase, List, ChartBubble];
 const statusText: Record<string, string> = {
+  unclassified: 'Не классифицировано',
   confirmed: 'Подтверждено',
   confirming: 'Подтверждается',
   detected: 'Обнаружено',
@@ -198,15 +206,10 @@ export default function FinancePage() {
     }
   }
   const m = data?.metrics;
-  const kpis = m
-    ? [
-        dollars(m.inflow),
-        dollars(m.converted),
-        dollars(m.funded),
-        dollars(m.fees),
-        m.total ? ((100 * m.confirmed) / m.total).toFixed(1) + '%' : '—',
-      ]
-    : [];
+  const kpis = [
+    ['sale', 'Оплата карт'], ['topUp', 'Поступления Top up'], ['funded', 'Зачислено на карты'],
+    ['fees', 'Комиссия Top up'], ['cost', 'Себестоимость Top up'], ['margin', 'Доля Surf · Trust Wallet'],
+  ] as const;
   return (
     <main className="sf-page">
       <div className="sf-crumb">
@@ -215,7 +218,7 @@ export default function FinancePage() {
       <header>
         <div>
           <h1>Finance · {sections[section]}</h1>
-          <p>Поступления из блокчейнов, конвертация и зачисление на карты</p>
+          <p>Продажи карт, пополнения баланса и доля Surf</p>
         </div>
         <div className="sf-tools">
           <select
@@ -268,27 +271,18 @@ export default function FinancePage() {
       )}
       {error && <p role="alert">{error}</p>}
       <section className="sf-metrics">
-        {[
-          'Подтверждённые поступления',
-          'Конвертировано в USD',
-          'Зачислено на карты',
-          'Комиссии (FX + сеть)',
-          'Подтверждено депозитов',
-        ].map((label, i) => {
-          const I = icons[i];
+        {kpis.map(([key, label], i) => {
+          const I = icons[i % icons.length];
+          const change = data?.changes[key];
           return (
             <article key={label}>
               <I />
               <div>
                 <small>{label}</small>
-                <strong>{kpis[i] ?? '…'}</strong>
+                <strong>{m ? dollars(m[key]) : '…'}</strong>
                 {data && (
                   <small>
-                    {i === 4
-                      ? data.metrics.total + ' депозитов'
-                      : data.changes[i] == null
-                        ? 'Нет базы сравнения'
-                        : (data.changes[i]! > 0 ? '+' : '') + data.changes[i] + '% за период'}
+                    {change == null ? 'Нет базы сравнения' : (change > 0 ? '+' : '') + change + '% за период'}
                   </small>
                 )}
               </div>
@@ -296,6 +290,8 @@ export default function FinancePage() {
           );
         })}
       </section>
+      {m && <p>По подтверждённым поступлениям. Доля Surf рассчитана до расходов сети. Расходы сети за период — {dollars(m.networkFee)}.</p>}
+      {m && m.unclassified > 0 && <p className="sf-notice">Подтверждённые поступления без назначения ({m.unclassified}) требуют классификации. Они видны в журнале и сверке.</p>}
       {m && m.unvalued > 0 && (
         <p className="sf-notice">
           Подтверждённых поступлений без оценки USD: {m.unvalued}. Их стоимость исключена из суммы
@@ -319,6 +315,7 @@ export default function FinancePage() {
           <p>Схема интеграции. Статус подключения Tatum доступен в виджете Ethereum Mainnet.</p>
         </aside>
         <div className="sf-center">
+          {section === 'conversions' && data && <TopUp rates={data.tariffs} />}
           {section === 'wallets' && source === 'ledger' && <Custody revision={revision} onImport={() => refresh((n) => n + 1)} />}
           {section === 'deposits' && (
             <section className="sf-card">
@@ -404,8 +401,8 @@ export default function FinancePage() {
               ['Адресов с поступлениями', m?.assigned],
               ['Обнаружено депозитов', m?.total],
               ['Подтверждено', m?.confirmed],
-              ['Есть конвертация', m?.exchanged],
-              ['Есть зачисление', m?.credited],
+              ['Обработано Top up', m?.exchanged],
+              ['Зачислено Top up', m?.credited],
             ].map(([label, count]) => (
               <div key={label}>
                 <dt>{label}</dt>
@@ -432,7 +429,7 @@ export default function FinancePage() {
         </div>
         <ol className="sf-relations" aria-label="Связи финансовых записей">
           {[
-            ['card-order','Card Order'],['crypto-payment','Deposit'],['conversion','Conversion'],
+            ['card-order','Card Order'],['crypto-payment','Deposit'],['conversion','Операция зачисления'],
             ['card-funding','Card Funding'],['card-transaction','Card Transaction'],
           ].map(([key,label])=><li key={key}><Link to={cm(key)}>{label}</Link></li>)}
         </ol>

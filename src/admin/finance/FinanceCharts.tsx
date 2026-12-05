@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-const series = { inflow: 'Поступления', converted: 'Конвертация', funded: 'Зачисления' };
+const series = { sale: 'Оплата карт', topUp: 'Поступления Top up', funded: 'Зачисления на карты', margin: 'Доля Surf' };
 type Series = keyof typeof series;
 type Day = Record<Series, string> & { day: string };
 export type ChartData = { daily: Day[]; networks: { name: string; count: number }[] };
@@ -8,7 +8,7 @@ const tickLabel = new Intl.NumberFormat('ru-RU', { notation: 'compact', maximumF
 const shortDate = (d: string) => d.slice(8) + '.' + d.slice(5, 7);
 
 export function FinanceCharts({ data }: { data: ChartData }) {
-  const [metric, setMetric] = useState<Series>('inflow');
+  const [metric, setMetric] = useState<Series>('topUp');
   const [focus, setFocus] = useState<number | null>(null);
   const { daily, networks } = data;
   const total = networks.reduce((n, r) => n + r.count, 0);

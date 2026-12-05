@@ -12,6 +12,14 @@
   },
   "pluginOptions": {},
   "attributes": {
+    "paymentPurpose": {
+      "type": "enumeration",
+      "enum": [
+        "card_purchase",
+        "virtual_top_up_v1",
+        "apple_google_top_up_v1"
+      ]
+    },
     "order": {
       "type": "relation",
       "relation": "manyToOne",
@@ -104,6 +112,16 @@
     "networkFeeUsdCents": {
       "type": "biginteger",
       "min": "0"
+    },
+    "topUpFeeBps": {
+      "type": "integer",
+      "min": 0,
+      "max": 9999,
+      "pluginOptions": {
+        "content-manager": {
+          "visible": false
+        }
+      }
     }
   }
 }

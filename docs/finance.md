@@ -12,13 +12,13 @@ Open **Finance** in the Strapi sidebar. The Strapi source reads the database. Th
 | Card Transaction | Purchase or refund linked to a funding record |
 | Webhook Event | Provider event inbox and processing status |
 
-USD ledger fields ending in Cents are integer minor units. The optional network fee is part of the gross deposit valuation, before conversion. A missing USD valuation remains unknown. Reconciliation compares gross, fee, net and credited amounts across the links, and flags overfunding, inconsistent conversion arithmetic and failed operations. Card spending does not reduce the amount previously credited. Monetary states in Content Manager use the field entryStatus; existing payment and address database records retain their original status column.
+USD ledger fields ending in Cents are integer minor units. Network expenses are recorded separately from the customer fee and the Surf margin. A missing USD valuation remains unknown. Reconciliation compares gross, fee, net and credited amounts across the links, and flags overfunding, inconsistent conversion arithmetic and failed operations. Card spending does not reduce the amount previously credited. Monetary states in Content Manager use the field entryStatus; existing payment and address database records retain their original status column.
 
 The rotation switch saves the pool preference. On-chain listening, address assignment, execution of FX, card issuance and funding require a separately configured processor. This module records their results. Its report and rotation routes require a Strapi super administrator.
 
 ## Running the synthetic scenario
 
-From the repository root run `npm ci`, then `npm run finance:demo`. The script compiles the backend, creates the fixture in the local SQLite file `.tmp/finance-demo.db`, and verifies its relationships. Run it again to check idempotency. Each fixture order, address, event, deposit and its dependent records are written within a transaction. No provider credentials are needed. To inspect that local database in Content Manager, set `DATABASE_CLIENT=sqlite` and `DATABASE_FILENAME=.tmp/finance-demo.db` in a local Strapi environment.
+From the repository root run `npm ci`, then `npm run finance:demo`. The script compiles the backend, creates the fixture in the local SQLite file `.tmp/finance-top-up-demo.db`, and verifies its relationships. Run it again to check idempotency. Each fixture order, address, event, deposit and its dependent records are written within a transaction. No provider credentials are needed. To inspect that local database in Content Manager, set `DATABASE_CLIENT=sqlite` and `DATABASE_FILENAME=.tmp/finance-top-up-demo.db` in a local Strapi environment.
 
 ## Receiving stablecoins with Trust Wallet
 
@@ -28,7 +28,7 @@ The receiving table lists USDT and USDC on Ethereum, Solana, Avalanche C-Chain, 
 
 ## Charts and issuer reads
 
-Crypto Inflows shows a daily USD chart and a deposit count by network. The chart follows the same deposit registration cohort and rolling period as the KPI cards. Conversion and funding amounts are grouped by the deposit registration day, even if the linked operation happened later. The date selector gives the exact USD value. Filters in the journal do not change the period-wide totals.
+Crypto Inflows shows a daily USD chart and a deposit count by network. The chart follows the same deposit registration cohort and rolling period as the KPI cards. Card receipts, gross top ups, credited loads and calculated Surf margin are grouped by the deposit registration day, even if the linked operation happened later. The date selector gives the exact USD value. Filters in the journal do not change the period-wide totals.
 
 The issuer panel uses the server adapters for GET /wallet/balance, /cards, /transactions and /bins. Card and transaction previews show the first five rows; the BIN catalog includes wallet compatibility and 3DS enrollment support. The demo selector always serves fixtures. With the ledger selected, live reads require SURF_PROVIDER_MODE=live and SURF_PROVIDER_TOKEN in protected service settings. The issuer balance is independent of the Strapi ledger.
 
@@ -43,3 +43,11 @@ Open Finance → Treasury Wallets with the Strapi ledger selected. A super admin
 Open Продажи карт in the Strapi admin to see paid purchases and distinct customer references per catalog product. Live figures use confirmed Card Orders, excluding sandbox activations. A separate Test Card Sale collection stores only simulated checkouts. Each freezes the catalog price and quantity, selected network, treasury pool and a unique TEST-prefixed destination. Replaying the checkout request reopens the same invoice. Two independent purchases always receive different test destinations. Coming Soon products cannot be ordered.
 
 The preview shows Awaiting payment until an operator simulates a matching USDT receipt for the invoice, network and amount. Confirmation sets the paid date once and displays Active in the sandbox preview. Test sales, buyer counts and badges are isolated from the live payment ledger. No issuer or blockchain calls are made. Treasury addresses stay within the protected CMS and are not included in checkout responses.
+
+## Card purchases and top ups
+
+In Finance → Top up select the product to preview the split, or open its catalog record to edit `topUpFeePercent`. The default customer fee is 3%. Each classified receipt freezes its retail rate in basis points. Virtual Card supplier cost is 1.5% and Apple & Google Pay supplier cost is 2% of gross. Fees are rounded half-up to the nearest cent per receipt. The residual of the retail fee after supplier cost is the Surf share assigned to treasury.
+
+In Content Manager, set `paymentPurpose` on a Crypto Payment to `card_purchase`, `virtual_top_up_v1` or `apple_google_top_up_v1`. Only confirmed, classified receipts enter the corresponding cash-flow totals. Historical unclassified receipts remain visible for review. Selecting a tariff for an old receipt uses the rate effective at classification, so verify the historical terms first. The separate sales dashboard counts paid orders and unique buyers. Sandbox test-sale rows stay outside the ledger.
+
+A 1,000 USDT top up at 3% has a nominal USD card credit of 970. The issuer budget including cost is 985 for Virtual Card or 990 for Apple & Google Pay. Surf's calculated share is 15 or 10 respectively, before network expenses. The journal shows actual card credits from credited funding entries. The calculator and ledger make no issuer or blockchain transfers. The issuer's documented `POST /cards/{card_id}/fund` accepts only the USD card credit as `amount`; the budget including cost is an internal settlement estimate.

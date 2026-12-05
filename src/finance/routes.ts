@@ -1,3 +1,4 @@
+import { registerTopUpTariffs } from './top-up-settings';
 import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
 import { custodyStatus, guardTreasuryPairs } from './custody';
@@ -17,6 +18,7 @@ function requireFinanceAdmin(ctx: Context) {
 
 export function registerFinance(strapi: Core.Strapi) {
   guardTreasuryPairs(strapi);
+  registerTopUpTariffs(strapi);
   const resources = ['balance', 'cards', 'transactions', 'bins', 'deposits', 'network', 'report', 'custody'] as const;
   strapi.server.routes({
     type: 'admin',
