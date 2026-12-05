@@ -29,6 +29,11 @@ function addressHex(address: string) {
   return encoded.slice(2, 42);
 }
 const tokenHex = addressHex(nileToken);
+// Immutable decimals in the verified constructor of this exact Nile faucet token.
+// https://nile.tronscan.org/contract/TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf/code
+const tokenDecimals = 6;
+class PaidRpcMethod extends Error {}
+let nativeReceiptsOnly = false;
 export const nileConfigured = () =>
   Boolean(process.env.TATUM_TESTNET_API_KEY || process.env.TATUM_API_KEY);
 
@@ -47,19 +52,22 @@ async function request(path: string, body: unknown) {
     redirect: 'error',
     signal: AbortSignal.timeout(6000),
   });
-  if (!r.ok) throw new Error('Nile RPC unavailable');
+  if (!r.ok) throw new Error(path + ' HTTP ' + r.status);
   const data = (await r.json()) as {
     id?: string | number;
     result?: unknown;
     jsonrpc?: string;
-    error?: unknown;
+    error?: { code?: number; message?: string };
     Error?: unknown;
     block_header?: { raw_data?: { number?: number; timestamp?: number } };
+    transactions?: unknown[];
     blockNumber: number;
     blockTimeStamp: number;
     receipt?: { result?: string };
     log?: unknown[];
   };
+  if (data?.error?.code === -16401 || /paid plans only/i.test(data?.error?.message || ''))
+    throw new PaidRpcMethod();
   if (!data || typeof data !== 'object' || data.error || data.Error)
     throw new Error('Invalid Nile RPC response');
   return data;
@@ -115,42 +123,58 @@ export async function registerReceiver(strapi: Core.Strapi, input: unknown) {
     return nilePool(strapi);
   });
 }
+async function readSolidReceipts(height: number) {
+  const rows = await request('walletsolidity/gettransactioninfobyblocknum', { num: height });
+  if (!Array.isArray(rows)) throw new Error('Invalid solid receipts');
+  if (!rows.length) {
+    // A node may also return [] for a missing block. Advance only over a proven empty block.
+    const block = await request('walletsolidity/getblockbynum', { num: height });
+    if (block.block_header?.raw_data?.number !== height || (block.transactions?.length ?? 0) !== 0)
+      throw new Error('Incomplete solid receipts');
+  }
+  return rows;
+}
+async function transferLogs(from: number, to: number, recipient: string) {
+  const logs = await rpc('eth_getLogs', [
+    {
+      address: '0x' + tokenHex,
+      fromBlock: '0x' + from.toString(16),
+      toBlock: '0x' + to.toString(16),
+      topics: ['0x' + transfer, null, '0x' + recipient],
+    },
+  ]);
+  if (!Array.isArray(logs)) throw new Error('Invalid transfer log response');
+  return logs;
+}
 export async function nileReadiness(receiver: string = nileToken) {
+  let stage = 'сеть и финальный блок';
   try {
-    const [chain, raw, head] = await Promise.all([
-      rpc('eth_chainId', []),
-      rpc('eth_call', [{ from: '0x' + tokenHex, to: '0x' + tokenHex, data: '0x313ce567' }, 'latest']),
-      solidHead(),
-    ]);
-    if (
-      typeof chain !== 'string' ||
-      BigInt(chain) !== 3448148188n ||
-      typeof raw !== 'string' ||
-      !/^0x[0-9a-f]{1,64}$/i.test(raw) ||
-      BigInt(raw) < 2n ||
-      BigInt(raw) > 18n ||
-      Date.now() - head.timestamp > 600_000 ||
-      head.timestamp > Date.now() + 60_000
-    )
-      throw new Error('Invalid Nile state');
-    const at = '0x' + head.number.toString(16);
-    const check = await rpc('eth_getLogs', [
-      {
-        address: '0x' + tokenHex,
-        fromBlock: at,
-        toBlock: at,
-        topics: ['0x' + transfer, null, '0x' + addressHex(receiver).padStart(64, '0')],
-      },
-    ]);
-    if (!Array.isArray(check)) throw new Error('Nile log index unavailable');
+    const [chain, head] = await Promise.all([rpc('eth_chainId', []), solidHead()]);
+    if (typeof chain !== 'string' || BigInt(chain) !== 3448148188n)
+      throw new Error('Unexpected network');
+    if (Date.now() - head.timestamp > 600000 || head.timestamp > Date.now() + 60000)
+      throw new Error('Stale solid block');
+    stage = 'события TRC-20';
+    if (!nativeReceiptsOnly) {
+      try {
+        await transferLogs(head.number, head.number, addressHex(receiver).padStart(64, '0'));
+      } catch (e) {
+        if (!(e instanceof PaidRpcMethod)) throw e;
+        nativeReceiptsOnly = true;
+      }
+    }
+    if (nativeReceiptsOnly) {
+      stage = 'квитанции финального блока';
+      await readSolidReceipts(head.number);
+    }
     return {
       block: head.number,
       blockTime: new Date(head.timestamp).toISOString(),
-      decimals: Number(BigInt(raw)),
+      decimals: tokenDecimals,
     };
   } catch {
     throw new errors.ValidationError(
-      'Tatum не подтвердил доступ к TRON Nile. Проверьте защищённый API-ключ и повторите.'
+      'Tatum не подтвердил проверку «' + stage + '» в TRON Nile. Повторите проверку RPC.'
     );
   }
 }
@@ -198,22 +222,65 @@ function matches(log: any, recipient: string, units: string) {
     BigInt('0x' + strip(log.data)).toString() === units
   );
 }
-async function scanOne(strapi: Core.Strapi, sale: any, head: Awaited<ReturnType<typeof solidHead>>) {
+type SolidHead = Awaited<ReturnType<typeof solidHead>>;
+type ReceiptCache = Map<number, Promise<any[]>>;
+async function scanNative(strapi: Core.Strapi, sale: any, head: SolidHead, cache: ReceiptCache) {
+  const recipient = addressHex(sale.testDestination).padStart(64, '0');
+  const begin = sale.nextBlock,
+    end = Math.min(head.number, begin + 94);
+  const created = new Date(sale.createdAt).getTime(),
+    expires = Date.parse(sale.expiresAt);
+  for (let height = begin; height <= end; height++) {
+    if (!cache.has(height)) cache.set(height, readSolidReceipts(height));
+    const rows = await cache.get(height)!;
+    let payment;
+    for (const receipt of rows) {
+      if (receipt.blockNumber !== height || !Number.isSafeInteger(receipt.blockTimeStamp))
+        throw new Error('Incomplete receipt');
+      if (
+        receipt.receipt?.result !== 'SUCCESS' ||
+        receipt.result === 'FAILED' ||
+        !Array.isArray(receipt.log) ||
+        receipt.blockTimeStamp < created ||
+        receipt.blockTimeStamp > expires
+      )
+        continue;
+      const index = receipt.log.findIndex((log: unknown) => matches(log, recipient, sale.tokenUnits));
+      if (index < 0) continue;
+      if (!/^[0-9a-f]{64}$/.test(receipt.id)) throw new Error('Invalid solid transaction ID');
+      payment = {
+        paidAt: new Date(receipt.blockTimeStamp).toISOString(),
+        receiptRef: 'NILE-' + receipt.id + '-' + index,
+      };
+      break;
+    }
+    const completed = Boolean(payment) || (height === head.number && head.timestamp >= expires);
+    const result = await strapi.db
+      .query(sales)
+      .updateMany({
+        where: { id: sale.id, nextBlock: height, ...pending },
+        data: { ...payment, nextBlock: height + 1, scanFinished: completed },
+      });
+    if (completed || result.count !== 1) return;
+  }
+}
+async function scanOne(strapi: Core.Strapi, sale: any, head: SolidHead, cache: ReceiptCache) {
   const from = sale.nextBlock;
   if (!Number.isSafeInteger(from) || from < 1 || !sale.tokenUnits)
     throw new Error('Invalid invoice cursor');
   const to = Math.min(head.number, from + 499);
   if (to < from) return;
   const recipient = addressHex(sale.testDestination).padStart(64, '0');
-  const logs = await rpc('eth_getLogs', [
-    {
-      address: '0x' + tokenHex,
-      fromBlock: '0x' + from.toString(16),
-      toBlock: '0x' + to.toString(16),
-      topics: ['0x' + transfer, null, '0x' + recipient],
-    },
-  ]);
-  if (!Array.isArray(logs)) throw new Error('Invalid transfer log response');
+  let logs: any[] = [];
+  if (!nativeReceiptsOnly) {
+    try {
+      logs = await transferLogs(from, to, recipient);
+    } catch (e) {
+      if (!(e instanceof PaidRpcMethod)) throw e;
+      nativeReceiptsOnly = true;
+    }
+  }
+  if (nativeReceiptsOnly) return scanNative(strapi, sale, head, cache);
   const expires = Date.parse(sale.expiresAt);
   const created = new Date(sale.createdAt).getTime();
   const update: Record<string, unknown> = {
@@ -268,9 +335,10 @@ export async function scanNile(strapi: Core.Strapi) {
   });
   if (!rows.length) return { pending: false };
   const head = await solidHead();
+  const cache: ReceiptCache = new Map();
   for (const sale of rows) {
     try {
-      await scanOne(strapi, sale, head);
+      await scanOne(strapi, sale, head, cache);
     } catch {
       strapi.log.warn('Nile monitor: retrying invoice scan at its saved block.');
     }

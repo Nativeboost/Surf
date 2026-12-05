@@ -28,7 +28,11 @@ test('Nile reservations, finality, exact amounts, retries and expiry use only th
     findMany: async () => (sale.scanFinished ? [] : [sale]),
     count: async () => (sale.scanFinished ? 0 : 1),
     updateMany: async ({ where, data }) => {
-      if (where.nextBlock === undefined || sale.nextBlock === where.nextBlock) Object.assign(sale, data);
+      if (where.nextBlock === undefined || sale.nextBlock === where.nextBlock) {
+        Object.assign(sale, data);
+        return { count: 1 };
+      }
+      return { count: 0 };
     },
   };
   const db = {
@@ -57,9 +61,21 @@ test('Nile reservations, finality, exact amounts, retries and expiry use only th
   t.mock.method(global, 'fetch', async (url, { body, headers }) => {
     assert.equal(new URL(url).hostname, 'tron-nile.gateway.tatum.io');
     assert.equal(headers['x-api-key'], 'fixture-only');
-    const { method, params } = JSON.parse(body);
+    const { method, params, num } = JSON.parse(body);
     if (url.endsWith('/getnowblock'))
       return send({ block_header: { raw_data: { number: head, timestamp: now } } });
+    if (url.endsWith('/gettransactioninfobyblocknum')) {
+      assert.equal(num, head);
+      return send([
+        {
+          id: hash,
+          blockNumber: head,
+          blockTimeStamp: now,
+          receipt: { result: 'SUCCESS' },
+          log: [{ ...log, address: log.address.slice(2) }],
+        },
+      ]);
+    }
     if (url.endsWith('/gettransactioninfobyid')) {
       if (scenario === 'retry') return send({});
       return send({
@@ -72,7 +88,7 @@ test('Nile reservations, finality, exact amounts, retries and expiry use only th
     }
     let result;
     if (method === 'eth_chainId') result = chain;
-    if (method === 'eth_call') result = '0x' + (6).toString(16).padStart(64, '0');
+    assert.notEqual(method, 'eth_call');
     if (method === 'eth_getLogs') {
       const { address: contract, topics } = params[0];
       assert.equal(topics[2], '0x' + '33'.repeat(20).padStart(64, '0'));
@@ -83,6 +99,8 @@ test('Nile reservations, finality, exact amounts, retries and expiry use only th
         transactionHash: '0x' + hash,
         data: '0x' + expectedAmount.toString(16).padStart(64, '0'),
       };
+      if (scenario === 'free-plan')
+        return send({ id: 1, jsonrpc: '2.0', error: { code: -16401, message: 'Paid plans only' } });
       result = scenario === 'ready' ? [] : [log];
     }
     return send({ id: 1, jsonrpc: '2.0', result });
@@ -131,4 +149,10 @@ test('Nile reservations, finality, exact amounts, retries and expiry use only th
   head = 104;
   assert.deepEqual(await scanNile(strapi), { pending: false });
   assert.equal(sale.paidAt, null);
+  Object.assign(sale, { scanFinished: false, nextBlock: 105, expiresAt: new Date(now + 90000) });
+  scenario = 'free-plan';
+  head = 105;
+  assert.deepEqual(await scanNile(strapi), { pending: false });
+  assert.equal(sale.receiptRef, 'NILE-' + hash + '-0');
+  assert.ok(sale.paidAt);
 });
