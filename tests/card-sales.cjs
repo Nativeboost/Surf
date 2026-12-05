@@ -86,6 +86,7 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
     assert.equal(left.state,'awaiting');
     assert.equal(left.purpose,'card_purchase');
     assert.match(left.qr,/^data:image\/svg\+xml;base64,/);
+    assert.match(Buffer.from(left.qr.split(',')[1],'base64').toString(), /<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
     assert.notEqual(left.qr,right.qr);
     assert.equal(Object.hasOwn(left,'customerRef'),false);
     assert.equal(Object.hasOwn(left,'treasuryWallet'),false);

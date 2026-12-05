@@ -51,6 +51,7 @@ export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQ
     withQr && address
       ? renderToStaticMarkup(
           createElement(QRCodeSVG, {
+            xmlns: 'http://www.w3.org/2000/svg',
             value: address,
             size: 192,
             level: 'M',
