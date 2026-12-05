@@ -25,7 +25,10 @@
         "BNB",
         "POLYGON",
         "SOLANA",
-        "BITCOIN"
+        "BITCOIN",
+        "AVALANCHE",
+        "CELO",
+        "APTOS"
       ],
       "required": true
     },

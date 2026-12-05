@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
+import { custodyStatus, guardTreasuryPairs } from './custody';
 import { readProvider } from './provider';
 
 import { csv, parseQuery, report } from './report';
@@ -13,7 +14,8 @@ function requireFinanceAdmin(ctx: Context) {
 }
 
 export function registerFinance(strapi: Core.Strapi) {
-  const resources = ['balance', 'cards', 'transactions', 'deposits', 'network', 'report'] as const;
+  guardTreasuryPairs(strapi);
+  const resources = ['balance', 'cards', 'transactions', 'deposits', 'network', 'report', 'custody'] as const;
   strapi.server.routes({
     type: 'admin',
     routes: [
@@ -24,6 +26,10 @@ export function registerFinance(strapi: Core.Strapi) {
         config: { policies: ['admin::isAuthenticatedAdmin'] },
         async handler(ctx: Context) {
           requireFinanceAdmin(ctx);
+          if (resource === 'custody') {
+            ctx.body = await custodyStatus(strapi);
+            return;
+          }
           if (resource === 'report') {
             let query;
             try {

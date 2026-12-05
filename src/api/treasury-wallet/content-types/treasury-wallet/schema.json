@@ -33,7 +33,10 @@
         "BNB",
         "POLYGON",
         "SOLANA",
-        "BITCOIN"
+        "BITCOIN",
+        "AVALANCHE",
+        "CELO",
+        "APTOS"
       ],
       "required": true
     },
@@ -47,6 +50,14 @@
     "rotationEnabled": {
       "type": "boolean",
       "default": false
+    },
+    "addressSource": {
+      "type": "enumeration",
+      "enum": [
+        "manual",
+        "trust_wallet"
+      ],
+      "default": "manual"
     }
   }
 }

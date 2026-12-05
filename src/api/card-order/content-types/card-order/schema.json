@@ -50,7 +50,10 @@
         "BNB",
         "POLYGON",
         "SOLANA",
-        "BITCOIN"
+        "BITCOIN",
+        "AVALANCHE",
+        "CELO",
+        "APTOS"
       ]
     },
     "paymentStatus": {

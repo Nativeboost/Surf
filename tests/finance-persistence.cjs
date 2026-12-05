@@ -27,6 +27,16 @@ async function main() {
     return (body.data ?? body).documentId;
   };
   if (mode === 'setup') {
+    const pool = await create('treasury-wallet',{poolRef:'CI-TRON-USDT',network:'TRON',asset:'USDT'});
+    const changed = await fetch(base+'/content-manager/collection-types/api::treasury-wallet.treasury-wallet/'+pool,{
+      method:'PUT',headers,body:JSON.stringify({asset:'USDC'}),
+    });
+    assert.equal(changed.status,400);
+    const custody = await fetch(base+'/surf-finance/custody',{headers});
+    assert.equal(custody.status,200);
+    const ledger = await custody.json();
+    assert.equal(ledger.length,11);
+    assert.deepEqual(ledger.filter(r=>r.chain==='TRON').map(r=>r.asset),['USDT']);
     const deposit = await create('crypto-payment', {
       network: 'TRON',
       asset: 'USDT',

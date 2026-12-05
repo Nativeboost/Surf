@@ -53,7 +53,7 @@ jobs:
             exit 1
           fi
           echo "Strapi admin responds over HTTP in CI sandbox"
-          for widget in network balance cards transactions deposits report; do
+          for widget in network balance cards transactions deposits report custody; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:1337/surf-finance/$widget")
             [[ "$code" == "401" ]] || { echo "$widget returned $code"; exit 1; }
           done

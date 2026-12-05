@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFetchClient } from '@strapi/strapi/admin';
 import { ArrowDown, Briefcase, ChartBubble, List } from '@strapi/icons';
+import { Custody } from './Custody';
 import './finance.css';
 
 const sections = {
@@ -315,6 +316,7 @@ export default function FinancePage() {
           <p>Схема интеграции. Статус подключения Tatum доступен в виджете Ethereum Mainnet.</p>
         </aside>
         <div className="sf-center">
+          {section === 'wallets' && source === 'ledger' && <Custody revision={revision} />}
           {section === 'deposits' && (
             <section className="sf-card">
               <div className="sf-heading">

@@ -50,3 +50,23 @@ test('deposit cohort, linked stages, search, missing valuation and reconciliatio
   assert.throws(()=>parseQuery({section:'constructor'}));
   assert.match(csv([['=SUM(1,2)','a"b']]), /"'=SUM\(1,2\)","a""b"/);
 });
+
+test('Trust Wallet receives only configured tokens and rejects token contracts as recipients', async t => {
+  const {validateReceivingPool,mainnets,custodyStatus}=require('../dist/src/finance/custody');
+  assert.equal(Object.keys(mainnets).length,6);
+  const tron={network:'TRON',asset:'USDT',publicAddress:mainnets.TRON.tokens.USDT};
+  await assert.rejects(()=>validateReceivingPool({...tron,asset:'USDC'}),/Unsupported/);
+  await assert.rejects(()=>validateReceivingPool(tron),/token identifier/);
+  await assert.rejects(()=>validateReceivingPool({...tron,publicAddress:'not-an-address'}),/public receive/);
+  const db={db:{query:()=>({findMany:async()=>[]})}};
+  process.env.TATUM_API_KEY='test-only';
+  t.mock.method(global,'fetch',async()=>Response.json({chains:[
+    {chain:'tron-mainnet',testnet:false,types:['INCOMING_FUNGIBLE_TX']},
+    {chain:'aptos-mainnet',testnet:true,types:['INCOMING_FUNGIBLE_TX']},
+  ]}));
+  const rows=await custodyStatus(db);
+  assert.equal(rows.length,11);
+  assert.equal(rows.find(r=>r.chain==='TRON').alerts,'supported');
+  assert.equal(rows.find(r=>r.chain==='APTOS').alerts,'unsupported');
+  assert.ok(rows.every(r=>r.addresses.length===0));
+});
