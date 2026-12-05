@@ -1,0 +1,28 @@
+:root{font-family:Inter,system-ui,-apple-system,sans-serif;color:#191823;background:#faf9fc;font-size:16px}
+*{box-sizing:border-box}
+body{margin:0}
+header,main{max-width:1024px;margin:auto;padding:20px clamp(16px,3vw,36px)}
+header{display:flex;align-items:center;gap:16px;border-bottom:1px solid #e4e1ec;color:#575467}
+.brand{font-size:28px;font-weight:800;letter-spacing:-.08em;color:#191823}.brand span,.plastic b span{color:#9274ff}
+nav{display:flex;gap:9px;align-items:center;font-size:.84rem;margin:6px 0 22px;color:#625d70}nav i{height:1px;width:16px;background:#bbb6c8}nav [aria-current]{color:#5840c1;font-weight:700}
+.layout{display:grid;grid-template-columns:minmax(190px,.75fr) minmax(0,1.85fr);gap:20px;align-items:start}
+.panel{border:1px solid #e5e1ed;border-radius:17px;background:white;padding:clamp(16px,2.4vw,24px)}
+.method{margin-bottom:16px}
+h1,h2,p,dl{margin:0}h1{font-size:clamp(23px,3.2vw,32px);letter-spacing:-.035em;margin:.35em 0 .15em}h2{font-size:1.13rem;letter-spacing:-.025em}
+p,small,dt{color:#5d596b}p{font-size:.92rem;line-height:1.5}
+.card-frame{display:grid;place-items:center;background:#f4f1fb;border-radius:13px;padding:18px;margin-bottom:20px}
+.plastic{isolation:isolate;position:relative;overflow:hidden;aspect-ratio:1.585;width:100%;max-width:235px;border-radius:11px;background:#15131f;color:white;display:flex;flex-direction:column;justify-content:space-between;padding:11%;box-shadow:0 9px 17px #33285424}
+.plastic:before{content:'';z-index:-1;position:absolute;inset:-130% -45% -40% -80%;transform:rotate(-23deg);background:repeating-radial-gradient(ellipse at 15% 35%,transparent 0 6px,#7060c766 7px,transparent 8px 11px);mask-image:linear-gradient(125deg,transparent 30%,black 82%)}
+.plastic b{font-size:1.2rem;letter-spacing:-.08em}.plastic small{font-size:.63rem;letter-spacing:.18em;color:#e1dcec}
+aside dl{border-top:1px solid #e9e6ef;border-bottom:1px solid #e9e6ef;padding:1rem 0;margin:1rem 0}
+dl{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:9px;font-size:.85rem}dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums}.back{display:inline-block;color:#5542a9;text-decoration:none;font-size:.9rem}
+.network,.copy,.transfer{display:flex;align-items:center}.network{margin-top:14px;padding:11px;gap:10px;border:1px solid #7764d2;border-radius:11px}.coin{display:grid;place-items:center;border-radius:50%;width:32px;height:32px;background:#198468;color:#fff}.network small{display:block;margin-top:2px}
+.sandbox{color:#5a429a;font-size:.8rem;font-weight:650}
+.transfer{gap:17px;margin-top:18px}.transfer>div{min-width:0;flex:1}.transfer img{max-width:38%;height:auto;border:1px solid #e4e1ea;border-radius:10px;image-rendering:pixelated}
+label{font-size:.88rem}.copy{border:1px solid #d8d4df;border-radius:7px;margin:6px 0 15px;overflow:hidden}.copy input{flex:1;min-width:0;width:100%;padding:9px;border:0;font:inherit;font-size:.84rem}.copy button{background:#f5f2fc;color:#513ba5;font-weight:650;border:0;padding:10px;cursor:pointer}
+.hint,#notice{margin-top:16px;background:#f3f0fb;padding:10px 12px;border-radius:8px;font-size:.85rem}#notice{margin-bottom:14px}#finished{margin-top:14px}[hidden]{display:none!important}
+@media(max-width:660px){.layout{grid-template-columns:1fr}.card-frame{float:left;width:110px;margin:0 14px 10px 0;padding:7px}aside dl{clear:both}.transfer{align-items:flex-start;flex-direction:column}.transfer>div{width:100%}.transfer img{align-self:center;max-width:100%}}
+
+.invoice-code{margin-top:17px;border-top:1px solid #e9e6ef;padding-top:12px;display:flex;gap:5px 12px;align-items:baseline;flex-wrap:wrap}.invoice-code code{font: .8rem/1.5 ui-monospace,monospace;overflow-wrap:anywhere;color:#413d50}#time{font-variant-numeric:tabular-nums}
+
+#open-ticket{max-width:580px}#ticket-form{display:grid;gap:8px;margin:18px 0}#ticket-form input,#ticket-form select{font:inherit;border:1px solid #c7c3d4;border-radius:7px;padding:10px}#ticket-form button,#retry-order{justify-self:start;border:0;border-radius:8px;background:#5840c1;color:white;font:inherit;padding:9px 16px;cursor:pointer}

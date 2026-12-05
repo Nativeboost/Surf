@@ -1,0 +1,277 @@
+/**
+ * Experimental Cloudflare Containers adapter for the Strapi admin.
+ *
+ * SECURITY: Do not configure a public route until Cloudflare Access has an
+ * allowlist/MFA policy covering the entire cms.surf.cards hostname.
+ * workers_dev=false in Wrangler prevents the default public workers.dev URL.
+ *
+ * A separate Cron Trigger wakes the Nile monitor while invoices are outstanding.
+ */
+import { Container } from "@cloudflare/containers";
+import { env } from "cloudflare:workers";
+import cardsEntry from "./cards-entry.txt";
+
+export class SurfStrapi extends Container {
+  defaultPort = 1337;
+  sleepAfter = "10m";
+
+  async scanNileIfPending(): Promise<void> {
+    const marker = await this.ctx.storage.get<string>("nile-watch");
+    if (!marker) return;
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_JWT_SECRET), {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("surf-nile-scan-v1")));
+    const auth = Array.from(mac, byte => byte.toString(16).padStart(2,"0")).join("");
+    const result = await this.forwardReady(new Request("https://cms.surf.cards/internal-nile-scan", {
+      method:"POST", headers:{"X-Surf-Nile-Job":auth},
+    }));
+    if (!result.ok) throw new Error("Nile scanner unavailable");
+    const body = await result.json() as { pending:boolean };
+    if (body.pending === false && Date.now()-Number(marker.split("/")[0]) > 300000) {
+      await this.ctx.storage.transaction(async tx => {
+        if (await tx.get("nile-watch") === marker) await tx.delete("nile-watch");
+      });
+    }
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    if (path === "/internal-nile-scan") return new Response(null,{status:404});
+    const nileOrder = path === "/surf-nile-guest-invoice" || path === "/surf-finance/sales/nile" || path === "/surf-finance/sales/nile-first-invoice";
+    if (!nileOrder || request.method !== "POST") return this.forwardReady(request);
+    const stamp = () => Date.now() + "/" + crypto.randomUUID();
+    await this.ctx.storage.put("nile-watch",stamp());
+    const response = await this.forwardReady(request);
+    if (response.ok) await this.ctx.storage.put("nile-watch",stamp());
+    return response;
+  }
+
+  private async forwardReady(request: Request): Promise<Response> {
+    if ((await this.getState()).status !== "healthy") {
+      await this.startAndWaitForPorts({
+        ports: this.defaultPort,
+        cancellationOptions: {
+          abort: request.signal,
+          instanceGetTimeoutMS: 60_000,
+          portReadyTimeoutMS: 240_000,
+          waitInterval: 1_000,
+        },
+      });
+    }
+    return super.fetch(request);
+  }
+
+  // Secrets are injected through Cloudflare Worker Secrets, never committed.
+  envVars = {
+    NODE_ENV: "production",
+    HOST: "0.0.0.0",
+    PORT: "1337",
+    PUBLIC_URL: "https://cms.surf.cards",
+    SURF_ENVIRONMENT: "staging",
+    SURF_SEED_PRODUCTS: "true",
+    SURF_PROVIDER_MODE: env.SURF_PROVIDER_MODE || "demo",
+    ...(env.SURF_PROVIDER_TOKEN ? { SURF_PROVIDER_TOKEN: env.SURF_PROVIDER_TOKEN } : {}),
+    ...(env.TATUM_TESTNET_API_KEY ? { TATUM_TESTNET_API_KEY: env.TATUM_TESTNET_API_KEY } : {}),
+    ...(env.TATUM_API_KEY ? { TATUM_API_KEY: env.TATUM_API_KEY } : {}),
+    TRUST_PROXY: "true",
+    DATABASE_CLIENT: "postgres",
+    DATABASE_URL: env.DATABASE_URL,
+    DATABASE_SSL: "true",
+    APP_KEYS: env.APP_KEYS,
+    API_TOKEN_SALT: env.API_TOKEN_SALT,
+    ADMIN_JWT_SECRET: env.ADMIN_JWT_SECRET,
+    TRANSFER_TOKEN_SALT: env.TRANSFER_TOKEN_SALT,
+    JWT_SECRET: env.JWT_SECRET,
+    ENCRYPTION_KEY: env.ENCRYPTION_KEY,
+  };
+}
+
+interface SurfEnv {
+  SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
+  ISSUER_DEMO_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
+  NILE_VISITOR_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
+}
+
+const checkoutPrefix = '/dashboard/cards/pay-test/';
+const checkoutPaths = new Map([
+  [checkoutPrefix, '/sandbox-checkout/index.html'],
+  [checkoutPrefix + 'checkout.css', '/sandbox-checkout/checkout.css'],
+  [checkoutPrefix + 'checkout.js', '/sandbox-checkout/checkout.js'],
+  [checkoutPrefix + 'invoice', '/sandbox-invoice-view'],
+]);
+
+async function serveCheckout(request: Request, app: DurableObjectStub<SurfStrapi>, path: string) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
+  const url = new URL(request.url);
+  const headers = new Headers();
+  if (path === '/sandbox-invoice-view') {
+    const bearer = request.headers.get('Authorization');
+    if (!bearer || bearer.length > 100) return new Response(null, { status: 404 });
+    headers.set('Authorization', bearer);
+  }
+  const query = path === '/sandbox-invoice-view' && url.searchParams.get('status') === '1' ? '?status=1' : '';
+  const reply = await app.fetch(new Request('https://cms.surf.cards' + path + query, { method: request.method, headers }));
+  const resultHeaders = new Headers({
+    'Content-Type': reply.headers.get('Content-Type') || 'text/plain',
+    'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
+    'X-Robots-Tag': 'noindex, nofollow', 'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  });
+  return new Response(reply.ok ? reply.body : null, { status: reply.status, headers: resultHeaders });
+}
+
+async function boundedText(request: Request, limit: number) {
+  const reader=request.body?.getReader();
+  if (!reader) return null;
+  const bytes=new Uint8Array(limit);
+  let used=0;
+  for (;;) {
+    const {done,value}=await reader.read();
+    if(done) return new TextDecoder().decode(bytes.subarray(0,used));
+    if(used+value.length>limit){await reader.cancel();return null;}
+    bytes.set(value,used);used+=value.length;
+  }
+}
+
+async function demoAction(request:Request, env:SurfEnv) {
+  const headers={'Cache-Control':'private, no-store'};
+  if(request.method!=='POST') return new Response(null,{status:405,headers});
+  if(request.headers.get('Origin')!=='https://surf.cards') return new Response(null,{status:403,headers});
+  if(request.headers.get('Content-Type')?.split(';')[0]!=='application/json') return new Response(null,{status:415,headers});
+  const ip=request.headers.get('CF-Connecting-IP');
+  if(!ip || !(await env.ISSUER_DEMO_LIMIT.limit({key:ip})).success) return new Response(null,{status:429,headers});
+  const body=await boundedText(request,12000);
+  if(!body) return new Response(null,{status:400,headers});
+  const reply=await env.SURF_STRAPI.getByName('cms').fetch(new Request('https://cms.surf.cards/surf-dashboard-issuer-demo',{
+    method:'POST',headers:{'Content-Type':'application/json'},body
+  }));
+  if (![200,400].includes(reply.status) || !reply.headers.get('Content-Type')?.includes('application/json'))
+    return new Response(null,{status:503,headers});
+  return new Response(reply.body,{status:reply.status,headers:{...headers,'Content-Type':'application/json','X-Content-Type-Options':'nosniff'}});
+}
+
+async function issueVisitorInvoice(request: Request, env: SurfEnv) {
+  const headers = { 'Cache-Control':'private, no-store', 'Referrer-Policy':'no-referrer' };
+  const fail = (code: string, status: number) => Response.json({code}, {status, headers});
+  if (request.method !== 'POST') return fail('method', 405);
+  if (request.headers.get('Origin') !== 'https://surf.cards') return fail('origin', 403);
+  const type = request.headers.get('Content-Type')?.split(';')[0];
+  if (type !== 'application/json' && type !== 'text/plain') return fail('invalid', 415);
+  const size = request.headers.get('Content-Length');
+  if (size !== null && (!/^\d+$/.test(size) || Number(size) > 1024)) return fail('invalid', 400);
+  const ip = request.headers.get('CF-Connecting-IP');
+  if (!ip || !(await env.NILE_VISITOR_LIMIT.limit({key:'nile-guest:' + ip})).success)
+    return Response.json({code:'limited'}, {status:429, headers:{...headers, 'Retry-After':'60'}});
+  const order=await boundedText(request,1024);
+  if (!order) return fail('invalid',400);
+  let input;
+  if (type === 'text/plain') {
+    const [slug, qty, nonce, ...extra] = order.split('|');
+    if (extra.length) return fail('invalid', 400);
+    input = {slug, quantity: Number(qty), nonce};
+  } else {
+    try { input = JSON.parse(order); } catch { return fail('invalid', 400); }
+  }
+  if (!input || !['virtual-card','apple-google-pay'].includes(input.slug) ||
+      !Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > 100 ||
+      typeof input.nonce !== 'string' || !/^[a-f0-9]{64}$/.test(input.nonce)) return fail('invalid', 400);
+  const {slug, quantity, nonce, cardholderEmail} = input;
+  if (cardholderEmail !== undefined && (typeof cardholderEmail !== 'string' || cardholderEmail.length > 260))
+    return fail('invalid_email', 422);
+  const response = await env.SURF_STRAPI.getByName('cms').fetch(new Request('https://cms.surf.cards/surf-nile-guest-invoice', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({slug, quantity, nonce, cardholderEmail})
+  }));
+  if (response.status === 422) {
+    const error = await response.json() as {code?: string};
+    return fail(error.code === 'email_required' ? 'email_required' : 'invalid_email', 422);
+  }
+  if (response.status === 400) return fail('invalid_order', 400);
+  if (!response.ok) return fail(response.status === 404 ? 'service_updating' : 'network_unavailable', 503);
+  const result = await response.json() as {code?:string; checkoutUrl?:string};
+  if (result.code === 'wallet_pending') return fail('wallet_pending', 503);
+  if (!result.checkoutUrl) return fail('network_unavailable', 503);
+  return Response.json({checkoutUrl:result.checkoutUrl}, {headers});
+}
+
+export default {
+  async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
+    ctx.waitUntil(env.SURF_STRAPI.getByName("cms").scanNileIfPending());
+  },
+  async fetch(request: Request, env: SurfEnv): Promise<Response> {
+    // Only configure this Worker behind a correctly enforced Cloudflare
+    // Access application. A JWT header check alone is NOT authorization.
+    const url = new URL(request.url);
+    const host = url.hostname;
+    if (host === "surf.cards") {
+      if (url.pathname==='/dashboard/issuer-demo/run') return demoAction(request,env);
+      const demoPage=url.pathname==='/dashboard' && url.searchParams.get('issuer')==='demo';
+      if (demoPage || ['/dashboard/issuer-demo/ui.js','/dashboard/issuer-demo/ui.css'].includes(url.pathname)){
+        const path=demoPage?'/issuer-demo/index.html':url.pathname.slice('/dashboard'.length);
+        return serveCheckout(request,env.SURF_STRAPI.getByName('cms'),path);
+      }
+      if (url.pathname.startsWith('/assets/index-')) {
+        const origin = await fetch(request);
+        if (request.method !== 'GET' || origin.status !== 200 || request.headers.has('Range') ||
+            !/^\/assets\/index-[\w-]+\.js$/.test(url.pathname) ||
+            !/javascript/.test(origin.headers.get('Content-Type') || '')) return origin;
+        // A client-side link from the landing page does not request fresh dashboard HTML.
+        // Load the optional Cards feature on that navigation; ordinary pages keep their existing UI.
+        const bootstrap = "\n;(()=>{function cards(){if(location.pathname==='/dashboard/cards')import('/dashboard/cards/pay-test/cards-entry.js').catch(()=>{});}cards();window.navigation?.addEventListener('currententrychange',cards);window.addEventListener('popstate',cards);document.addEventListener('click',e=>{const a=e.target?.closest?.('a');if(a?.pathname==='/dashboard/cards')import('/dashboard/cards/pay-test/cards-entry.js').catch(()=>{});},true);})();\n";
+        const headers = new Headers(origin.headers);
+        for (const header of ['Content-Length','Content-Encoding','ETag','Last-Modified','Content-MD5','Content-Digest']) headers.delete(header);
+        headers.set('Cache-Control','public, max-age=300, must-revalidate');
+        return new Response(await origin.text() + bootstrap, {headers});
+      }
+      if (url.pathname === checkoutPrefix + 'new') {
+        try { return await issueVisitorInvoice(request, env); }
+        catch { return Response.json({code:'unavailable'}, {status:503, headers:{'Cache-Control':'no-store'}}); }
+      }
+      const invoicePage = url.pathname === '/dashboard/cards' && url.searchParams.get('step') === 'payment' && url.searchParams.get('test') === 'nile';
+      if (!invoicePage && !url.pathname.startsWith(checkoutPrefix)) {
+        const origin = await fetch(request);
+        if (!(url.pathname === '/dashboard' || url.pathname.startsWith('/dashboard/')) || request.method !== 'GET' || origin.status !== 200 ||
+            !origin.headers.get('Content-Type')?.includes('text/html')) return origin;
+        return new HTMLRewriter().on('body', { element(body) {
+          body.append('<script defer src="/dashboard/cards/pay-test/cards-entry.js"></script>', { html: true });
+        } }).transform(origin);
+      }
+      if (url.pathname === checkoutPrefix + 'cards-entry.js') {
+        if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, {status: 405});
+        return new Response(request.method === 'HEAD' ? null : cardsEntry, {headers: {
+          'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=300',
+          'X-Content-Type-Options': 'nosniff',
+        }});
+      }
+      const path = invoicePage ? '/sandbox-checkout/index.html' : checkoutPaths.get(url.pathname);
+      if (!path) return new Response(null, { status: 404 });
+      try { return await serveCheckout(request, env.SURF_STRAPI.getByName("cms"), path); }
+      catch { return new Response("Checkout temporarily unavailable", { status: 503,
+        headers: { "Retry-After": "10", "Cache-Control": "no-store" } }); }
+    }
+    if (host !== "cms.surf.cards") {
+      return new Response("Not found", { status: 404 });
+    }
+    // The visitor endpoint is available only through the public route with its origin and rate checks.
+    // Normalize the path before forwarding to Koa, which also accepts optional trailing slashes.
+    const cmsPath = url.pathname.replace(/\/+$/, '');
+    if (cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest' || cmsPath === '/surf-dashboard-issuer-demo') return new Response(null, {status:404});
+    if (request.method === "TRACE") {
+      return new Response("Method not allowed", { status: 405 });
+    }
+    try {
+      return await env.SURF_STRAPI.getByName("cms").fetch(request);
+    } catch (error) {
+      // An instance can stop between the readiness check and the proxied request.
+      // Only a browser navigation can refresh itself; do not replay a write.
+      console.error("Strapi container request failed", error instanceof Error ? error.name : "unknown");
+      const navigation = request.method === "GET" && request.headers.get("Accept")?.includes("text/html");
+      const headers = { "Cache-Control": "no-store", "Retry-After": "10" };
+      if (navigation) {
+        return new Response(
+          '<!doctype html><html lang="ru"><meta charset="utf-8"><meta http-equiv="refresh" content="10"><title>Surf Card CMS</title><h1>Strapi временно недоступна</h1><p>Повторная попытка через 10 секунд.</p></html>',
+          { status: 503, headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } },
+        );
+      }
+      return Response.json({ error: "CMS temporarily unavailable" }, { status: 503, headers });
+    }
+  },
+};

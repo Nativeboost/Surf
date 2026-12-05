@@ -1,0 +1,60 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_webhook_events",
+  "info": {
+    "singularName": "webhook-event",
+    "pluralName": "webhook-events",
+    "displayName": "Webhook Event",
+    "description": "Durable webhook event inbox and verification metadata"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "provider": {
+      "type": "string",
+      "required": true
+    },
+    "providerEventId": {
+      "type": "string"
+    },
+    "eventType": {
+      "type": "string"
+    },
+    "network": {
+      "type": "string"
+    },
+    "txHash": {
+      "type": "string"
+    },
+    "payloadHash": {
+      "type": "string",
+      "required": true
+    },
+    "signatureVerified": {
+      "type": "boolean",
+      "default": false
+    },
+    "processingStatus": {
+      "type": "enumeration",
+      "enum": [
+        "received",
+        "processed",
+        "duplicate",
+        "rejected",
+        "error"
+      ],
+      "default": "received"
+    },
+    "receivedAt": {
+      "type": "datetime"
+    },
+    "processedAt": {
+      "type": "datetime"
+    },
+    "errorMessage": {
+      "type": "text"
+    }
+  }
+}

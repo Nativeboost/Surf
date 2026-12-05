@@ -1,0 +1,127 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_crypto_payments",
+  "info": {
+    "singularName": "crypto-payment",
+    "pluralName": "crypto-payments",
+    "displayName": "Crypto Payment",
+    "description": "Inbound transaction ledger; immutable edits enforced by service layer later"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "paymentPurpose": {
+      "type": "enumeration",
+      "enum": [
+        "card_purchase",
+        "virtual_top_up_v1",
+        "apple_google_top_up_v1"
+      ]
+    },
+    "order": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::card-order.card-order"
+    },
+    "paymentAddress": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::payment-address.payment-address"
+    },
+    "network": {
+      "type": "enumeration",
+      "enum": [
+        "TRON",
+        "ETHEREUM",
+        "BNB",
+        "POLYGON",
+        "SOLANA",
+        "BITCOIN",
+        "AVALANCHE",
+        "CELO",
+        "APTOS",
+        "ARBITRUM"
+      ],
+      "required": true
+    },
+    "asset": {
+      "type": "enumeration",
+      "enum": [
+        "USDT",
+        "USDC",
+        "BTC",
+        "ETH"
+      ],
+      "required": true
+    },
+    "tokenContract": {
+      "type": "string"
+    },
+    "txHash": {
+      "type": "string",
+      "required": true
+    },
+    "transferIndex": {
+      "type": "string"
+    },
+    "amount": {
+      "type": "decimal",
+      "required": true
+    },
+    "fromAddress": {
+      "type": "string"
+    },
+    "toAddress": {
+      "type": "string",
+      "required": true
+    },
+    "confirmations": {
+      "type": "integer",
+      "default": 0
+    },
+    "entryStatus": {
+      "columnName": "status",
+      "type": "enumeration",
+      "enum": [
+        "detected",
+        "confirming",
+        "confirmed",
+        "rejected",
+        "review"
+      ],
+      "default": "detected"
+    },
+    "detectedAt": {
+      "type": "datetime"
+    },
+    "confirmedAt": {
+      "type": "datetime"
+    },
+    "valueUsdCents": {
+      "type": "biginteger",
+      "min": "0"
+    },
+    "conversions": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::conversion.conversion",
+      "mappedBy": "deposit"
+    },
+    "networkFeeUsdCents": {
+      "type": "biginteger",
+      "min": "0"
+    },
+    "topUpFeeBps": {
+      "type": "integer",
+      "min": 0,
+      "max": 9999,
+      "pluginOptions": {
+        "content-manager": {
+          "visible": false
+        }
+      }
+    }
+  }
+}
