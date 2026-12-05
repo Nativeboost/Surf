@@ -1,4 +1,4 @@
-name: Strapi build checks
+name: Strapi build and admin smoke test
 on:
   pull_request:
     branches: [main]
@@ -8,6 +8,16 @@ on:
 jobs:
   strapi-build:
     runs-on: ubuntu-latest
+    env:
+      NODE_ENV: production
+      DATABASE_CLIENT: sqlite
+      APP_KEYS: ci_key_1,ci_key_2
+      ADMIN_JWT_SECRET: ci_admin_jwt_secret
+      API_TOKEN_SALT: ci_api_salt
+      TRANSFER_TOKEN_SALT: ci_transfer_salt
+      JWT_SECRET: ci_jwt_secret
+      ENCRYPTION_KEY: ci_encryption_key
+      PUBLIC_URL: http://localhost:1337
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,13 +26,36 @@ jobs:
           cache: npm
       - name: Install locked dependencies
         run: npm ci
-      - name: Build Strapi admin and server
-        env:
-          NODE_ENV: production
-          APP_KEYS: ci_key_1,ci_key_2
-          ADMIN_JWT_SECRET: ci_admin_jwt_secret
-          API_TOKEN_SALT: ci_api_salt
-          TRANSFER_TOKEN_SALT: ci_transfer_salt
-          JWT_SECRET: ci_jwt_secret
-          ENCRYPTION_KEY: ci_encryption_key
+      - name: Compile Strapi admin and server
         run: npm run build
+      - name: Smoke test Strapi admin and content APIs (ephemeral SQLite only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run start > /tmp/surf-strapi-ci.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -fsSL --max-time 3 -o /dev/null "http://127.0.0.1:1337/admin"; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            echo "Strapi admin did not become available"
+            tail -100 /tmp/surf-strapi-ci.log
+            exit 1
+          fi
+          echo "Strapi admin responds over HTTP in CI sandbox"
+          # Financial collection endpoints must not be publicly exposed.
+          code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:1337/api/card-orders")
+          if [[ "$code" != "403" && "$code" != "401" && "$code" != "404" ]]; then
+            echo "Unexpected unauthenticated card-orders API status: $code"
+            exit 1
+          fi
+          echo "Unauthenticated card-orders API status: $code"
