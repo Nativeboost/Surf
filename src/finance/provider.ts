@@ -1,4 +1,8 @@
 const samples = {
+  bins: {data:[
+    {id:'900001',network:'visa',category:'demo',apple_pay:true,google_pay:false,'3ds':true},
+    {id:'900002',network:'mastercard',category:'demo',apple_pay:false,google_pay:true,'3ds':true},
+  ]},
   balance: { currency: 'USDT', balance: 2475, pending_deposits: 125, cards_active: 2, cards_total_balance: 410 },
   cards: { data: [
     { id: 'demo-1', network: 'visa', last4: '0041', status: 'active', balance: 260 },
@@ -11,6 +15,7 @@ const samples = {
 };
 
 const paths = {
+  bins: 'bins',
   balance: 'wallet/balance',
   cards: 'cards?page=1&per_page=5',
   transactions: 'transactions?page=1&per_page=5',
@@ -39,8 +44,14 @@ function project(resource: Resource, payload: unknown) {
     cardBalance: number(value.cards_total_balance),
   };
   if (!Array.isArray(value.data)) throw new Error('Invalid list');
-  return value.data.slice(0, 5).map((item: unknown) => {
+  const items = resource === 'bins' ? value.data : value.data.slice(0,5);
+  return items.map((item: unknown) => {
     const row = record(item);
+    if (resource === 'bins') {
+      const id = string(row.id);
+      if (!/^\d{6,8}$/.test(id) || typeof row.apple_pay !== 'boolean' || typeof row.google_pay !== 'boolean' || typeof row['3ds'] !== 'boolean') throw new Error('Invalid BIN');
+      return {id,network:string(row.network),category:string(row.category),applePay:row.apple_pay,googlePay:row.google_pay,threeDS:row['3ds']};
+    }
     if (resource === 'cards') {
       const last4 = string(row.last4);
       if (!/^\d{4}$/.test(last4)) throw new Error('Invalid card suffix');
@@ -54,8 +65,8 @@ function project(resource: Resource, payload: unknown) {
   });
 }
 
-export async function readProvider(resource: Resource) {
-  if (process.env.SURF_PROVIDER_MODE !== 'live') {
+export async function readProvider(resource: Resource, preview = false) {
+  if (preview || process.env.SURF_PROVIDER_MODE !== 'live') {
     return { source: 'demo', data: project(resource, samples[resource]) };
   }
   const token = process.env.SURF_PROVIDER_TOKEN;

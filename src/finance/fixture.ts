@@ -19,7 +19,7 @@ export function fixture(now = Date.now()) {
         net = (id * 5000 - 50).toString();
       return {
         id,
-        createdAt: new Date(now - id * 3600000).toISOString(),
+        createdAt: new Date(now - id * 86400000).toISOString(),
         txHash: 'DEMO-TX-' + id,
         asset: pool.asset,
         network: pool.network,

@@ -70,3 +70,26 @@ test('Trust Wallet receives only configured tokens and rejects token contracts a
   assert.equal(rows.find(r=>r.chain==='APTOS').alerts,'unsupported');
   assert.ok(rows.every(r=>r.addresses.length===0));
 });
+
+test('daily chart sums match ledger KPIs and networks include every deposit once',async()=>{
+  const r=await report(null,parseQuery({source:'demo',days:'7',search:'absent'}));
+  assert.equal(r.matches,0);
+  const cents=s=>BigInt(s.replace('.',''));
+  for(const key of ['inflow','converted','funded']){
+    assert.equal(r.daily.reduce((sum,d)=>sum+cents(d[key]),0n),cents(r.metrics[key]));
+  }
+  assert.equal(r.networks.reduce((sum,n)=>sum+n.count,0),r.metrics.total);
+  assert.equal(r.daily.filter(d=>cents(d.inflow)>0n).length,2);
+});
+
+test('issuer preview remains offline in live mode; BIN responses expose catalog fields only',async t=>{
+  process.env.SURF_PROVIDER_MODE='live';process.env.SURF_PROVIDER_TOKEN='ci-fixture';
+  const request=t.mock.method(global,'fetch',async url=>{
+    assert.equal(url,'https://usdtcryptocard.com/api/v1/bins');
+    return Response.json({data:[{id:'900001',network:'visa',category:'demo',apple_pay:true,google_pay:false,'3ds':true,extra:'unused'}]});
+  });
+  assert.equal((await readProvider('bins',true)).source,'demo');
+  assert.equal(request.mock.callCount(),0);
+  const packet=await readProvider('bins');
+  assert.deepEqual(packet.data,[{id:'900001',network:'visa',category:'demo',applePay:true,googlePay:false,threeDS:true}]);
+});

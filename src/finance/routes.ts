@@ -15,7 +15,7 @@ function requireFinanceAdmin(ctx: Context) {
 
 export function registerFinance(strapi: Core.Strapi) {
   guardTreasuryPairs(strapi);
-  const resources = ['balance', 'cards', 'transactions', 'deposits', 'network', 'report', 'custody'] as const;
+  const resources = ['balance', 'cards', 'transactions', 'bins', 'deposits', 'network', 'report', 'custody'] as const;
   strapi.server.routes({
     type: 'admin',
     routes: [
@@ -72,7 +72,7 @@ export function registerFinance(strapi: Core.Strapi) {
             return;
           }
           try {
-            ctx.body = resource === 'network' ? await networkStatus() : await readProvider(resource);
+            ctx.body = resource === 'network' ? await networkStatus() : await readProvider(resource, ctx.query.preview === '1');
           } catch {
             ctx.throw(502, 'Provider data unavailable');
           }

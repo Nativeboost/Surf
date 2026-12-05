@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
 import { Box, Button, Flex, Typography } from '@strapi/design-system';
 import styled from 'styled-components';
@@ -15,8 +15,10 @@ const amounts = new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 });
 const money = (n: number | string, unit: string) => amounts.format(Number(n)) + ' ' + unit;
 type Source = 'demo' | 'provider' | 'strapi' | 'unconfigured' | 'tatum';
 type Packet<T> = { source: Source; data: T };
+export const IssuerPreview = createContext(false);
 function Panel<T>({ path, children }: { path: string; children: (data: T) => React.ReactNode }) {
   const { get } = useFetchClient();
+  const preview = useContext(IssuerPreview);
   const [packet, setPacket] = useState<Packet<T>>();
   const [error, setError] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -25,11 +27,11 @@ function Panel<T>({ path, children }: { path: string; children: (data: T) => Rea
     const controller = new AbortController();
     setError(false);
     setPacket(undefined);
-    get<Packet<T>>('/surf-finance/' + path, { signal: controller.signal })
+    get<Packet<T>>('/surf-finance/' + path + (preview ? '?preview=1' : ''), { signal: controller.signal })
       .then(({ data }) => { if (current) setPacket(data); })
       .catch(() => { if (current) setError(true); });
     return () => { current = false; controller.abort(); };
-  }, [get, path, revision]);
+  }, [get, path, preview, revision]);
   return <Box padding={4}>
     <Flex justifyContent="space-between" marginBottom={3} gap={2}>
       <Typography variant="pi" textColor="neutral600">
@@ -84,4 +86,10 @@ export function Network() {
     ]}/>
     : <Typography textColor="neutral600">Configure the TATUM_API_KEY Worker secret to read the latest block.</Typography>
   }</Panel>;
+}
+
+type Bin = {id:string;network:string;category:string;applePay:boolean;googlePay:boolean;threeDS:boolean};
+export function Bins(){
+  return <Panel<Bin[]> path="bins">{items=><Grid headings={['BIN','Сеть','Категория','Apple Pay','Google Pay','3DS']} empty="Нет доступных BIN."
+    rows={items.map(b=>({id:b.id,cells:[b.id,b.network,b.category,...[b.applePay,b.googlePay,b.threeDS].map(v=>v?'Да':'Нет')]}))}/>}</Panel>;
 }

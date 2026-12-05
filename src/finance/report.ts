@@ -76,6 +76,12 @@ export async function report(strapi: Core.Strapi, q: Query) {
   const previousStart = new Date(now.getTime() - 2 * q.days * 86400000).toISOString();
   const deposits = demo?.deposits ?? readDeposits(strapi, previousStart, now.toISOString());
   const previous = [0n, 0n, 0n, 0n];
+  const dayMs = 86400000;
+  const firstDay = Date.parse(since.slice(0, 10) + 'T00:00:00Z');
+  const daily = Array.from({length: Math.floor((now.getTime()-firstDay)/dayMs)+1}, (_, i) => ({
+    day: new Date(firstDay+i*dayMs).toISOString().slice(0,10), inflow:0n, converted:0n, funded:0n,
+  }));
+  const networkCounts = new Map<string,number>();
   const poolTotals = new Map<string, bigint>();
   let inflow = 0n,
     fees = 0n,
@@ -110,6 +116,11 @@ export async function report(strapi: Core.Strapi, q: Query) {
       previous[3] += r.fees;
       continue;
     }
+    const bucket = daily[Math.floor((new Date(d.createdAt).getTime()-firstDay)/dayMs)];
+    bucket.inflow += d.entryStatus === 'confirmed' ? r.value ?? 0n : 0n;
+    bucket.converted += r.net;
+    bucket.funded += r.credited;
+    networkCounts.set(d.network,(networkCounts.get(d.network) ?? 0)+1);
     total++;
     if (d.paymentAddress) assigned.add(d.network + ':' + d.toAddress);
     if (d.entryStatus === 'confirmed') {
@@ -189,6 +200,8 @@ export async function report(strapi: Core.Strapi, q: Query) {
   ]);
   if (q.section === 'wallets') for (const cells of wallets) append({ cells, status: cells[4] });
   return {
+    daily:daily.map(d=>({day:d.day,inflow:usd(d.inflow),converted:usd(d.converted),funded:usd(d.funded)})),
+    networks:[...networkCounts].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])).map(([name,count])=>({name,count})),
     columns: columns[q.section],
     rows,
     matches,

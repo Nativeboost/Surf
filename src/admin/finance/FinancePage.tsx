@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFetchClient } from '@strapi/strapi/admin';
 import { ArrowDown, Briefcase, ChartBubble, List } from '@strapi/icons';
+import { FinanceCharts, type ChartData } from './FinanceCharts';
+import { IssuerConsole } from './IssuerConsole';
 import { Custody } from './Custody';
 import './finance.css';
 
@@ -34,7 +36,7 @@ type Metrics = {
   credited: number;
   unvalued: number;
 };
-type Report = {
+type Report = ChartData & {
   columns: string[];
   rows: string[][];
   matches: number;
@@ -300,6 +302,7 @@ export default function FinancePage() {
           поступлений.
         </p>
       )}
+      {data && section === 'deposits' && <FinanceCharts data={data} />}
       <div className="sf-layout">
         <aside className="sf-card">
           <h2>Поток данных</h2>
@@ -417,6 +420,7 @@ export default function FinancePage() {
           <Link to={cm('payment-address')}>Открыть адреса →</Link>
         </aside>
       </div>
+      <IssuerConsole demo={source==='demo'} revision={revision} />
       <section className="sf-card sf-model">
         <h2>Сущности в Content Manager</h2>
         <div>
@@ -426,7 +430,12 @@ export default function FinancePage() {
             </Link>
           ))}
         </div>
-        <p>Card Order → Deposit → Conversion → Card Funding → Card Transaction</p>
+        <ol className="sf-relations" aria-label="Связи финансовых записей">
+          {[
+            ['card-order','Card Order'],['crypto-payment','Deposit'],['conversion','Conversion'],
+            ['card-funding','Card Funding'],['card-transaction','Card Transaction'],
+          ].map(([key,label])=><li key={key}><Link to={cm(key)}>{label}</Link></li>)}
+        </ol>
       </section>
     </main>
   );
