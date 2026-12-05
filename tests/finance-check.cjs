@@ -136,3 +136,5 @@ test('Top up keeps network fees, purchase receipts, and unclassified history out
   assert.equal(r.matches,2);
   assert.deepEqual(r.rows[0].slice(3),['3','30.00','970.00','15.00','985.00','15.00','970.00','matched']);
 });
+
+require('./nile-check.cjs');

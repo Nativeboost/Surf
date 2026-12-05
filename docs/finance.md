@@ -40,9 +40,9 @@ Open Finance → Treasury Wallets with the Strapi ledger selected. A super admin
 
 ## Card sales
 
-Open Продажи карт in the Strapi admin to see paid purchases and distinct customer references per catalog product. Live figures use confirmed Card Orders, excluding sandbox activations. A separate Test Card Sale collection stores only simulated checkouts. Each freezes the catalog price and quantity, selected network, treasury pool and a unique TEST-prefixed destination. Replaying the checkout request reopens the same invoice. Two independent purchases always receive different test destinations. Coming Soon products cannot be ordered.
+Open Продажи карт in the Strapi admin to see paid purchases and distinct customer references per catalog product. Live figures use confirmed Card Orders, excluding sandbox activations. A separate Test Card Sale collection stores simulations and TRON Nile test invoices. A simulation freezes the catalog price and quantity, selected network, treasury pool and a unique TEST-prefixed destination. Replaying the checkout request reopens the same invoice. Two independent purchases always receive different test destinations. Coming Soon products cannot be ordered.
 
-The preview shows Awaiting payment until an operator simulates a matching USDT receipt for the invoice, network and amount. Confirmation sets the paid date once and displays Active in the sandbox preview. Test sales, buyer counts and badges are isolated from the live payment ledger. No issuer or blockchain calls are made. Treasury addresses stay within the protected CMS and are not included in checkout responses.
+The preview shows Awaiting payment until an operator simulates a matching USDT receipt for the invoice, network and amount. Confirmation sets the paid date once and displays Active in the sandbox preview. Test sales, buyer counts and badges are isolated from the live payment ledger. Simulations run entirely in Strapi. Treasury addresses stay within the protected CMS and are not included in checkout responses.
 
 ## Card purchases and top ups
 
@@ -62,6 +62,12 @@ In Продажи карт create a test invoice or open an existing row. «От
 | Customer checkout | Show the QR and copyable address for the same invoice, exact USDT amount and time remaining. Poll the server for the paid or expired state. |
 | Sandbox operator | Simulate a receipt in Strapi. Matching uses the receiving address, asset, network, exact amount and unique event ID. Identical purchase prices can be used concurrently. |
 | Cloudflare Worker | Serve only the test screen, its two assets and the read-only invoice projection on the customer hostname. |
-| Tatum, treasury and card issuer | Future production roles are chain observation, receiving funds and card issuance. The simulation uses no on-chain funds or issuer API. |
+| Tatum | For Nile invoices, supply the finalized block height, TRC-20 transfer logs and solid transaction receipts. |
 
 New invoices expire after 19 hours. Older rows without a deadline keep their original behavior. Confirming a purchase changes the sandbox card sale status. It creates no card balance top up.
+
+### TRON Nile test transfer
+
+In Продажи карт select **TRON Nile · тестовый USDT через Tatum**. Add a fresh public receiving address from a dedicated Nile wallet. Each address is assigned to one invoice permanently. The pool rejects known treasury addresses. Set a Nile-capable key in the Worker secret `TATUM_TESTNET_API_KEY`. The service can also use an existing server-side `TATUM_API_KEY` that has Nile access. At issuance Strapi checks the network ID, token decimals, finalized head and log access before displaying the destination.
+
+Open the customer link and use only faucet USDT on TRON Nile. The faucet lists the test token at https://nileex.io/join/getJoinPage. A Cloudflare Cron Trigger runs every two minutes. A Durable Object wakes Strapi when there are pending invoices. PostgreSQL retains the next block to scan across restarts. The monitor compares the token, destination, exact amount and inclusion time and validates the finalized receipt. A valid receipt sets the test card to Active once. A failed RPC request preserves the cursor for retry. Scanning continues after the displayed deadline until all blocks in the payment window have finalized.

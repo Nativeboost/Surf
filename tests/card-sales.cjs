@@ -58,6 +58,17 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
       new Set(data.networks),
       new Set(['ETHEREUM', 'BNB', 'ARBITRUM', 'SOLANA', 'TRON'])
     );
+    assert.equal((await fetch(root+'/nile-receivers',{method:'POST'})).status,401);
+    assert.equal((await fetch(base+'/internal-nile-scan',{method:'POST'})).status,404);
+    assert.equal((await post('/nile-receivers',{address:data.nile.contract})).status,400);
+    assert.equal((await post('/nile-receivers',{address:'TBXSw8fM4jpQkGc6zZjsVABFpVN7UvXPdV'})).status,400);
+    // Base58Check encoding of 20 fixture bytes (0x33), no wallet key.
+    const inputAddress = {address:'TEdvoHEatmDKvTh3o9vBRB9Vdtbhn4QFhy'};
+    for (const saved of await Promise.all([post('/nile-receivers',inputAddress),post('/nile-receivers',inputAddress)])) {
+      assert.equal(saved.status,200);
+      assert.equal((await saved.json()).available,1);
+    }
+    assert.equal((await post('/nile',newOrder('TRON'))).status,400);
     const orders = [];
     for (const network of data.networks) {
       const input = newOrder(network);
@@ -129,6 +140,7 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
   }
   const report = await board(),
     product = report.products.find((p) => p.slug === 'virtual-card');
+  assert.equal(report.nile.available,1);
   assert.deepEqual(product.test, { buyers: 2, purchases: 3 });
   assert.deepEqual(product.live, { buyers: 1, purchases: 2 });
   assert.equal(report.sales.filter((s) => s.paymentStatus === 'unpaid').length, 3);

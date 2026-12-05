@@ -1,3 +1,4 @@
+import { nilePool, reserveNile } from './nile';
 import { checkoutLink } from './customer-invoice';
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
@@ -55,6 +56,9 @@ function present(strapi: Core.Strapi, sale: Record<string, unknown>) {
     totalCents: sale.totalCents,
     quantity: sale.quantity,
     network: sale.network,
+    checkoutMode: sale.checkoutMode ?? 'simulation',
+    scanFinished: sale.scanFinished,
+    lastScanAt: sale.lastScanAt,
     testDestination: sale.testDestination,
     paidAt: sale.paidAt,
     expiresAt: sale.expiresAt,
@@ -65,7 +69,7 @@ function present(strapi: Core.Strapi, sale: Record<string, unknown>) {
   };
 }
 export async function salesOverview(strapi: Core.Strapi, page = 1) {
-  const [products, live, test, recent, count, pools] = await Promise.all([
+  const [products, live, test, recent, count, pools, nile] = await Promise.all([
     strapi.db.query(productId).findMany({ orderBy: { sortOrder: 'asc' } }),
     paidCounts(strapi, orderId),
     paidCounts(strapi, saleId),
@@ -77,8 +81,10 @@ export async function salesOverview(strapi: Core.Strapi, page = 1) {
       where: { active: true, asset: 'USDT', addressSource: 'trust_wallet' },
       select: ['network', 'publicAddress'],
     }),
+    nilePool(strapi),
   ]);
   return {
+    nile,
     products: products.map((p) => ({
       slug: p.slug,
       name: p.name,
@@ -93,11 +99,13 @@ export async function salesOverview(strapi: Core.Strapi, page = 1) {
     page,
   };
 }
-export async function openTestSale(strapi: Core.Strapi, input: Record<string, unknown> = {}) {
+export async function openTestSale(strapi: Core.Strapi, input: Record<string, unknown> = {}, checkoutMode: 'simulation' | 'tron_nile' = 'simulation') {
+  const nile = checkoutMode === 'tron_nile';
   const { reference, customerRef, slug, network, quantity } = input;
   if (
     typeof reference !== 'string' ||
     !uuid.test(reference) ||
+    (nile && network !== 'TRON') ||
     typeof customerRef !== 'string' ||
     !/^[A-Za-z0-9_-]{1,64}$/.test(customerRef) ||
     typeof slug !== 'string' ||
@@ -119,6 +127,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
       .findOne({ where: { reference }, populate: { product: { select: ['slug'] } } });
     if (prior) {
       if (
+        (prior.checkoutMode ?? 'simulation') !== checkoutMode ||
         prior.customerRef !== customerRef ||
         prior.product?.slug !== slug ||
         prior.network !== network ||
@@ -130,7 +139,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
     const product = await strapi.db.query(productId).findOne({ where: { slug } });
     if (!product || product.availability !== 'available')
       throw new errors.ValidationError('Этот продукт недоступен для заказа.');
-    const treasury = await strapi.db.query(walletId).findOne({
+    const treasury = nile ? null : await strapi.db.query(walletId).findOne({
       where: {
         network,
         active: true,
@@ -140,7 +149,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
       },
       orderBy: { poolRef: 'asc' },
     });
-    if (!treasury)
+    if (!nile && !treasury)
       throw new errors.ValidationError('Сохраните адрес казначейства для выбранной сети.');
     const price = String(product.priceUsd);
     if (!/^\d+(?:\.\d{1,2})?$/.test(price))
@@ -149,6 +158,11 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
     const totalCents = (Number(whole) * 100 + Number(frac.padEnd(2, '0'))) * quantity;
     if (!Number.isSafeInteger(totalCents) || totalCents < 1 || totalCents > 2147483647)
       throw new errors.ValidationError('Сумма заказа вне допустимого диапазона.');
+    if (nile && strapi.db.dialect.client === 'postgres')
+      await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 1)');
+    const destination = nile
+      ? {...await reserveNile(strapi, reference, totalCents), lastScanAt: new Date().toISOString()}
+      : {testDestination: 'TEST-' + network + '-' + randomUUID()};
     const sale = await strapi.documents(saleId).create({
       data: {
         reference,
@@ -158,9 +172,10 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
         quantity,
         totalCents,
         network: network as (typeof salesNetworks)[number],
-        treasuryWallet: treasury.documentId,
+        checkoutMode,
+        ...(treasury ? {treasuryWallet: treasury.documentId} : {}),
         expiresAt: new Date(Date.now() + 19 * 3600_000).toISOString(),
-        testDestination: 'TEST-' + network + '-' + randomUUID(),
+        ...destination,
       },
     });
     return present(strapi, sale);
@@ -188,7 +203,7 @@ export async function matchTestReceipt(
       await trx.raw('SELECT pg_advisory_xact_lock(1735082343, hashtext(?))', [receiptRef]);
     const store = strapi.db.query(saleId);
     const sale = await store.findOne({ where: { testDestination } });
-    if (!sale || (expectedReference && sale.reference !== expectedReference) ||
+    if (!sale || sale.checkoutMode === 'tron_nile' || (expectedReference && sale.reference !== expectedReference) ||
         sale.network !== network || sale.totalCents !== totalCents)
       throw new errors.ValidationError('Тестовое поступление не совпадает со счётом.');
     const prior = await store.findOne({ where: { receiptRef }, select: ['reference'] });

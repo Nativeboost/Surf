@@ -1,3 +1,4 @@
+import { guardNile, registerReceiver } from './nile';
 import { registerTopUpTariffs } from './top-up-settings';
 import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
@@ -18,6 +19,7 @@ function requireFinanceAdmin(ctx: Context) {
 
 export function registerFinance(strapi: Core.Strapi) {
   guardTreasuryPairs(strapi);
+  guardNile(strapi);
   registerTopUpTariffs(strapi);
   const resources = ['balance', 'cards', 'transactions', 'bins', 'deposits', 'network', 'report', 'custody'] as const;
   strapi.server.routes({
@@ -43,6 +45,22 @@ export function registerFinance(strapi: Core.Strapi) {
         async handler(ctx: Context) {
           requireFinanceAdmin(ctx);
           ctx.body = await openTestSale(strapi, ctx.request.body ?? {});
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/sales/nile-receivers',
+        info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await registerReceiver(strapi, ctx.request.body?.address);
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/sales/nile',
+        info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await openTestSale(strapi, ctx.request.body ?? {}, 'tron_nile');
         },
       },
       {

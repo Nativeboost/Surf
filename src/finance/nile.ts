@@ -1,0 +1,323 @@
+import { randomUUID } from 'node:crypto';
+import type { Core } from '@strapi/strapi';
+import { errors } from '@strapi/utils';
+import { validateReceivingPool } from './custody';
+
+export const nileToken = 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf';
+const receivers = 'api::nile-receiver.nile-receiver';
+const sales = 'api::card-sale.card-sale';
+const treasury = 'api::treasury-wallet.treasury-wallet';
+const transfer = 'ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const pending = {
+  checkoutMode: 'tron_nile',
+  scanFinished: false,
+  paidAt: { $null: true },
+};
+
+function addressHex(address: string) {
+  // All inputs passed checksum validation on entry. Drop the TRON prefix and Base58Check suffix.
+  let n = 0n;
+  for (const ch of address) {
+    const digit = alphabet.indexOf(ch);
+    if (digit < 0) throw new Error('Invalid TRON address');
+    n = n * 58n + BigInt(digit);
+  }
+  const encoded = n.toString(16);
+  if (!/^41[0-9a-f]{48}$/.test(encoded)) throw new Error('Invalid TRON address length');
+  return encoded.slice(2, 42);
+}
+const tokenHex = addressHex(nileToken);
+export const nileConfigured = () =>
+  Boolean(process.env.TATUM_TESTNET_API_KEY || process.env.TATUM_API_KEY);
+
+async function request(path: string, body: unknown) {
+  const key = process.env.TATUM_TESTNET_API_KEY || process.env.TATUM_API_KEY;
+  if (!key) throw new Error('Missing Tatum configuration');
+  const r = await fetch('https://tron-nile.gateway.tatum.io/' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+    body: JSON.stringify(body),
+    redirect: 'error',
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!r.ok) throw new Error('Nile RPC unavailable');
+  const data = (await r.json()) as {
+    id?: string | number;
+    result?: unknown;
+    jsonrpc?: string;
+    error?: unknown;
+    Error?: unknown;
+    block_header?: { raw_data?: { number?: number; timestamp?: number } };
+    blockNumber: number;
+    blockTimeStamp: number;
+    receipt?: { result?: string };
+    log?: unknown[];
+  };
+  if (!data || typeof data !== 'object' || data.error || data.Error)
+    throw new Error('Invalid Nile RPC response');
+  return data;
+}
+async function rpc(method: string, params: unknown[]) {
+  const data = await request('jsonrpc', {
+    jsonrpc: '2.0',
+    id: 1,
+    method,
+    params,
+  });
+  if (data.id !== 1 || data.jsonrpc !== '2.0' || data.result == null)
+    throw new Error('Missing Nile RPC result');
+  return data.result;
+}
+async function solidHead() {
+  const data = await request('walletsolidity/getnowblock', {});
+  const { number, timestamp } = data.block_header?.raw_data || {};
+  if (
+    typeof number !== 'number' ||
+    !Number.isSafeInteger(number) ||
+    number < 1 ||
+    typeof timestamp !== 'number' ||
+    !Number.isSafeInteger(timestamp) ||
+    timestamp < 1
+  )
+    throw new Error('Invalid solid block');
+  return { number: Number(number), timestamp: Number(timestamp) };
+}
+export async function nilePool(strapi: Core.Strapi) {
+  const available = await strapi.db.query(receivers).count({ where: { invoice: { $null: true } } });
+  return { available, keyConfigured: nileConfigured(), contract: nileToken };
+}
+export async function registerReceiver(strapi: Core.Strapi, input: unknown) {
+  const address = typeof input === 'string' ? input.trim() : '';
+  await validateReceivingPool({
+    network: 'TRON',
+    asset: 'USDT',
+    publicAddress: address,
+  });
+  return strapi.db.transaction(async ({ trx }) => {
+    if (strapi.db.dialect.client === 'postgres')
+      await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 1)');
+    if (
+      address === nileToken ||
+      (await strapi.db.query(treasury).count({ where: { publicAddress: address } }))
+    )
+      throw new errors.ValidationError('Укажите отдельный адрес для тестовых поступлений в Nile.');
+    if (!(await strapi.db.query(receivers).count({ where: { address } })))
+      await strapi.db
+        .query(receivers)
+        .create({ data: { documentId: randomUUID().replaceAll('-', ''), address } });
+    return nilePool(strapi);
+  });
+}
+// Called inside the same transaction as invoice creation. A receiver is permanently tied to its first invoice.
+export async function reserveNile(strapi: Core.Strapi, reference: string, totalCents: number) {
+  const receiver = await strapi.db
+    .query(receivers)
+    .findOne({ where: { invoice: { $null: true } }, orderBy: { id: 'asc' } });
+  if (!receiver)
+    throw new errors.ValidationError('Добавьте свободный адрес TRON Nile в разделе продаж.');
+  if (await strapi.db.query(treasury).count({ where: { publicAddress: receiver.address } }))
+    throw new errors.ValidationError('Тестовый адрес используется в казначействе.');
+  let baseline;
+  try {
+    const [chain, raw, head] = await Promise.all([
+      rpc('eth_chainId', []),
+      rpc('eth_call', [{ from: '0x' + tokenHex, to: '0x' + tokenHex, data: '0x313ce567' }, 'latest']),
+      solidHead(),
+    ]);
+    if (
+      typeof chain !== 'string' ||
+      BigInt(chain) !== 3448148188n ||
+      typeof raw !== 'string' ||
+      !/^0x[0-9a-f]{1,64}$/i.test(raw) ||
+      BigInt(raw) < 2n ||
+      BigInt(raw) > 18n ||
+      Date.now() - head.timestamp > 600_000 ||
+      head.timestamp > Date.now() + 60_000
+    )
+      throw new Error('Invalid Nile state');
+    const at = '0x' + head.number.toString(16);
+    const check = await rpc('eth_getLogs', [
+      {
+        address: '0x' + tokenHex,
+        fromBlock: at,
+        toBlock: at,
+        topics: ['0x' + transfer, null, '0x' + addressHex(receiver.address).padStart(64, '0')],
+      },
+    ]);
+    if (!Array.isArray(check)) throw new Error('Nile log index unavailable');
+    baseline = {
+      tokenUnits: (BigInt(totalCents) * 10n ** (BigInt(raw) - 2n)).toString(),
+      nextBlock: head.number + 1,
+    };
+  } catch {
+    throw new errors.ValidationError(
+      'Tatum не подтвердил доступ к TRON Nile. Проверьте защищённый API-ключ и повторите.'
+    );
+  }
+  const result = await strapi.db.query(receivers).updateMany({
+    where: { id: receiver.id, invoice: { $null: true } },
+    data: { invoice: reference },
+  });
+  if (result.count !== 1)
+    throw new errors.ValidationError('Адрес уже зарезервирован. Повторите запрос.');
+  return { ...baseline, testDestination: receiver.address };
+}
+export async function isAssignedNile(strapi: Core.Strapi, reference: string, address: string) {
+  const [assigned, inTreasury] = await Promise.all([
+    strapi.db.query(receivers).count({ where: { invoice: reference, address } }),
+    strapi.db.query(treasury).count({ where: { publicAddress: address } }),
+  ]);
+  return assigned === 1 && !inTreasury;
+}
+
+const strip = (value: unknown) =>
+  typeof value === 'string' ? value.toLowerCase().replace(/^0x/, '') : '';
+function matches(log: any, recipient: string, units: string) {
+  return (
+    strip(log?.address) === tokenHex &&
+    Array.isArray(log.topics) &&
+    log.topics.length === 3 &&
+    strip(log.topics[0]) === transfer &&
+    /^0{24}[a-f0-9]{40}$/.test(strip(log.topics[1])) &&
+    strip(log.topics[2]) === recipient &&
+    /^[a-f0-9]{64}$/.test(strip(log.data)) &&
+    BigInt('0x' + strip(log.data)).toString() === units
+  );
+}
+async function scanOne(strapi: Core.Strapi, sale: any, head: Awaited<ReturnType<typeof solidHead>>) {
+  const from = sale.nextBlock;
+  if (!Number.isSafeInteger(from) || from < 1 || !sale.tokenUnits)
+    throw new Error('Invalid invoice cursor');
+  const to = Math.min(head.number, from + 499);
+  if (to < from) return;
+  const recipient = addressHex(sale.testDestination).padStart(64, '0');
+  const logs = await rpc('eth_getLogs', [
+    {
+      address: '0x' + tokenHex,
+      fromBlock: '0x' + from.toString(16),
+      toBlock: '0x' + to.toString(16),
+      topics: ['0x' + transfer, null, '0x' + recipient],
+    },
+  ]);
+  if (!Array.isArray(logs)) throw new Error('Invalid transfer log response');
+  const expires = Date.parse(sale.expiresAt);
+  const created = new Date(sale.createdAt).getTime();
+  const update: Record<string, unknown> = {
+    nextBlock: to + 1,
+    scanFinished: to === head.number && head.timestamp >= expires,
+  };
+  for (const log of logs) {
+    if (log?.removed === true || !matches(log, recipient, sale.tokenUnits)) continue;
+    const hash = strip(log.transactionHash);
+    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('Invalid transfer hash');
+    const receipt = await request('walletsolidity/gettransactioninfobyid', {
+      value: hash,
+    });
+    if (
+      receipt.id !== hash ||
+      !Number.isSafeInteger(receipt.blockNumber) ||
+      receipt.blockNumber < from ||
+      receipt.blockNumber > to ||
+      !Number.isSafeInteger(receipt.blockTimeStamp) ||
+      !receipt.receipt?.result
+    )
+      throw new Error('Solid receipt unavailable');
+    if (
+      receipt.receipt.result !== 'SUCCESS' ||
+      receipt.result === 'FAILED' ||
+      receipt.blockTimeStamp < created ||
+      receipt.blockTimeStamp > expires
+    )
+      continue;
+    if (!Array.isArray(receipt.log)) throw new Error('Invalid solid receipt log');
+    const index = receipt.log.findIndex((entry: unknown) => matches(entry, recipient, sale.tokenUnits));
+    if (index < 0) throw new Error('Solid receipt does not match indexed transfer');
+    Object.assign(update, {
+      paidAt: new Date(receipt.blockTimeStamp).toISOString(),
+      receiptRef: 'NILE-' + hash + '-' + index,
+      scanFinished: true,
+    });
+    break;
+  }
+  await strapi.db.query(sales).updateMany({
+    where: { id: sale.id, nextBlock: from, ...pending },
+    data: update,
+  });
+}
+export async function scanNile(strapi: Core.Strapi) {
+  const store = strapi.db.query(sales);
+  const rows = await store.findMany({
+    where: pending,
+    orderBy: [{ lastScanAt: 'asc' }, { id: 'asc' }],
+    limit: 8,
+    // PostgreSQL sorts nulls last for ascending dates. Initialize the date when opening each invoice.
+  });
+  if (!rows.length) return { pending: false };
+  const head = await solidHead();
+  for (const sale of rows) {
+    try {
+      await scanOne(strapi, sale, head);
+    } catch {
+      strapi.log.warn('Nile monitor: retrying invoice scan at its saved block.');
+    }
+    await store.updateMany({
+      where: { id: sale.id },
+      data: { lastScanAt: new Date().toISOString() },
+    });
+  }
+  return { pending: Boolean(await store.count({ where: pending })) };
+}
+
+export function guardNile(strapi: Core.Strapi) {
+  strapi.documents.use(async (ctx, next) => {
+    if (
+      ctx.uid === receivers &&
+      ['create', 'update', 'delete', 'publish', 'unpublish', 'discardDraft'].includes(ctx.action)
+    )
+      throw new errors.ValidationError('Управляйте тестовыми адресами в разделе «Продажи карт».');
+    if (ctx.uid === treasury && (ctx.action === 'create' || ctx.action === 'update')) {
+      const data = ctx.params.data as { publicAddress?: string };
+      if (data?.publicAddress && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(data.publicAddress)) {
+        return strapi.db.transaction(async ({ trx }) => {
+          if (strapi.db.dialect.client === 'postgres')
+            await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 1)');
+          if (await strapi.db.query(receivers).count({ where: { address: data.publicAddress } }))
+            throw new errors.ValidationError('Этот адрес зарезервирован для тестов TRON Nile.');
+          return next();
+        });
+      }
+    }
+    if (ctx.uid === sales && (ctx.action === 'update' || ctx.action === 'delete')) {
+      const existing = await strapi.db.query(sales).findOne({
+        where: { documentId: ctx.params.documentId },
+        select: ['checkoutMode'],
+      });
+      if (
+        existing?.checkoutMode === 'tron_nile' ||
+        (ctx.action === 'update' &&
+          (ctx.params.data as { checkoutMode?: string })?.checkoutMode === 'tron_nile')
+      )
+        throw new errors.ValidationError(
+          'Статус счёта Nile обновляет монитор подтверждённых переводов.'
+        );
+    }
+    if (ctx.uid === sales && ctx.action === 'create') {
+      const data = ctx.params.data as {
+        checkoutMode?: string;
+        testDestination: string;
+        reference: string;
+        paidAt?: string;
+        receiptRef?: string;
+      };
+      if (
+        data.checkoutMode === 'tron_nile' &&
+        (data.paidAt ||
+          data.receiptRef ||
+          !(await isAssignedNile(strapi, data.reference, data.testDestination)))
+      )
+        throw new errors.ValidationError('Создайте тестовый счёт в разделе «Продажи карт».');
+    }
+    return next();
+  });
+}

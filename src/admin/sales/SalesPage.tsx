@@ -14,6 +14,9 @@ type Product = {
   test: { buyers: number; purchases: number };
 };
 type Sale = {
+  checkoutMode?: string;
+  lastScanAt?: string;
+  scanFinished?: boolean;
   reference: string;
   checkoutUrl: string;
   receiptRef?: string;
@@ -28,7 +31,7 @@ type Sale = {
   badge: string;
   paymentStatus: 'paid' | 'unpaid';
 };
-type Overview = { products: Product[]; sales: Sale[]; networks: string[]; total: number };
+type Overview = { nile: { available:number; keyConfigured:boolean; contract:string }; products: Product[]; sales: Sale[]; networks: string[]; total: number };
 const labels: Record<string, string> = {
   ETHEREUM: 'Ethereum · ERC-20',
   BNB: 'BNB Smart Chain · BEP-20',
@@ -56,6 +59,8 @@ export default function SalesPage() {
     [chain, chooseChain] = useState('ETHEREUM');
   const [customer, setCustomer] = useState(''),
     [invoice, setInvoice] = useState<Sale>();
+  const [nile,setNile] = useState(false), [receiver,setReceiver] = useState('');
+  const [poolMessage,setPoolMessage] = useState('');
   const retry = useRef<{ body: string; reference: string }>();
   const [params, setParams] = useSearchParams();
   const selectedRef = params.get('invoice');
@@ -86,17 +91,17 @@ export default function SalesPage() {
     return () => controller.abort();
   }, [get, revision, page]);
   const product = data?.products.find((p) => p.slug === slug),
-    network = data?.networks.includes(chain) ? chain : (data?.networks[0] ?? '');
+    network = nile ? 'TRON' : data?.networks.includes(chain) ? chain : (data?.networks[0] ?? '');
   async function order(e: React.FormEvent) {
     e.preventDefault();
     if (!product || !network || busy) return;
     const payload = { slug, quantity, network, customerRef: customer.trim() };
-    const body = JSON.stringify(payload);
+    const body = JSON.stringify([nile,payload]);
     if (retry.current?.body !== body) retry.current = { body, reference: crypto.randomUUID() };
     setBusy(true);
     setError('');
     try {
-      const { data } = await post<Sale>('/surf-finance/sales/test', {
+      const { data } = await post<Sale>(nile ? '/surf-finance/sales/nile' : '/surf-finance/sales/test', {
         ...payload,
         reference: retry.current.reference,
       });
@@ -110,6 +115,24 @@ export default function SalesPage() {
       setBusy(false);
     }
   }
+  async function addReceiver(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(''); setPoolMessage('');
+    try {
+      await post('/surf-finance/sales/nile-receivers',{address:receiver.trim()});
+      setReceiver(''); setPoolMessage('Адрес сохранён в тестовом пуле Nile.'); refresh(n=>n+1);
+    } catch (e) {setError(errorText(e));} finally {setBusy(false);}
+  }
+  useEffect(() => {
+    if (!invoice || invoice.checkoutMode !== 'tron_nile' || invoice.paidAt || invoice.scanFinished) return;
+    const ctrl = new AbortController();
+    const id = setInterval(() => {
+      get<Sale>('/surf-finance/sales/test/'+invoice.reference,{signal:ctrl.signal}).then(({data})=>{
+        if (!ctrl.signal.aborted) {setInvoice(data); if(data.paidAt) refresh(n=>n+1);}
+      }).catch(()=>{});
+    },10000);
+    return () => {ctrl.abort(); clearInterval(id);};
+  },[get,invoice?.reference,invoice?.paidAt,invoice?.scanFinished,invoice?.checkoutMode]);
   async function confirm(sale: Sale) {
     setBusy(true);
     setError('');
@@ -176,6 +199,12 @@ export default function SalesPage() {
               <h2>Тестовая покупка</h2>
               <p>01 Карта → 02 Сеть → 03 Оплата</p>
               <form onSubmit={order}>
+                <label>Режим проверки
+                  <select value={nile ? 'nile' : 'sim'} onChange={e=>setNile(e.target.value==='nile')}>
+                    <option value="sim">Симуляция поступления</option>
+                    <option value="nile">TRON Nile · тестовый USDT через Tatum</option>
+                  </select>
+                </label>
                 <label>
                   Продукт
                   <select value={slug} onChange={(e) => select(e.target.value)}>
@@ -211,10 +240,10 @@ export default function SalesPage() {
                 </label>
                 <label>
                   Сеть USDT
-                  <select value={network} onChange={(e) => chooseChain(e.target.value)}>
-                    {data.networks.map((n) => (
+                  <select disabled={nile} value={network} onChange={(e) => chooseChain(e.target.value)}>
+                    {(nile ? ['TRON'] : data.networks).map((n) => (
                       <option key={n} value={n}>
-                        {labels[n]}
+                        {nile ? 'TRON Nile · TRC-20' : labels[n]}
                       </option>
                     ))}
                   </select>
@@ -222,11 +251,22 @@ export default function SalesPage() {
                 {!network && <p>Для теста добавьте адрес USDT в Treasury Wallets.</p>}
                 <button
                   type="submit"
-                  disabled={busy || !network || product?.availability !== 'available'}
+                  disabled={busy || !network || (nile && (!data.nile.keyConfigured || !data.nile.available)) || product?.availability !== 'available'}
                 >
                   Создать тестовый заказ
                 </button>
               </form>
+              {nile && <form onSubmit={addReceiver}>
+                <h3>Адреса для TRON Nile</h3>
+                <p>Свободно адресов: {data.nile.available}. Каждый адрес закрепляется за одним счётом.</p>
+                <p>{data.nile.keyConfigured ? 'Доступ к Tatum проверяется при создании счёта.' : 'Добавьте TATUM_TESTNET_API_KEY в Cloudflare Worker Secrets.'}</p>
+                <label>Публичный адрес отдельного тестового кошелька Nile
+                  <input value={receiver} required maxLength={34} autoComplete="off" onChange={e=>setReceiver(e.target.value)}/>
+                </label>
+                <button type="submit" disabled={busy || !receiver.trim()}>Добавить тестовый адрес</button>
+                {poolMessage && <p role="status">{poolMessage}</p>}
+                <small>Контракт тестового USDT: <code>{data.nile.contract}</code></small>
+              </form>}
             </div>
             {invoice && (
               <article aria-label="Предпросмотр карточки покупателя" className="sc-invoice">
@@ -239,21 +279,21 @@ export default function SalesPage() {
                   <dt>Сумма · {invoice.quantity} шт.</dt>
                   <dd>{dollars.format(invoice.totalCents / 100)}</dd>
                   <dt>Сеть</dt>
-                  <dd>{labels[invoice.network]}</dd>
+                  <dd>{invoice.checkoutMode === 'tron_nile' ? 'TRON Nile · тестовый USDT' : labels[invoice.network]}</dd>
                 </dl>
                 <a href={invoice.checkoutUrl} target="_blank" rel="noreferrer" className="sc-pay-link">Открыть шаг оплаты на surf.cards ↗</a>
                 {invoice.paidAt ? (
                   <p>Оплачен {new Date(invoice.paidAt).toLocaleString('ru-RU')}</p>
                 ) : invoice.expiresAt && Date.parse(invoice.expiresAt) <= Date.now() ? (
-                  <p>Срок счёта истёк. Создайте новый тестовый заказ.</p>
+                  <p>{invoice.checkoutMode==='tron_nile' && !invoice.scanFinished ? 'Окно оплаты закрыто. Проверяем финальные блоки Nile.' : 'Срок счёта истёк. Создайте новый тестовый заказ.'}</p>
                 ) : (
                   <>
                     <p>Тестовый адрес заказа</p>
                     <QRCodeSVG value={invoice.testDestination} size={120} marginSize={4} level="M" className="sc-qr" title="QR тестового адреса"/>
                     <code>{invoice.testDestination}</code>
-                    <button type="button" disabled={busy} onClick={() => confirm(invoice)}>
+                    {invoice.checkoutMode==='tron_nile' ? <p>Tatum проверяет подтверждённые блоки TRON Nile. Последняя проверка: {invoice.lastScanAt ? new Date(invoice.lastScanAt).toLocaleString('ru-RU') : 'ожидается'}.</p> : <button type="button" disabled={busy} onClick={() => confirm(invoice)}>
                       Подтвердить тестовое поступление
-                    </button>
+                    </button>}
                   </>
                 )}
                 {invoice.receiptRef && <p>Событие <code>{invoice.receiptRef}</code></p>}
@@ -283,7 +323,7 @@ export default function SalesPage() {
                       <tr key={s.reference}>
                         <td>{s.productName}</td>
                         <td>{s.customerRef}</td>
-                        <td>{labels[s.network]}</td>
+                        <td>{s.checkoutMode === 'tron_nile' ? 'TRON Nile' : labels[s.network]}</td>
                         <td>{s.quantity}</td>
                         <td>{dollars.format(s.totalCents / 100)}</td>
                         <td>

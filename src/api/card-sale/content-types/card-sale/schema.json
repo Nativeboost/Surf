@@ -28,9 +28,13 @@
     "treasuryWallet": {
       "type": "relation",
       "relation": "manyToOne",
-      "target": "api::treasury-wallet.treasury-wallet",
-      "required": true
+      "target": "api::treasury-wallet.treasury-wallet"
     },
+    "checkoutMode": { "type": "enumeration", "enum": ["simulation", "tron_nile"], "default": "simulation" },
+    "nextBlock": { "type": "integer", "private": true },
+    "tokenUnits": { "type": "string", "private": true },
+    "scanFinished": { "type": "boolean", "default": false, "private": true },
+    "lastScanAt": { "type": "datetime", "private": true },
     "testDestination": { "type": "string", "unique": true, "required": true },
     "expiresAt": { "type": "datetime" },
     "receiptRef": { "type": "string", "unique": true },

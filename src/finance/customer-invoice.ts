@@ -1,3 +1,4 @@
+import { isAssignedNile } from './nile';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -31,7 +32,7 @@ export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQ
       'productName',
       'quantity',
       'totalCents',
-      'network',
+      'network', 'checkoutMode', 'scanFinished',
       'testDestination',
       'paidAt',
       'expiresAt',
@@ -39,14 +40,17 @@ export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQ
   });
   if (!sale) return null;
   const now = Date.now();
+  const nile = sale.checkoutMode === 'tron_nile';
   const state = sale.paidAt
     ? 'paid'
     : sale.expiresAt && Date.parse(sale.expiresAt) <= now
-      ? 'expired'
+      ? (nile && !sale.scanFinished ? 'checking' : 'expired')
       : 'awaiting';
   const address = state === 'awaiting' ? sale.testDestination : null;
-  // This public projection contains only the non-spendable sandbox destination.
-  if (address && !/^TEST-[A-Z]+-[0-9a-f-]{36}$/.test(address)) return null;
+  if (address) {
+    const allowed = nile ? await isAssignedNile(strapi, reference, address) : /^TEST-[A-Z]+-[0-9a-f-]{36}$/.test(address);
+    if (!allowed) return null;
+  }
   const svg =
     withQr && address
       ? renderToStaticMarkup(
@@ -66,7 +70,7 @@ export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQ
     totalCents: sale.totalCents,
     purpose: 'card_purchase',
     asset: 'USDT',
-    network: sale.network,
+    network: nile ? 'TRON_NILE' : sale.network,
     address,
     state,
     expiresAt: sale.expiresAt,

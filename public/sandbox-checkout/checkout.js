@@ -2,7 +2,7 @@
 (() => {
   const el = id => document.getElementById(id);
   const token = location.hash.slice(1);
-  const networks = { TRON:'TRC20 · Tron', ETHEREUM:'ERC20 · Ethereum', BNB:'BEP20 · BNB Smart Chain', ARBITRUM:'USDT0 · Arbitrum One', SOLANA:'SPL · Solana' };
+  const networks = { TRON_NILE:'TRC-20 · TRON Nile testnet', TRON:'TRC20 · Tron', ETHEREUM:'ERC20 · Ethereum', BNB:'BEP20 · BNB Smart Chain', ARBITRUM:'USDT0 · Arbitrum One', SOLANA:'SPL · Solana' };
   let invoice, timer, clockOffset = 0;
   function notice(message) {
     el('notice').textContent = message;
@@ -31,10 +31,12 @@
     el('invoice-code').textContent = data.invoiceCode;
     el('quantity').textContent = 'Virtual card · ' + data.quantity + (data.quantity === 1 ? ' card' : ' cards');
     el('price').textContent = '$' + usd;
+    const nile = data.network === 'TRON_NILE';
+    el('hint').textContent = nile ? 'TRON Nile testnet only. Send Nile faucet USDT to this address. Mainnet funds cannot pay this invoice.' : 'This QR and address are for a simulation. Do not send cryptocurrency.';
     el('network').textContent = networks[data.network];
-    el('headline').textContent = waiting ? usd + ' USDT' : paid ? 'Active' : 'Invoice expired';
+    el('headline').textContent = waiting ? usd + ' USDT' : paid ? 'Active' : data.state === 'checking' ? 'Checking confirmations' : 'Invoice expired';
     el('status').textContent = waiting ? 'Awaiting payment confirmation' :
-      paid ? 'Test payment confirmed. Your sandbox card is active.' : 'Request a new test invoice to continue.';
+      data.state === 'checking' ? 'The payment window has closed. Checking finalized TRON Nile blocks for your transfer.' : paid ? 'Test payment confirmed. Your sandbox card is active.' : 'Request a new test invoice to continue.';
     el('instructions').hidden = !waiting;
     el('finished').hidden = waiting;
     el('step-payment').textContent = paid ? '03 Done' : '03 Payment';
@@ -57,7 +59,7 @@
       if (!response.ok) throw new Error();
       const data = await response.json();
       notice(''); render(data);
-      retry = data.state === 'awaiting';
+      retry = data.state === 'awaiting' || data.state === 'checking';
     } catch {
       notice('Unable to check payment status. Reconnecting…');
     } finally {

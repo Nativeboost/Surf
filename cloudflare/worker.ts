@@ -5,8 +5,7 @@
  * allowlist/MFA policy covering the entire cms.surf.cards hostname.
  * workers_dev=false in Wrangler prevents the default public workers.dev URL.
  *
- * The payment monitor must run independently from this on-demand admin
- * container: this container can sleep, restart, or be redeployed.
+ * A separate Cron Trigger wakes the Nile monitor while invoices are outstanding.
  */
 import { Container } from "@cloudflare/containers";
 import { env } from "cloudflare:workers";
@@ -15,7 +14,36 @@ export class SurfStrapi extends Container {
   defaultPort = 1337;
   sleepAfter = "10m";
 
+  async scanNileIfPending(): Promise<void> {
+    const marker = await this.ctx.storage.get<string>("nile-watch");
+    if (!marker) return;
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_JWT_SECRET), {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("surf-nile-scan-v1")));
+    const auth = Array.from(mac, byte => byte.toString(16).padStart(2,"0")).join("");
+    const result = await this.forwardReady(new Request("https://cms.surf.cards/internal-nile-scan", {
+      method:"POST", headers:{"X-Surf-Nile-Job":auth},
+    }));
+    if (!result.ok) throw new Error("Nile scanner unavailable");
+    const body = await result.json() as { pending:boolean };
+    if (body.pending === false && Date.now()-Number(marker.split("/")[0]) > 300000) {
+      await this.ctx.storage.transaction(async tx => {
+        if (await tx.get("nile-watch") === marker) await tx.delete("nile-watch");
+      });
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    if (path === "/internal-nile-scan") return new Response(null,{status:404});
+    if (path !== "/surf-finance/sales/nile" || request.method !== "POST") return this.forwardReady(request);
+    const stamp = () => Date.now() + "/" + crypto.randomUUID();
+    await this.ctx.storage.put("nile-watch",stamp());
+    const response = await this.forwardReady(request);
+    if (response.ok) await this.ctx.storage.put("nile-watch",stamp());
+    return response;
+  }
+
+  private async forwardReady(request: Request): Promise<Response> {
     if ((await this.getState()).status !== "healthy") {
       await this.startAndWaitForPorts({
         ports: this.defaultPort,
@@ -40,6 +68,7 @@ export class SurfStrapi extends Container {
     SURF_SEED_PRODUCTS: "true",
     SURF_PROVIDER_MODE: env.SURF_PROVIDER_MODE || "demo",
     ...(env.SURF_PROVIDER_TOKEN ? { SURF_PROVIDER_TOKEN: env.SURF_PROVIDER_TOKEN } : {}),
+    ...(env.TATUM_TESTNET_API_KEY ? { TATUM_TESTNET_API_KEY: env.TATUM_TESTNET_API_KEY } : {}),
     ...(env.TATUM_API_KEY ? { TATUM_API_KEY: env.TATUM_API_KEY } : {}),
     TRUST_PROXY: "true",
     DATABASE_CLIENT: "postgres",
@@ -89,6 +118,9 @@ async function serveCheckout(request: Request, app: DurableObjectStub<SurfStrapi
 }
 
 export default {
+  async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
+    ctx.waitUntil(env.SURF_STRAPI.getByName("cms").scanNileIfPending());
+  },
   async fetch(request: Request, env: SurfEnv): Promise<Response> {
     // Only configure this Worker behind a correctly enforced Cloudflare
     // Access application. A JWT header check alone is NOT authorization.
