@@ -1,9 +1,10 @@
 {
-  "$schema": "./node_modules/wrangler/config-schema.json",
+  "$schema": "./cloudflare/node_modules/wrangler/config-schema.json",
   "name": "surf-strapi-cms",
   "main": "cloudflare/worker.ts",
   "compatibility_date": "2026-12-05",
   "workers_dev": false,
+  "preview_urls": false,
   // No production routes intentionally: apply Cloudflare Access with MFA
   // to cms.surf.cards before adding a custom_domain route.
   "observability": { "enabled": true },

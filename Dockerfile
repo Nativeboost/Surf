@@ -7,7 +7,7 @@ RUN npm ci
 # Temporary pinned PostgreSQL driver until the lockfile update is committed.
 RUN npm install --no-save --no-package-lock pg@8.16.3
 COPY . .
-ARG PUBLIC_URL=http://localhost:1337
+ARG PUBLIC_URL=https://cms.surf.cards
 ENV NODE_ENV=production PUBLIC_URL=${PUBLIC_URL}
 RUN npm run build
 

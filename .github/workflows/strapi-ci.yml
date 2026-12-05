@@ -59,3 +59,47 @@ jobs:
             exit 1
           fi
           echo "Unauthenticated card-orders API status: $code"
+
+  container-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix cloudflare
+      - run: npm run check --prefix cloudflare
+      - run: docker build -t surf-cms-ci .
+      - name: Verify catalog persistence across container replacement
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create cms-ci
+          docker run -d --name postgres --network cms-ci -e POSTGRES_PASSWORD=ci-only postgres:16
+          for i in {1..60}; do
+            if docker exec postgres pg_isready -U postgres; then break; fi
+            sleep 2
+          done
+          sql() { docker exec postgres psql -U postgres -At -v ON_ERROR_STOP=1 -c "$1"; }
+          start_cms() {
+            docker run -d --name cms --network cms-ci -p 127.0.0.1:1337:1337 \
+              -e DATABASE_CLIENT=postgres -e DATABASE_URL=postgres://postgres:ci-only@postgres/postgres \
+              -e DATABASE_SSL=false -e APP_KEYS=ci-one,ci-two -e ADMIN_JWT_SECRET=ci-admin \
+              -e JWT_SECRET=ci-user -e API_TOKEN_SALT=ci-api -e ENCRYPTION_KEY=ci-encryption \
+              -e TRANSFER_TOKEN_SALT=ci-transfer -e SURF_ENVIRONMENT=staging \
+              -e SURF_SEED_PRODUCTS="$1" surf-cms-ci
+            for i in {1..90}; do
+              if curl -fsSL http://localhost:1337/admin -o /dev/null; then return; fi
+              sleep 2
+            done
+            docker logs cms
+            return 1
+          }
+          start_cms true
+          test "$(sql 'select count(*) from surf_card_products')" = 3
+          test "$(sql "select count(*) from surf_card_products where (name,price_usd,availability) in (('Virtual Card',49,'available'),('Apple & Google Pay',59,'available'),('Physical Crypto Card',450,'coming_soon'))")" = 3
+          sql 'select document_id from surf_card_products order by slug' > /tmp/catalog-before
+          docker rm -f cms
+          start_cms false
+          sql 'select document_id from surf_card_products order by slug' | diff /tmp/catalog-before -
