@@ -5,6 +5,7 @@
   "description": "A Strapi application",
   "scripts": {
     "build": "strapi build",
+    "finance:demo": "node scripts/finance-demo.cjs",
     "console": "strapi console",
     "deploy": "strapi deploy",
     "dev": "strapi develop",

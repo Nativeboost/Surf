@@ -30,3 +30,23 @@ test('issuer demo data is offline and a provider error stays visible in live mod
   process.env.SURF_PROVIDER_TOKEN = 'ci-fixture';
   await assert.rejects(() => readProvider('balance'), /503/);
 });
+
+const { fixture } = require('../dist/src/finance/fixture');
+const { report, parseQuery, csv } = require('../dist/src/finance/report');
+const { inspect } = require('../dist/src/finance/ledger');
+test('deposit cohort, linked stages, search, missing valuation and reconciliation', async () => {
+  const packet = await report(null,parseQuery({source:'demo',section:'deposits',search:'demo-address-2'}));
+  assert.equal(packet.matches,1);
+  assert.equal(packet.metrics.inflow,'150.00');
+  assert.equal(packet.metrics.converted,'149.00');
+  assert.equal(packet.metrics.funded,'49.50');
+  assert.equal(packet.metrics.fees,'1.00');
+  const [d] = fixture().deposits;
+  assert.equal(inspect(d).state,'matched');
+  d.valueUsdCents = null;
+  assert.equal(inspect(d).state,'unvalued');
+  d.conversions[0].fundings[0].amountUsdCents='5001';
+  assert.equal(inspect(d).state,'review');
+  assert.throws(()=>parseQuery({section:'constructor'}));
+  assert.match(csv([['=SUM(1,2)','a"b']]), /"'=SUM\(1,2\)","a""b"/);
+});

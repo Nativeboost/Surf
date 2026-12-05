@@ -24,7 +24,8 @@
         "ETHEREUM",
         "BNB",
         "POLYGON",
-        "SOLANA"
+        "SOLANA",
+        "BITCOIN"
       ],
       "required": true
     },
@@ -44,7 +45,8 @@
     "monitorSubscriptionId": {
       "type": "string"
     },
-    "status": {
+    "entryStatus": {
+      "columnName": "status",
       "type": "enumeration",
       "enum": [
         "reserved",
@@ -60,6 +62,11 @@
     },
     "lastCheckedAt": {
       "type": "datetime"
+    },
+    "treasuryWallet": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::treasury-wallet.treasury-wallet"
     }
   }
 }

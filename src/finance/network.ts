@@ -1,7 +1,7 @@
 import { initWasm } from '@trustwallet/wallet-core';
 
 let core: ReturnType<typeof initWasm> | undefined;
-const coins = { ETHEREUM: 'ethereum', TRON: 'tron', SOLANA: 'solana', BNB: 'ethereum', POLYGON: 'polygon' } as const;
+const coins = { BITCOIN: 'bitcoin', ETHEREUM: 'ethereum', TRON: 'tron', SOLANA: 'solana', BNB: 'ethereum', POLYGON: 'polygon' } as const;
 export async function validDestination(network: keyof typeof coins, address: string) {
   if (!coins[network] || !address) return false;
   core ??= initWasm().catch(error => { core = undefined; throw error; });

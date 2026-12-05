@@ -1,0 +1,52 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_treasury_wallets",
+  "info": {
+    "singularName": "treasury-wallet",
+    "pluralName": "treasury-wallets",
+    "displayName": "Treasury Wallet"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "poolRef": {
+      "type": "string",
+      "unique": true,
+      "required": true
+    },
+    "asset": {
+      "type": "enumeration",
+      "enum": [
+        "USDT",
+        "USDC",
+        "BTC",
+        "ETH"
+      ],
+      "required": true
+    },
+    "network": {
+      "type": "enumeration",
+      "enum": [
+        "TRON",
+        "ETHEREUM",
+        "BNB",
+        "POLYGON",
+        "SOLANA",
+        "BITCOIN"
+      ],
+      "required": true
+    },
+    "publicAddress": {
+      "type": "string"
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    },
+    "rotationEnabled": {
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

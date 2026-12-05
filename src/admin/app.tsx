@@ -3,6 +3,12 @@ import type { StrapiApp } from '@strapi/strapi/admin';
 
 export default {
   register(app: StrapiApp) {
+    app.addMenuLink({
+      to: 'surf-finance', icon: Briefcase, position: 2,
+      intlLabel: { id: 'surf.finance.menu', defaultMessage: 'Finance' },
+      permissions: [{ action: 'admin::roles.read', subject: null }],
+      Component: () => import('./finance/FinancePage'),
+    });
     const widgets = [
       ['network', 'Surf · Ethereum Mainnet', 'Network'],
       ['balance', 'Surf · Treasury', 'Balance'],

@@ -53,7 +53,7 @@ jobs:
             exit 1
           fi
           echo "Strapi admin responds over HTTP in CI sandbox"
-          for widget in network balance cards transactions deposits; do
+          for widget in network balance cards transactions deposits report; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:1337/surf-finance/$widget")
             [[ "$code" == "401" ]] || { echo "$widget returned $code"; exit 1; }
           done
@@ -101,10 +101,13 @@ jobs:
             docker logs cms
             return 1
           }
+          export FINANCE_CI_PASSWORD="$(openssl rand -hex 20)Aa1!"
           start_cms true
+          node tests/finance-persistence.cjs setup
           test "$(sql 'select count(*) from surf_card_products')" = 3
           test "$(sql "select count(*) from surf_card_products where (name,price_usd,availability) in (('Virtual Card',49,'available'),('Apple & Google Pay',59,'available'),('Physical Crypto Card',450,'coming_soon'))")" = 3
           sql 'select document_id from surf_card_products order by slug' > /tmp/catalog-before
           docker rm -f cms
           start_cms false
+          node tests/finance-persistence.cjs verify
           sql 'select document_id from surf_card_products order by slug' | diff /tmp/catalog-before -
