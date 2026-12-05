@@ -77,3 +77,5 @@
 
 .sc-invoice .sc-pay-link {display:inline-block;margin-top:14px;font-weight:650;color:var(--primary)}
 .sc-invoice svg.sc-qr {width:120px;height:120px;background:white;border-radius:6px}
+
+.sc-wallet-frame {display:block;width:100%;height:560px;border:0;margin-top:8px}

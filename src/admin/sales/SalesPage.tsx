@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
+import { NileWalletSetup } from './NileWalletSetup';
 import { QRCodeSVG } from 'qrcode.react';
 import { Link, useSearchParams } from 'react-router-dom';
 import '../finance/finance.css';
@@ -13,7 +14,7 @@ type Product = {
   live: { buyers: number; purchases: number };
   test: { buyers: number; purchases: number };
 };
-type Sale = {
+export type Sale = {
   checkoutMode?: string;
   lastScanAt?: string;
   scanFinished?: boolean;
@@ -59,7 +60,10 @@ export default function SalesPage() {
     [chain, chooseChain] = useState('ETHEREUM');
   const [customer, setCustomer] = useState(''),
     [invoice, setInvoice] = useState<Sale>();
-  const [nile,setNile] = useState(false), [receiver,setReceiver] = useState('');
+  const [params, setParams] = useSearchParams();
+  const [walletSetup, setWalletSetup] = useState(params.get('wallet') === 'nile');
+  const [walletCheck, setWalletCheck] = useState<{reference: string; message: string}>();
+  const [nile,setNile] = useState(params.get('wallet') === 'nile'), [receiver,setReceiver] = useState('');
   const [account,setAccount] = useState(''), [firstAddress,setFirstAddress] = useState('');
   async function connectAccount(e: React.FormEvent) {
     e.preventDefault();
@@ -78,7 +82,6 @@ export default function SalesPage() {
     } catch (e) {setError(errorText(e));} finally {setBusy(false);}
   }
   const retry = useRef<{ body: string; reference: string }>();
-  const [params, setParams] = useSearchParams();
   const selectedRef = params.get('invoice');
   useEffect(() => {
     if (!selectedRef) return;
@@ -92,6 +95,14 @@ export default function SalesPage() {
     setInvoice(sale);
     setParams({invoice:sale.reference}, {replace:true});
   }
+  const onWalletInvoice = useCallback((sale: Sale, message: string) => {
+    setWalletCheck({reference: sale.reference, message});
+    setWalletSetup(false);
+    setInvoice(sale);
+    setParams({invoice: sale.reference}, {replace: true});
+    setPage(1);
+    refresh(n => n + 1);
+  }, [setParams]);
   useEffect(() => {
     const controller = new AbortController();
     get<Overview>('/surf-finance/sales?page=' + page, { signal: controller.signal })
@@ -274,8 +285,13 @@ export default function SalesPage() {
               </form>
               {nile && <section>
                 <h3>Адреса для TRON Nile</h3>
+                {walletSetup
+                  ? <NileWalletSetup connected={data.nile.automatic} onInvoice={onWalletInvoice}/>
+                  : <button type="button" onClick={() => setWalletSetup(true)}>
+                    {data.nile.automatic ? 'Открыть счёт из резервной копии' : 'Создать кошелёк на этом устройстве'}
+                  </button>}
                 {data.nile.automatic ? <p role="status">Автовыдача включена. Каждый новый счёт получает отдельный адрес вашего тестового кошелька.</p> :
-                  <form onSubmit={connectAccount}>
+                  !walletSetup && <form onSubmit={connectAccount}>
                     <p>Подключите отдельный тестовый аккаунт один раз, чтобы выдавать адреса и QR автоматически.</p>
                     <label>Расширенный публичный ключ аккаунта (xpub / tpub)
                       <input type="password" autoComplete="off" spellCheck={false} required maxLength={111}
@@ -308,6 +324,7 @@ export default function SalesPage() {
             {invoice && (
               <article aria-label="Предпросмотр карточки покупателя" className="sc-invoice">
                 <small>Предпросмотр покупателя · тест</small>
+                {walletCheck?.reference === invoice.reference && <p role="status">{walletCheck.message}</p>}
                 <h2>{invoice.productName}</h2>
                 <strong className={'sc-badge ' + invoice.paymentStatus}>{invoice.badge}</strong>
                 <dl>

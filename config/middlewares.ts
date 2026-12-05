@@ -4,6 +4,7 @@ const config: Core.Config.Middlewares = [
   'global::container-readiness',
   'strapi::logger',
   'strapi::errors',
+  'global::nile-wallet-page',
   'strapi::security',
   'global::sandbox-invoice',
   'strapi::cors',

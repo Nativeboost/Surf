@@ -1,3 +1,4 @@
+import { customerInvoice } from './customer-invoice';
 import { configureAutoSource } from './nile-addresses';
 import { guardNile, nileReadiness, nileToken, registerReceiver } from './nile';
 import { registerTopUpTariffs } from './top-up-settings';
@@ -62,6 +63,28 @@ export function registerFinance(strapi: Core.Strapi) {
         async handler(ctx: Context) {
           requireFinanceAdmin(ctx);
           ctx.body = await configureAutoSource(strapi,ctx.request.body ?? {},nileToken);
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/sales/nile-first-invoice',
+        info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          const { account, firstAddress, reference } = ctx.request.body ?? {};
+          if (typeof reference !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(reference))
+            return ctx.throw(400, 'Неверный идентификатор резервной копии.');
+          ctx.body = await strapi.db.transaction(async ({ trx }) => {
+            // Match openTestSale's lock order when pairing races a checkout retry.
+            if (strapi.db.dialect.client === 'postgres')
+              await trx.raw('SELECT pg_advisory_xact_lock(1735082342, hashtext(?))', [reference]);
+            await configureAutoSource(strapi, { account, firstAddress }, nileToken);
+            const sale = await openTestSale(strapi, {
+              reference, customerRef: 'nile-wallet-setup', slug: 'apple-google-pay', network: 'TRON', quantity: 1,
+            }, 'tron_nile');
+            const view = await customerInvoice(strapi, new URL(sale.checkoutUrl).hash.slice(1), true);
+            if (!view) return ctx.throw(409, 'Не удалось сверить счёт покупателя.');
+            return { sale, view };
+          });
         },
       },
       {

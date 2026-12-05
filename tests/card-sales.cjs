@@ -145,6 +145,8 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
   if (mode === 'setup') {
     assert.equal(report.nile.automatic,false);
     assert.equal((await fetch(root+'/nile-account',{method:'POST'})).status,401);
+    assert.equal((await fetch(root+'/nile-first-invoice',{method:'POST'})).status,401);
+    assert.equal((await post('/nile-first-invoice',{account:fixture.account,firstAddress:fixture.addresses[1],reference:randomUUID()})).status,400);
     assert.equal((await post('/nile-account',{account:fixture.account,firstAddress:fixture.addresses[1]})).status,400);
     for (const account of [fixture.account,fixture.tpub]) {
       const saved = await post('/nile-account',{account,firstAddress:fixture.addresses[0]});
