@@ -1,0 +1,65 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_payment_addresses",
+  "info": {
+    "singularName": "payment-address",
+    "pluralName": "payment-addresses",
+    "displayName": "Payment Address",
+    "description": "Watch-only corporate deposit addresses assigned to orders"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "order": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::card-order.card-order"
+    },
+    "network": {
+      "type": "enumeration",
+      "enum": [
+        "TRON",
+        "ETHEREUM",
+        "BNB",
+        "POLYGON",
+        "SOLANA"
+      ],
+      "required": true
+    },
+    "address": {
+      "type": "string",
+      "required": true
+    },
+    "derivationIndex": {
+      "type": "biginteger"
+    },
+    "derivationPath": {
+      "type": "string"
+    },
+    "tokenContract": {
+      "type": "string"
+    },
+    "monitorSubscriptionId": {
+      "type": "string"
+    },
+    "status": {
+      "type": "enumeration",
+      "enum": [
+        "reserved",
+        "watching",
+        "received",
+        "expired",
+        "review"
+      ],
+      "default": "reserved"
+    },
+    "assignedAt": {
+      "type": "datetime"
+    },
+    "lastCheckedAt": {
+      "type": "datetime"
+    }
+  }
+}
