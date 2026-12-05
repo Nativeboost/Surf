@@ -1,0 +1,87 @@
+import { useEffect, useState } from 'react';
+import { useFetchClient } from '@strapi/strapi/admin';
+import { Box, Button, Flex, Typography } from '@strapi/design-system';
+import styled from 'styled-components';
+
+const Table = styled.table`
+  width: 100%; border-collapse: collapse; font-size: .8125rem;
+  color: ${p => p.theme.colors.neutral800};
+  th, td { padding: .65rem .5rem; text-align: left; border-bottom: 1px solid ${p => p.theme.colors.neutral150}; }
+  th { font-weight: 600; color: ${p => p.theme.colors.neutral600}; }
+  td:last-child, th:last-child { text-align: right; white-space: nowrap; }
+`;
+const Scroll = styled.div`overflow-x: auto;`;
+const amounts = new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 });
+const money = (n: number | string, unit: string) => amounts.format(Number(n)) + ' ' + unit;
+type Source = 'demo' | 'provider' | 'strapi' | 'unconfigured' | 'tatum';
+type Packet<T> = { source: Source; data: T };
+function Panel<T>({ path, children }: { path: string; children: (data: T) => React.ReactNode }) {
+  const { get } = useFetchClient();
+  const [packet, setPacket] = useState<Packet<T>>();
+  const [error, setError] = useState(false);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let current = true;
+    const controller = new AbortController();
+    setError(false);
+    setPacket(undefined);
+    get<Packet<T>>('/surf-finance/' + path, { signal: controller.signal })
+      .then(({ data }) => { if (current) setPacket(data); })
+      .catch(() => { if (current) setError(true); });
+    return () => { current = false; controller.abort(); };
+  }, [get, path, revision]);
+  return <Box padding={4}>
+    <Flex justifyContent="space-between" marginBottom={3} gap={2}>
+      <Typography variant="pi" textColor="neutral600">
+        {error ? 'Data unavailable' : !packet ? 'Loading…' : { demo: 'Demo data', provider: 'Provider API', strapi: 'Surf · Payment ledger', unconfigured: 'Not connected', tatum: 'Tatum Mainnet' }[packet.source]}
+      </Typography>
+      <Button size="S" variant="tertiary" onClick={() => setRevision(n => n + 1)} disabled={!error && !packet}>
+        {error ? 'Retry' : 'Refresh'}
+      </Button>
+    </Flex>
+    {error && <Typography textColor="danger600">Could not load this widget.</Typography>}
+    {packet && children(packet.data)}
+  </Box>;
+}
+function Grid({ headings, rows, empty }: { headings: string[]; rows: { id: string; cells: string[] }[]; empty: string }) {
+  if (!rows.length) return <Typography textColor="neutral600">{empty}</Typography>;
+  return <Scroll><Table><thead><tr>{headings.map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead>
+    <tbody>{rows.map(row => <tr key={row.id}>{row.cells.map((c, i) => <td key={headings[i]}>{c}</td>)}</tr>)}</tbody>
+  </Table></Scroll>;
+}
+type Treasury = { balance: number; currency: string; pending: number; active: number; cardBalance: number };
+export function Balance() {
+  return <Panel<Treasury> path="balance">{b => <Box>
+    <Typography variant="alpha" textColor="neutral800">{money(b.balance, b.currency)}</Typography>
+    <Grid headings={['Treasury metric', 'Value']} empty="" rows={[
+      { id: 'pending', cells: ['Pending deposits', money(b.pending, b.currency)] },
+      { id: 'active', cells: ['Active cards', String(b.active)] },
+      { id: 'cards', cells: ['Balance on cards', money(b.cardBalance, 'USD')] },
+    ]}/>
+  </Box>}</Panel>;
+}
+type Card = { id: string; network: string; last4: string; status: string; balance: number };
+export function Cards() {
+  return <Panel<Card[]> path="cards">{cards => <Grid headings={['Card', 'Status', 'Balance']} empty="No cards yet."
+    rows={cards.map(c => ({ id: c.id, cells: [c.network.toUpperCase() + ' · ' + c.last4, c.status, money(c.balance, 'USD')] }))}/>}</Panel>;
+}
+type Tx = { id: string; merchant: string; type: string; date: string; currency: string; amount: number };
+export function Transactions() {
+  return <Panel<Tx[]> path="transactions">{tx => <Grid headings={['Date (UTC)', 'Merchant', 'Type', 'Amount']} empty="No card transactions yet."
+    rows={tx.map(t => ({ id: t.id, cells: [new Date(t.date).toISOString().slice(0, 10), t.merchant, t.type, money(t.amount, t.currency)] }))}/>}</Panel>;
+}
+type Deposit = { documentId: string; validAddress: boolean; network: string; asset: string; status: string; amount: number | string };
+export function Deposits() {
+  return <Panel<Deposit[]> path="deposits">{items => <Grid headings={['Network', 'Address format', 'Status', 'Amount']} empty="No crypto deposits recorded."
+    rows={items.map(d => ({ id: d.documentId, cells: [d.network, d.validAddress ? 'Valid' : 'Invalid', d.status, money(d.amount, d.asset)] }))}/>}</Panel>;
+}
+
+export function Network() {
+  return <Panel<{ height: string; checkedAt: number } | null> path="network">{block => block
+    ? <Grid headings={['Ethereum Mainnet', 'Value']} empty="" rows={[
+      { id: 'height', cells: ['Latest block', block.height] },
+      { id: 'checked', cells: ['Checked (UTC)', new Date(block.checkedAt).toISOString()] },
+    ]}/>
+    : <Typography textColor="neutral600">Configure the TATUM_API_KEY Worker secret to read the latest block.</Typography>
+  }</Panel>;
+}

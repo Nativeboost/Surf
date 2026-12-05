@@ -1,3 +1,4 @@
+import { registerFinance } from './finance/routes';
 import type { Core } from '@strapi/strapi';
 
 const demoProducts = [
@@ -31,7 +32,7 @@ const demoProducts = [
 ] as const;
 
 export default {
-  register() {},
+  register({ strapi }: { strapi: Core.Strapi }) { registerFinance(strapi); },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
     // Explicitly opt in to *catalog only* initialization on staging.
