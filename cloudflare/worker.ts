@@ -36,7 +36,7 @@ export class SurfStrapi extends Container {
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === "/internal-nile-scan") return new Response(null,{status:404});
-    const nileOrder = path === "/internal-nile-guest" || path === "/surf-finance/sales/nile" || path === "/surf-finance/sales/nile-first-invoice";
+    const nileOrder = path === "/surf-nile-guest-invoice" || path === "/surf-finance/sales/nile" || path === "/surf-finance/sales/nile-first-invoice";
     if (!nileOrder || request.method !== "POST") return this.forwardReady(request);
     const stamp = () => Date.now() + "/" + crypto.randomUUID();
     await this.ctx.storage.put("nile-watch",stamp());
@@ -87,7 +87,6 @@ export class SurfStrapi extends Container {
 
 interface SurfEnv {
   SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
-  ADMIN_JWT_SECRET: string;
   NILE_VISITOR_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
 }
 
@@ -143,11 +142,9 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
   }
   const order = new TextDecoder().decode(bytes.subarray(0, used));
   if (!/^(virtual-card|apple-google-pay)\|([1-9][0-9]?|100)\|[0-9a-f]{64}$/.test(order)) return fail('invalid', 400);
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.ADMIN_JWT_SECRET), {name:'HMAC', hash:'SHA-256'}, false, ['sign']);
-  const digest = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode('surf-nile-guest-v1:' + order));
-  const mac = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('');
-  const response = await env.SURF_STRAPI.getByName('cms').fetch(new Request('https://cms.surf.cards/internal-nile-guest', {
-    method:'POST', headers:{'X-Surf-Nile-Order':order, 'X-Surf-Nile-Mac':mac}
+  const [slug, quantity, nonce] = order.split('|');
+  const response = await env.SURF_STRAPI.getByName('cms').fetch(new Request('https://cms.surf.cards/surf-nile-guest-invoice', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({slug, quantity:Number(quantity), nonce})
   }));
   if (!response.ok) return fail(response.status === 404 ? 'service_updating' : 'network_unavailable', 503);
   const result = await response.json() as {code?:string; checkoutUrl?:string};
@@ -208,7 +205,10 @@ export default {
     if (host !== "cms.surf.cards") {
       return new Response("Not found", { status: 404 });
     }
-    if (url.pathname === '/internal-nile-guest') return new Response(null, {status:404});
+    // The visitor endpoint is available only through the public route with its origin and rate checks.
+    // Normalize the path before forwarding to Koa, which also accepts optional trailing slashes.
+    const cmsPath = url.pathname.replace(/\/+$/, '');
+    if (cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest') return new Response(null, {status:404});
     if (request.method === "TRACE") {
       return new Response("Method not allowed", { status: 405 });
     }
