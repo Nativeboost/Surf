@@ -10,6 +10,8 @@
 import { Container } from "@cloudflare/containers";
 import { env } from "cloudflare:workers";
 import cardsEntry from "./cards-entry.txt";
+import storefront from "./storefront.txt";
+import catalogStyles from "./catalog.css";
 
 export class SurfStrapi extends Container {
   defaultPort = 1337;
@@ -225,6 +227,18 @@ export default {
     const url = new URL(request.url);
     const host = url.hostname;
     if (host === "surf.cards") {
+      if (/^\/register\/?$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
+        const signup = new URL('/dashboard/email-code', url);
+        signup.searchParams.set('intent', 'signup');
+        signup.searchParams.set('next', url.searchParams.get('next') === 'lab' ? 'lab' : 'dashboard');
+        return new Response(null, { status: 302, headers: { Location: signup.href, 'Cache-Control': 'no-store' } });
+      }
+      if (url.pathname === checkoutPrefix + 'catalog.css') {
+        if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
+        return new Response(request.method === 'HEAD' ? null : catalogStyles, { headers: {
+          'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff',
+        } });
+      }
       if (url.pathname.startsWith('/dashboard/payment-lab/api/'))
         return accountInvoiceApi(request,env,url.pathname.slice('/dashboard/payment-lab/api/'.length));
       const accountPages:Record<string,string>={
@@ -262,7 +276,7 @@ export default {
         const headers = new Headers(origin.headers);
         for (const header of ['Content-Length','Content-Encoding','ETag','Last-Modified','Content-MD5','Content-Digest']) headers.delete(header);
         headers.set('Cache-Control','public, max-age=300, must-revalidate');
-        return new Response(await origin.text() + bootstrap, {headers});
+        return new Response(await origin.text() + '\n;' + storefront + bootstrap, {headers});
       }
       if (url.pathname === checkoutPrefix + 'new') {
         try { return await issueVisitorInvoice(request, env); }

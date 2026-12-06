@@ -358,10 +358,19 @@
     if (['/login','/register'].includes(path) && !new URL(location.href).searchParams.has('password')) {
       if (checkedAuthPath === path) return;
       checkedAuthPath = path;
+      let lab = false;
+      try {
+        lab = sessionStorage.getItem('surf.returnToLab') === '1';
+      } catch { /* A fresh account can always continue to the dashboard. */ }
+      const consumeReturn = () => { if (lab) sessionStorage.removeItem('surf.returnToLab'); };
+      if (path === '/register') {
+        consumeReturn();
+        location.replace('/dashboard/email-code?intent=signup&next=' + (lab ? 'lab' : 'dashboard'));
+        return;
+      }
       fetch('https://api.surf.cards/api/auth/email-code/status', {cache:'no-store'}).then(r=>r.ok?r.json():null).then(state=>{
         if (state?.enabled && location.pathname === path && !document.querySelector('input[type=password]')?.value) {
-          const lab=sessionStorage.getItem('surf.returnToLab')==='1';
-          sessionStorage.removeItem('surf.returnToLab');
+          consumeReturn();
           location.replace('/dashboard/email-code?next='+(lab?'lab':'dashboard'));
         }
       }).catch(()=>{});
@@ -388,6 +397,27 @@
       selected = null;
       attempt = null;
       return;
+    }
+    for (const card of document.querySelectorAll('article[class*="_cardOption_"]')) {
+      const heading = card.querySelector('h2');
+      const button = card.querySelector('button[class*="cardOption__btn"]');
+      if (!heading || !button) continue;
+      const physical = heading.textContent.trim() === 'Physical Crypto Card';
+      const product = physical ? 'physical-card' : products[heading.textContent.trim()];
+      if (!product) continue;
+      heading.id ||= 'surf-plan-' + product;
+      setText(button, 'Get a new card');
+      let description = heading.id;
+      if (physical) {
+        button.disabled = true;
+        const availability = card.querySelector('[class*="cardOption__priceRow"] span');
+        if (availability) {
+          availability.id ||= 'surf-physical-availability';
+          setText(availability, 'Coming soon');
+          description += ' ' + availability.id;
+        }
+      }
+      button.setAttribute('aria-describedby', description);
     }
     const choice = document.querySelector(
       'section[aria-label="Choose payment method"]',

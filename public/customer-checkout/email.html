@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Log in to Surf Card</title>
+    <title>Surf Card account</title>
     <link rel="stylesheet" href="/dashboard/email-code/auth.css" />
     <script defer src="/dashboard/payment-lab/auth.js"></script>
   </head>
@@ -24,10 +24,11 @@
     <main class="overlay">
       <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="heading">
         <div class="sheet">
+          <noscript>Enable JavaScript to continue with email.</noscript>
           <img class="logo" src="/dashboard/email-code/surf-logo.png" width="120" height="30" alt="Surf Card" />
           <div class="content">
-            <h1 id="heading">Log in to Surf Card</h1>
-            <p id="hint" class="hint">We’ll send a one-time code to your email.</p>
+            <h1 id="heading">Surf Card</h1>
+            <p id="hint" class="hint">Continue with your email.</p>
             <form id="request" method="post">
               <label for="email">Email</label>
               <input id="email" name="email" type="email" autocomplete="email" placeholder="you@example.com" maxlength="254" required />
@@ -39,7 +40,7 @@
                 <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" spellcheck="false" autocapitalize="off" aria-describedby="hint message" maxlength="6" pattern="[0-9]{6}" required />
                 <div class="slots" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
               </div>
-              <button class="primary" type="submit">Log in</button>
+              <button class="primary" type="submit">Continue</button>
             </form>
             <p id="message" role="status" aria-live="polite" aria-atomic="true"></p>
             <div id="code-actions" hidden>
@@ -47,7 +48,8 @@
               <button type="button" class="link" id="resend" hidden>Resend code</button>
             </div>
             <div id="email-options">
-              <a class="alternative" href="/login?password=1">Use existing password</a>
+              <a class="alternative" id="switch-intent" href="/register">New here? Sign up</a>
+              <a class="link password-link" id="password-login" href="/login?password=1">Use existing password</a>
               <p class="legal">By continuing, you agree to our <a href="/terms-and-conditions">Terms of Service</a> and <a href="/privacy-policy">Privacy Policy</a>.</p>
             </div>
           </div>

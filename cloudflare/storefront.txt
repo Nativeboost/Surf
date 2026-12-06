@@ -1,0 +1,44 @@
+(() => {
+  const stylesheet = document.createElement('link');
+  stylesheet.rel = 'stylesheet';
+  stylesheet.href = '/dashboard/cards/pay-test/catalog.css';
+  document.head.append(stylesheet);
+
+  // Pages uses client-side links. Request the registration document for a normal Sign up click.
+  document.addEventListener('click', event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented) return;
+    const link = event.target instanceof Element && event.target.closest('a[href]');
+    if (!link || link.origin !== location.origin || !/^\/register\/?$/.test(link.pathname) ||
+        (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
+    event.preventDefault();
+    const url = new URL(link.href);
+    try {
+      if (sessionStorage.getItem('surf.returnToLab') === '1') {
+        url.searchParams.set('next', 'lab');
+        sessionStorage.removeItem('surf.returnToLab');
+      }
+    } catch { /* Registration also works with storage disabled. */ }
+    location.assign(url);
+  }, true);
+
+  const followsPointer = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+  const tiles = '#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]';
+  let frame = 0;
+  let tile;
+  let x, y;
+  function draw() {
+    frame = 0;
+    if (!tile?.isConnected) return;
+    const rect = tile.getBoundingClientRect();
+    tile.style.setProperty('--surf-light-x', (x - rect.left) + 'px');
+    tile.style.setProperty('--surf-light-y', (y - rect.top) + 'px');
+  }
+  document.addEventListener('pointermove', event => {
+    if (!followsPointer.matches || event.pointerType === 'touch') return;
+    tile = event.target instanceof Element ? event.target.closest(tiles) : null;
+    if (!tile) return;
+    x = event.clientX;
+    y = event.clientY;
+    if (!frame) frame = requestAnimationFrame(draw);
+  }, { passive: true });
+})();

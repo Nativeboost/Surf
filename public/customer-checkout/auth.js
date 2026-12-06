@@ -13,9 +13,17 @@ const change = document.getElementById('change');
 const resend = document.getElementById('resend');
 const message = document.getElementById('message');
 const slots = [...document.querySelectorAll('.slots span')];
-const pendingKey = 'surf.email-code.pending.v1';
-const next = new URLSearchParams(location.search).get('next') === 'lab'
-  ? '/dashboard/payment-lab' : '/dashboard';
+const params = new URLSearchParams(location.search);
+const signup = params.get('intent') === 'signup';
+const nextTarget = params.get('next') === 'lab' ? 'lab' : 'dashboard';
+const next = nextTarget === 'lab' ? '/dashboard/payment-lab' : '/dashboard';
+const pendingKey = signup ? 'surf.email-code.signup.v1' : 'surf.email-code.pending.v1';
+const emailTitle = signup ? 'Create your Surf Card account' : 'Log in to Surf Card';
+const submitLabel = signup ? 'Create account' : 'Log in';
+const switchIntent = document.getElementById('switch-intent');
+switchIntent.textContent = signup ? 'Already have an account? Log in' : 'New here? Sign up';
+switchIntent.href = signup ? '/dashboard/email-code?next=' + nextTarget : '/register?next=' + nextTarget;
+document.getElementById('password-login').hidden = signup;
 let pending;
 let busy = false;
 let enabled = false;
@@ -52,7 +60,7 @@ function setBusy(value, form) {
   requestForm.setAttribute('aria-busy', String(value && form === requestForm));
   verifyForm.setAttribute('aria-busy', String(value && form === verifyForm));
   sendButton.textContent = value && form === requestForm ? 'Sending…' : 'Continue';
-  loginButton.textContent = value && form === verifyForm ? 'Logging in…' : 'Log in';
+  loginButton.textContent = value && form === verifyForm ? (signup ? 'Creating account…' : 'Logging in…') : submitLabel;
   controls();
 }
 function paintCode() {
@@ -92,9 +100,13 @@ function step(verify) {
   verifyForm.hidden = !verify;
   codeActions.hidden = !verify;
   dialog.classList.toggle('code-step', verify);
-  document.getElementById('heading').textContent = verify ? 'Enter the code' : 'Log in to Surf Card';
+  const title = verify ? (signup ? 'Verify your email' : 'Enter the code') : emailTitle;
+  document.title = title;
+  document.getElementById('heading').textContent = title;
+  loginButton.textContent = submitLabel;
   document.getElementById('hint').textContent = verify
-    ? 'Enter the 6-digit code from your email.' : 'We’ll send a one-time code to your email.';
+    ? 'Enter the 6-digit code from your email.'
+    : (signup ? 'We’ll email you a code to create your account.' : 'We’ll send a one-time code to your email.');
   notice();
   codeInput.value = '';
   codeInput.removeAttribute('aria-invalid');
@@ -194,7 +206,7 @@ step(Boolean(pending));
 fetch(api + 'status', { cache: 'no-store' })
   .then(r => r.ok ? r.json() : Promise.reject())
   .then(data => {
-    enabled = data.enabled === true;
+    enabled = data.enabled === true && (!signup || data.emailSignup === true);
     controls();
-    if (!enabled) notice('Email sign-in is unavailable. Use your existing password or try again later.', true);
+    if (!enabled) notice(signup ? 'Registration is temporarily unavailable. Please try again later.' : 'Email sign-in is unavailable. Use your existing password or try again later.', true);
   }).catch(() => notice('Could not reach Surf Card. Reload this page to try again.', true));
