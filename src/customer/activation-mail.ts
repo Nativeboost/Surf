@@ -68,5 +68,6 @@ export async function deliverActivationMails({ strapi }: { strapi: Core.Strapi }
       continue;
     }
     await store.update({ where: { id: row.id }, data: { state: 'sent', sentAt: new Date().toISOString() } });
+    strapi.log.info('Test card activation email accepted for invoice SC-' + row.reference);
   }
 }
