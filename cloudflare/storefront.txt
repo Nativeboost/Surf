@@ -39,7 +39,11 @@
     label.textContent = 'Cross-border payments';
     heading.replaceChildren('Pay for business ', accent);
     accent.textContent = 'across borders';
-    description.textContent = 'Use a virtual crypto card where your merchant accepts it. Check your billing currency and supported funding network before you start.';
+    const lead = document.createElement('span');
+    lead.textContent = 'Use a virtual crypto card where your merchant accepts it.';
+    const detail = document.createElement('span');
+    detail.textContent = 'Check your billing currency and supported funding network before you start.';
+    description.replaceChildren(lead, ' ', detail);
     for (const item of currencies.children) {
       if (['BTC', 'ETH', 'TRC-20', 'ERC-20'].includes(item.textContent.trim())) {
         item.hidden = true;
