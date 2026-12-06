@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Core } from '@strapi/strapi';
 
 const welcome = 'api::customer-welcome.customer-welcome';
@@ -41,16 +43,16 @@ export async function deliverWelcome(app: Core.Strapi, id: number) {
   });
   if (claimed.count !== 1) return;
   try {
+    const template = await readFile(join(app.dirs.static.public, 'email', 'welcome.html'), 'utf8');
+    const reference = customerId(id);
     await app
       .plugin('email')
       .service('email')
       .send({
         to: account.email,
         subject: 'Welcome to Surf Card',
-        text:
-          'Welcome to Surf Card! Your email is verified and your account is active. Your customer ID is ' +
-          customerId(id) +
-          '.\n\nSign in with the same email to see your cards and invoices: https://surf.cards/dashboard',
+        html: template.replace('<!--customer-id-->', '<br>Customer ID: ' + reference),
+        text: 'Welcome to Surf Card! Your email is verified.\n\nIssue My Card: https://surf.cards/dashboard/cards\n\nSign in with this email to see your cards. Your customer ID is ' + reference + '.',
       });
   } catch {
     await store.updateMany({
