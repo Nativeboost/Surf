@@ -1,6 +1,7 @@
 export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page }) {
   const h = React.createElement;
-  const { accessToken, user } = useIdentity();
+  const { accessToken, user, withAccessToken } = useIdentity();
+  const legacyToken = withAccessToken ? null : accessToken;
   const loc = useLocation();
   const query = new URLSearchParams(loc.search);
   const shop = '/dashboard/cards';
@@ -21,15 +22,22 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   const cardKey = card => card.saleReference + '/' + card.cardNumber;
   const link = (text, href, className) => h('a', {href,className}, text);
   const api = React.useCallback(async (action, body = {}, signal) => {
-    const res = await fetch('/dashboard/account-api/' + action, {
-      method:'POST', cache:'no-store', credentials:'same-origin', signal,
-      headers:{'Content-Type':'application/json',Authorization:'Bearer ' + accessToken},body:JSON.stringify(body)
-    });
-    if (res.status === 401) { location.assign(login); throw Error('Please sign in again.'); }
+    const send = async token => {
+      const response = await fetch('/dashboard/account-api/' + action, {
+        method:'POST', cache:'no-store', credentials:'same-origin', signal,
+        headers:{'Content-Type':'application/json',Authorization:'Bearer ' + token},body:JSON.stringify(body)
+      });
+      if (response.status === 401) {
+        if (!withAccessToken) location.assign(login);
+        throw Object.assign(new Error('Please sign in again.'), {status:401});
+      }
+      return response;
+    };
+    const res = withAccessToken ? await withAccessToken(send) : await send(legacyToken);
     if (!res.ok) throw Error(res.status === 404 ? 'This card or invoice is unavailable in this account.' :
       res.status === 422 ? 'The amount, rate or invoice has changed. Refresh and try again.' : 'Could not load your account. Please try again.');
     return res.json();
-  }, [accessToken]);
+  }, [withAccessToken, legacyToken]);
   React.useEffect(() => {
     const ac = new AbortController();
     setAccount(null); setError(''); setAmount('');

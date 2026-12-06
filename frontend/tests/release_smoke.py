@@ -23,9 +23,11 @@ def check(browser, width, height):
     calls = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     signed_in = paid = funded = False
+    expire_code = fail_restore = expire_account = fail_logout = False
+    rotations = 0
 
     def serve(route):
-        nonlocal signed_in, paid, funded
+        nonlocal signed_in, paid, funded, rotations, fail_restore, expire_account, fail_logout
         request = route.request
         url = urlparse(request.url)
         def reply(data, status=200):
@@ -33,16 +35,33 @@ def check(browser, width, height):
         if url.hostname == 'api.surf.cards':
             body = request.post_data_json or {}
             if url.path == '/api/auth/email-code/request':
+                calls.append('request-code')
                 assert body == {'email': email}
                 return reply({'challenge': challenge})
             if url.path == '/api/auth/email-code/verify':
                 assert body['challenge'] == challenge and body['email'] == email
+                calls.append('verify-code')
+                if expire_code:
+                    return reply({'code': 'request_new_code'}, 401)
                 if body['code'] != '748291':
                     return reply({'code': 'incorrect_code'}, 401)
                 signed_in = True
                 return reply({'customerId': 'surf-account-7'})
             if url.path == '/api/auth/refresh':
-                return reply({'jwt': 'fixture-token'} if signed_in else {}, 200 if signed_in else 401)
+                if not signed_in:
+                    return reply({}, 401)
+                if fail_restore:
+                    fail_restore = False
+                    return reply({}, 503)
+                rotations += 1
+                return reply({'jwt': f'fixture-token-{rotations}'})
+            if url.path == '/api/auth/logout':
+                if fail_logout:
+                    fail_logout = False
+                    return reply({}, 503)
+                assert request.headers['authorization'] == f'Bearer fixture-token-{rotations}'
+                signed_in = False
+                return reply({'ok': True})
             if url.path == '/api/users/me' and signed_in:
                 return reply({'id': 7, 'email': email})
             return reply({}, 404)
@@ -50,10 +69,13 @@ def check(browser, width, height):
             return route.abort()
         if url.path.startswith('/dashboard/account-api/'):
             action = url.path.split('/')[-1]
-            assert signed_in and request.headers['authorization'] == 'Bearer fixture-token'
+            assert signed_in and request.headers['authorization'] == f'Bearer fixture-token-{rotations}'
             data = request.post_data_json
             calls.append(action)
             if action == 'portfolio':
+                if expire_account:
+                    expire_account = False
+                    return reply({}, 401)
                 return reply(dict(catalog=[product], balanceCents=97000 if funded else 0,
                                   cards=[dict(card, balanceCents=97000 if funded else 0)] if paid else [],
                                   fundingHistory=[], lastFundingReference='funding-1' if funded else None))
@@ -92,17 +114,45 @@ def check(browser, width, height):
     phone = dialog.locator('img[src="/images/hero-phone-frame.png"]')
     assert phone.count() == 1 and phone.is_visible() == (width >= 768)
     dialog.get_by_label('Email', exact=True).fill(email)
-    dialog.get_by_role('button', name='Continue').click()
+    submit = dialog.get_by_role('button', name='Continue')
+    if width == 1366:
+        submit.hover()
+        expect(submit).to_have_css('transform', 'matrix(1, 0, 0, 1, 0, -1)')
+        page.emulate_media(reduced_motion='reduce')
+        expect(submit).to_have_css('transform', 'none')
+        page.emulate_media(reduced_motion='no-preference')
+    submit.evaluate('(button) => { button.form.requestSubmit(); button.form.requestSubmit() }')
     expect(dialog.get_by_label('Verification code')).to_be_visible()
+    assert calls.count('request-code') == 1
     page.reload()
+    dialog.get_by_label('Verification code').fill('123')
+    expect(dialog.get_by_role('button', name='Log in')).to_be_disabled()
     dialog.get_by_label('Verification code').fill('000000')
     dialog.get_by_role('button', name='Log in').click()
     expect(dialog.get_by_role('alert')).to_contain_text('digits do not match')
+    expire_code = True
     dialog.get_by_label('Verification code').fill('748291')
     dialog.get_by_role('button', name='Log in').click()
+    expect(dialog.get_by_role('alert')).to_contain_text('expired')
+    expect(dialog.get_by_role('button', name='Log in')).to_be_disabled()
+    expire_code = False
+    dialog.get_by_role('button', name='Resend code').click()
+    expect(dialog.get_by_label('Verification code')).to_have_value('')
+    dialog.get_by_label('Verification code').fill('748291')
+    fail_restore = True
+    dialog.get_by_role('button', name='Log in').click()
+    expect(dialog.get_by_role('alert')).to_contain_text('Email verified')
+    verified = calls.count('verify-code')
+    dialog.get_by_role('button', name='Log in').click()
     page.wait_for_url(origin + '/dashboard/cards')
+    expect(page.locator('[data-surf-owned]')).to_be_attached()
+    assert calls.count('verify-code') == verified
+    page.wait_for_function("!sessionStorage.getItem('surf.email-code.pending.v1')")
+    assert 'fixture-token-' not in page.evaluate('JSON.stringify([localStorage,sessionStorage])')
+    expire_account = True
     page.goto(origin + '/dashboard')
     expect(page.get_by_role('region', name='Total Balance')).to_contain_text('0.00 USD')
+    assert not expire_account
     page.goto(origin + '/dashboard/cards')
     plans = page.get_by_role('button', name='Get a new card', exact=True)
     expect(plans).to_have_count(3)
@@ -123,10 +173,20 @@ def check(browser, width, height):
     expect(page.get_by_text('$970.00')).to_be_visible()
     page.get_by_role('button', name='Confirm simulated top up').click()
     expect(page.get_by_role('status')).to_contain_text('Top up recorded')
+    if width < 768:
+        page.get_by_role('button', name='Open menu').click()
+    fail_logout = True
+    page.get_by_role('button', name='Log out').click()
+    expect(page.get_by_role('alert')).to_contain_text('Could not confirm sign-out')
+    page.get_by_role('button', name='Log out').click()
+    expect(dialog.get_by_role('heading')).to_have_text('Log in to Surf Card')
+    page.goto(origin + '/dashboard')
+    expect(dialog.get_by_label('Email', exact=True)).to_be_visible()
+    assert not signed_in
     assert not errors, errors
     assert {'portfolio','create','view','simulate','fund'}.issubset(calls)
     context.close()
-    print(f'{width}×{height}: signup, OTP retry/reload, cards, invoice, activation and top up passed')
+    print(f'{width}×{height}: OTP, retry after expiry or interruption, account refresh, logout, cards and simulated funding passed')
 
 if __name__ == '__main__':
     with sync_playwright() as pw:
