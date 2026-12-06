@@ -1,0 +1,47 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_card_fundings",
+  "info": {
+    "singularName": "card-funding",
+    "pluralName": "card-fundings",
+    "displayName": "Card Funding"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "reference": {
+      "type": "string",
+      "unique": true,
+      "required": true
+    },
+    "conversion": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::conversion.conversion",
+      "inversedBy": "fundings",
+      "required": true
+    },
+    "amountUsdCents": {
+      "type": "biginteger",
+      "min": "0",
+      "required": true
+    },
+    "entryStatus": {
+      "columnName": "status",
+      "type": "enumeration",
+      "enum": [
+        "pending",
+        "credited",
+        "failed"
+      ],
+      "required": true
+    },
+    "transactions": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::card-transaction.card-transaction",
+      "mappedBy": "funding"
+    }
+  }
+}

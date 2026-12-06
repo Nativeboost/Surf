@@ -1,0 +1,504 @@
+(() => {
+  if (window.__surfNileCardsEntry) return;
+  window.__surfNileCardsEntry = true;
+  const onCards = () => location.pathname === '/dashboard/cards';
+  const products = {
+    'Virtual Card': 'virtual-card',
+    'Apple & Google Pay': 'apple-google-pay',
+  };
+  const storage = 'surf.nile.invoice.v1';
+  const ticketFormat =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[A-Za-z0-9_-]{43}$/;
+  let selected,
+    attempt,
+    panel,
+    controller,
+    poll,
+    clock,
+    restoreClick = false;
+  const setText = (node, value) => {
+    if (node && node.textContent !== value) node.textContent = value;
+  };
+  function stop() {
+    controller?.abort();
+    controller = null;
+    clearTimeout(poll);
+    clearInterval(clock);
+  }
+  function unmount() {
+    stop();
+    if (panel)
+      for (const child of panel.parentElement?.children || []) {
+        if (child.hasAttribute('data-surf-obsolete')) {
+          child.removeAttribute('data-surf-obsolete');
+          child.inert = false;
+        }
+      }
+    panel?.remove();
+    panel = null;
+  }
+  function remember(value) {
+    attempt = value;
+    try {
+      if (value) sessionStorage.setItem(storage, JSON.stringify(value));
+      else sessionStorage.removeItem(storage);
+    } catch {}
+  }
+  function resume() {
+    if (new URL(location.href).searchParams.get('stage') !== 'nile-payment')
+      return null;
+    try {
+      const value = JSON.parse(sessionStorage.getItem(storage));
+      if (
+        value &&
+        products[value.title] === value.slug &&
+        Number.isInteger(value.quantity) &&
+        value.quantity >= 1 &&
+        value.quantity <= 100 &&
+        /^[a-f0-9]{64}$/.test(value.nonce)
+      )
+        return value;
+    } catch {}
+    return null;
+  }
+  function setStage(active) {
+    const url = new URL(location.href);
+    if (active) url.searchParams.set('stage', 'nile-payment');
+    else url.searchParams.delete('stage');
+    if (url.href !== location.href)
+      history.replaceState(history.state, '', url.href);
+  }
+  function tron(button) {
+    return (
+      !!button &&
+      /USDT/i.test(button.textContent) &&
+      /TRC20|TRC-20/i.test(button.textContent)
+    );
+  }
+  function begin() {
+    selected ||= {
+      title: 'Apple & Google Pay',
+      slug: 'apple-google-pay',
+      quantity: 1,
+    };
+    if (!attempt)
+      remember({
+        ...selected,
+        nonce: Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
+          n.toString(16).padStart(2, '0'),
+        ).join(''),
+      });
+    setStage(true);
+  }
+  document.addEventListener(
+    'click',
+    (event) => {
+      const button =
+        event.target instanceof Element && event.target.closest('button');
+      if (!onCards() || !button || restoreClick) return;
+      const card = button.closest('article');
+      const title = card?.querySelector('h2,h3')?.textContent.trim();
+      if (products[title] && !button.hasAttribute('aria-label')) {
+        const qty = Number(
+          card.querySelector('[aria-label="Decrease quantity"]')
+            ?.nextElementSibling?.textContent,
+        );
+        remember(null);
+        setStage(false);
+        selected = {
+          title,
+          slug: products[title],
+          quantity: Number.isInteger(qty) && qty > 0 && qty <= 100 ? qty : 1,
+        };
+      } else if (
+        button.closest('section[aria-label="Choose payment method"]') &&
+        tron(button)
+      ) {
+        if (!attempt) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          const query = new URLSearchParams({ mode:'tron_nile' });
+          if (selected) {
+            query.set('product',selected.slug);
+            query.set('quantity',String(selected.quantity));
+            sessionStorage.setItem('surf.newCardInvoice',JSON.stringify({slug:selected.slug,quantity:selected.quantity,mode:'tron_nile',nonce:crypto.randomUUID().replaceAll('-','')}));
+          }
+          location.assign('/dashboard/payment-lab?' + query);
+          return;
+        }
+        begin();
+      } else if (/change payment method/i.test(button.textContent)) {
+        remember(null);
+        setStage(false);
+        unmount();
+      }
+    },
+    true,
+  );
+  const style = document.createElement('style');
+  style.textContent =
+    '[data-surf-obsolete]{display:none!important}.surf-nile-panel{display:grid;gap:10px}.surf-nile-panel [hidden]{display:none!important}.surf-nile-panel h2{margin:0}.surf-nile-panel small,.surf-nile-panel label{font-size:12px}.surf-nile-transfer{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.surf-nile-email{margin:16px 0;display:grid;gap:8px;max-width:380px}.surf-nile-email[hidden]{display:none}.surf-nile-email input{box-sizing:border-box;display:block;width:100%;padding:9px;border:1px solid #ccc;border-radius:6px}.surf-nile-transfer img{width:128px;height:128px;background:white;image-rendering:pixelated}.surf-nile-fields{flex:1;min-width:min(220px,100%)}.surf-nile-fields label,.surf-nile-fields dl{display:block}.surf-nile-copy{display:flex;gap:4px;border:1px solid #ddd;border-radius:7px}.surf-nile-copy input{min-width:0;width:100%;padding:8px;border:0;background:transparent;color:inherit}.surf-nile-panel button{cursor:pointer;padding:6px 10px;color:#5343ae;background:#f5f2fd;border:0;border-radius:6px}.surf-nile-fields dl>div{display:flex;justify-content:space-between;gap:10px;font-size:12px}.surf-nile-fields dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}.surf-nile-status{font-size:13px}.surf-nile-panel .surf-nile-code{font:11px monospace;overflow-wrap:anywhere}';
+  document.head.append(style);
+  function mountPanel(host) {
+    unmount();
+    for (const child of host.children) {
+      child.setAttribute('data-surf-obsolete', '');
+      child.inert = true;
+    }
+    panel = document.createElement('div');
+    panel.className = 'surf-nile-panel';
+    host.append(panel);
+    return panel;
+  }
+  function showTest(host) {
+    const root = mountPanel(host);
+    root.innerHTML =
+      '<h2 data-field="headline">Preparing invoice…</h2><small>USDT · TRC-20 · TRON Nile testnet</small><div class="surf-nile-transfer" hidden><img alt="QR for this order’s TRON Nile receiving address"><div class="surf-nile-fields"><label>Send to this address<div class="surf-nile-copy"><input aria-label="Test receiving address" readonly spellcheck="false"><button type="button">Copy</button></div></label><dl><div><dt>Exact amount</dt><dd data-field="amount"></dd></div><div><dt>Invoice expires in</dt><dd data-field="time"></dd></div></dl></div></div><form class="surf-nile-email" hidden><label>Cardholder email<input type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></label><small>This email applies to every card in this order.</small><button type="submit">Show payment QR</button></form><p class="surf-nile-status" role="status"></p><code class="surf-nile-code"></code><button data-retry type="button" hidden>Try again</button>';
+    const field = (id) => root.querySelector('[data-field="' + id + '"]');
+    const group = root.querySelector('.surf-nile-transfer'),
+      status = root.querySelector('[role=status]'),
+      retry = root.querySelector('[data-retry]');
+    const emailForm = root.querySelector('.surf-nile-email');
+    const emailInput = emailForm.querySelector('input');
+    const address = root.querySelector('.surf-nile-copy input'),
+      copy = root.querySelector('.surf-nile-copy button'),
+      img = root.querySelector('img');
+    const order = attempt;
+    let expiry = 0,
+      offset = 0,
+      paid = false;
+    const hidePayment = () => {
+      group.hidden = true;
+      address.value = '';
+      img.removeAttribute('src');
+    };
+    function tick() {
+      if (!expiry || paid) return;
+      const left = Math.max(
+        0,
+        Math.ceil((expiry - Date.now() - offset) / 1000),
+      );
+      setText(
+        field('time'),
+        [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60]
+          .map((v) => String(v).padStart(2, '0'))
+          .join(':'),
+      );
+      if (!left) {
+        hidePayment();
+        setText(
+          status,
+          'The payment window has closed. Checking final confirmations.',
+        );
+      }
+    }
+    copy.onclick = async () => {
+      if (!address.value || group.hidden) return;
+      try {
+        await navigator.clipboard.writeText(address.value);
+        copy.textContent = 'Copied';
+      } catch {
+        address.select();
+      }
+    };
+    async function load(cardholderEmail) {
+      stop();
+      controller = new AbortController();
+      const signal = controller.signal;
+      retry.hidden = true;
+      hidePayment();
+      setText(status, 'Preparing your test receiving address…');
+      try {
+        const issued = await fetch('/dashboard/cards/pay-test/new', {
+          method: 'POST',
+          credentials: 'omit',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({slug: order.slug, quantity: order.quantity, nonce: order.nonce, cardholderEmail}),
+          signal,
+        });
+        if (issued.status === 422) {
+          const error = await issued.json();
+          setText(field('headline'), 'Cardholder email');
+          setText(status, error.code === 'invalid_email' ? 'Enter a valid email address.' : '');
+          emailForm.hidden = false;
+          return;
+        }
+        if (!issued.ok)
+          throw new Error(
+            issued.status === 429
+              ? 'Too many requests. Try again in one minute.'
+              : 'The test payment service is temporarily unavailable.',
+          );
+        emailForm.hidden = true;
+        emailInput.value = '';
+        const link = new URL((await issued.json()).checkoutUrl),
+          token = link.hash.slice(1);
+        if (
+          link.origin !== 'https://surf.cards' ||
+          link.pathname !== '/dashboard/cards' ||
+          !ticketFormat.test(token)
+        )
+          throw new Error('Invalid test invoice.');
+        let destination;
+        async function refresh() {
+          if (signal.aborted) return;
+          try {
+            const r = await fetch(
+              '/dashboard/cards/pay-test/invoice' +
+                (destination ? '?status=1' : ''),
+              {
+                credentials: 'omit',
+                cache: 'no-store',
+                headers: { Authorization: 'Bearer ' + token },
+                signal,
+              },
+            );
+            if (!r.ok) throw new Error();
+            const data = await r.json();
+            if (signal.aborted) return;
+            if (
+              data.network !== 'TRON_NILE' ||
+              data.asset !== 'USDT' ||
+              data.invoiceCode !== 'SC-' + token.split('.')[0] ||
+              data.quantity !== order.quantity
+            )
+              throw new Error();
+            const amount = (data.totalCents / 100).toFixed(2);
+            const summary = document.querySelector(
+              'aside[class*="summaryCard"]',
+            );
+            setText(summary?.querySelector('h2'), data.productName);
+            setText(
+              summary?.querySelector('[class*="summaryCard__meta"]'),
+              'Virtual card · ' +
+                data.quantity +
+                (data.quantity === 1 ? ' card' : ' cards'),
+            );
+            setText(
+              summary?.querySelector('[class*="summaryCard__fee"] strong'),
+              '$' + amount,
+            );
+            setText(
+              field('headline'),
+              data.state === 'paid' ? 'Active' : amount + ' USDT',
+            );
+            setText(field('amount'), amount + ' USDT');
+            setText(root.querySelector('code'), data.invoiceCode);
+            expiry = Date.parse(data.expiresAt);
+            offset = Date.parse(data.serverTime) - Date.now();
+            if (data.state === 'awaiting') {
+              if (
+                !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(data.address) ||
+                (destination && destination !== data.address)
+              )
+                throw new Error();
+              if (!destination) {
+                if (!data.qr?.startsWith('data:image/svg+xml;base64,'))
+                  throw new Error();
+                img.src = data.qr;
+                await img.decode();
+                if (signal.aborted) return;
+                destination = data.address;
+              }
+              address.value = destination;
+              group.hidden = false;
+              setText(
+                status,
+                'Waiting for payment confirmation. Send only test USDT on TRON Nile.',
+              );
+              tick();
+              clearInterval(clock);
+              clock = setInterval(tick, 1000);
+            } else {
+              hidePayment();
+              paid = data.state === 'paid';
+              clearInterval(clock);
+              setText(
+                status,
+                paid
+                  ? 'Test payment confirmed. Your sandbox card is active.'
+                  : data.state === 'checking'
+                    ? 'Checking final confirmations.'
+                    : 'Invoice expired.',
+              );
+            }
+            if (['awaiting', 'checking'].includes(data.state))
+              poll = setTimeout(refresh, 5000);
+          } catch {
+            if (!signal.aborted) {
+              hidePayment();
+              clearInterval(clock);
+              setText(status, 'Could not verify this invoice. Try again.');
+              retry.hidden = false;
+            }
+          }
+        }
+        await refresh();
+      } catch (e) {
+        if (!signal.aborted) {
+          setText(status, e.message);
+          retry.hidden = false;
+        }
+      }
+    }
+    async function submitEmail() {
+      const button = emailForm.querySelector('button');
+      if (button.disabled) return;
+      button.disabled = true;
+      try { await load(emailInput.value.trim()); } finally { button.disabled = false; }
+    }
+    emailForm.onsubmit = (event) => { event.preventDefault(); submitEmail(); };
+    retry.onclick = () => emailForm.hidden ? load() : emailForm.requestSubmit();
+    load();
+  }
+  let checkedAuthPath;
+  function accountEntry() {
+    const path = location.pathname;
+    if (['/login','/register'].includes(path) && !new URL(location.href).searchParams.has('password')) {
+      if (checkedAuthPath === path) return;
+      checkedAuthPath = path;
+      let lab = false;
+      try {
+        lab = sessionStorage.getItem('surf.returnToLab') === '1';
+      } catch { /* A fresh account can always continue to the dashboard. */ }
+      const fromCards = history.state?.usr?.from?.pathname === '/dashboard/cards' || new URL(location.href).searchParams.get('next') === 'cards';
+      const destination = lab ? 'lab' : fromCards ? 'cards' : 'dashboard';
+      const consumeReturn = () => { if (lab) sessionStorage.removeItem('surf.returnToLab'); };
+      if (path === '/register') {
+        consumeReturn();
+        location.replace('/dashboard/email-code?intent=signup&next=' + destination);
+        return;
+      }
+      fetch('https://api.surf.cards/api/auth/email-code/status', {cache:'no-store'}).then(r=>r.ok?r.json():null).then(state=>{
+        if (state?.enabled && location.pathname === path && !document.querySelector('input[type=password]')?.value) {
+          consumeReturn();
+          location.replace('/dashboard/email-code?next='+destination);
+        }
+      }).catch(()=>{});
+      return;
+    }
+    checkedAuthPath = undefined;
+    if (!['/dashboard','/dashboard/cards'].includes(path)) return;
+    const main=document.querySelector('main');
+    if (!main || !main.querySelector('h1,h2')) return;
+    if (sessionStorage.getItem('surf.returnToLab')==='1') {
+      sessionStorage.removeItem('surf.returnToLab');
+      location.replace('/dashboard/payment-lab');return;
+    }
+    if (!main.querySelector('[data-surf-payment-lab]')) {
+      const link=document.createElement('a');
+      link.href='/dashboard/payment-lab';link.dataset.surfPaymentLab='';link.textContent='Test USDT checkout';
+      main.querySelector('h1,h2').insertAdjacentElement('afterend',link);
+    }
+  }
+  function mount() {
+    accountEntry();
+    if (!onCards()) {
+      if (panel) unmount();
+      selected = null;
+      attempt = null;
+      return;
+    }
+    for (const card of document.querySelectorAll('article[class*="_cardOption_"]')) {
+      const heading = card.querySelector('h2');
+      const button = card.querySelector('button[class*="cardOption__btn"]');
+      if (!heading || !button) continue;
+      const physical = heading.textContent.trim() === 'Physical Crypto Card';
+      const product = physical ? 'physical-card' : products[heading.textContent.trim()];
+      if (!product) continue;
+      heading.id ||= 'surf-plan-' + product;
+      setText(button, 'Get a new card');
+      let description = heading.id;
+      if (physical) {
+        button.disabled = true;
+        const availability = card.querySelector('[class*="cardOption__priceRow"] span');
+        if (availability) {
+          availability.id ||= 'surf-physical-availability';
+          setText(availability, 'Coming soon');
+          description += ' ' + availability.id;
+        }
+      }
+      button.setAttribute('aria-describedby', description);
+    }
+    const choice = document.querySelector(
+      'section[aria-label="Choose payment method"]',
+    );
+    if (choice && !choice.querySelector('[data-surf-simulate]')) {
+      const link = document.createElement('a');
+      link.dataset.surfSimulate = '';
+      link.textContent = 'Try a simulated USDT payment';
+      link.href = '/dashboard/payment-lab?mode=simulation';
+      link.style.cssText = 'display:inline-block;margin:12px 0;color:#3457bd;text-decoration:underline';
+      if (selected) {
+        const { slug, quantity } = selected;
+        link.href += '&' + new URLSearchParams({ product: slug, quantity: String(quantity) });
+        link.addEventListener('click', () => sessionStorage.setItem('surf.newCardInvoice',
+          JSON.stringify({ slug, quantity, mode:'simulation', nonce:crypto.randomUUID().replaceAll('-','') })));
+      }
+      choice.appendChild(link);
+    }
+    const choiceBtn =
+      choice && Array.from(choice.querySelectorAll('button')).find(tron);
+    if (choiceBtn) {
+      const label = choiceBtn.querySelector('[class*="networkBtn__net"]');
+      setText(label, 'TRC-20 · TRON Nile testnet');
+    }
+    const host = document
+      .querySelector('[class*="invoiceBody_"]')
+      ?.closest('section');
+    if (!host) {
+      if (panel) unmount();
+      const saved = resume();
+      if (saved && !restoreClick) {
+        selected = saved;
+        attempt = saved;
+        const card = Array.from(document.querySelectorAll('article')).find(
+          (a) => a.querySelector('h2,h3')?.textContent.trim() === saved.title,
+        );
+        const btn =
+          choiceBtn ||
+          (card &&
+            Array.from(card.querySelectorAll('button')).find(
+              (b) => !b.hasAttribute('aria-label'),
+            ));
+        if (btn) {
+          restoreClick = true;
+          try {
+            btn.click();
+          } finally {
+            restoreClick = false;
+          }
+        }
+      }
+      return;
+    }
+    if (panel?.parentElement === host) return;
+    const method = Array.from(document.querySelectorAll('section h2'))
+      .find((h) => h.textContent.trim() === 'Payment method')
+      ?.closest('section');
+    if (tron(method)) {
+      begin();
+      setText(
+        method.querySelector('[class*="networkBtn__net"]'),
+        'TRC-20 · TRON Nile testnet',
+      );
+      showTest(host);
+    } else {
+      const root = mountPanel(host);
+      root.innerHTML =
+        '<p>Test payments are available in USDT on TRON Nile.</p><button type="button">Use test USDT on TRON Nile</button>';
+      root.querySelector('button').onclick = () => {
+        begin();
+        method?.querySelector('[class*="changeMethodBtn"]')?.click();
+        begin();
+        queueMicrotask(mount);
+      };
+    }
+  }
+  new MutationObserver(mount).observe(document.body, {
+    childList: true,
+    subtree: true,
+  });
+  mount();
+})();

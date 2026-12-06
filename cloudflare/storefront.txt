@@ -1,0 +1,75 @@
+(() => {
+  const stylesheet = document.createElement('link');
+  stylesheet.rel = 'stylesheet';
+  stylesheet.href = '/dashboard/cards/pay-test/catalog.css';
+  document.head.append(stylesheet);
+
+  // The public Pages catalog is mounted by React after the entry script runs.
+  const pricingCard = '#pricing article[class*="_pricingCard_"]';
+  function updatePlan(card) {
+    const action = card.querySelector('a[class*="pricingCard__button"]');
+    const title = card.querySelector('h3');
+    if (!action || !title) return;
+    if (action.textContent !== 'Get a new card') action.textContent = 'Get a new card';
+    title.id ||= 'surf-pricing-' + title.textContent.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    action.setAttribute('aria-describedby', title.id);
+    if (title.textContent.trim() === 'Physical Crypto Card') {
+      action.removeAttribute('href');
+      action.setAttribute('role', 'link');
+      action.setAttribute('aria-disabled', 'true');
+      const note = card.querySelector('[class*="pricingCard__suffix"]');
+      if (note) {
+        note.id ||= 'surf-pricing-physical-availability';
+        if (note.textContent !== 'Coming soon') note.textContent = 'Coming soon';
+        action.setAttribute('aria-describedby', title.id + ' ' + note.id);
+      }
+    } else {
+      action.href = '/dashboard/cards';
+    }
+  }
+  const refreshPricing = () => document.querySelectorAll(pricingCard).forEach(updatePlan);
+  new MutationObserver(records => {
+    if (records.some(record => Array.from(record.addedNodes).some(node =>
+      node.nodeType === Node.ELEMENT_NODE && (node.matches(pricingCard) || node.querySelector(pricingCard) || node.closest(pricingCard))
+    ))) refreshPricing();
+  }).observe(document.body, { childList: true, subtree: true });
+  refreshPricing();
+
+  // Pages uses client-side links. Request the registration document for a normal Sign up click.
+  document.addEventListener('click', event => {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.defaultPrevented) return;
+    const link = event.target instanceof Element && event.target.closest('a[href]');
+    if (!link || link.origin !== location.origin || !/^\/register\/?$/.test(link.pathname) ||
+        (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
+    event.preventDefault();
+    const url = new URL(link.href);
+    try {
+      if (sessionStorage.getItem('surf.returnToLab') === '1') {
+        url.searchParams.set('next', 'lab');
+        sessionStorage.removeItem('surf.returnToLab');
+      }
+    } catch { /* Registration also works with storage disabled. */ }
+    location.assign(url);
+  }, true);
+
+  const followsPointer = matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+  const tiles = '#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]';
+  let frame = 0;
+  let tile;
+  let x, y;
+  function draw() {
+    frame = 0;
+    if (!tile?.isConnected) return;
+    const rect = tile.getBoundingClientRect();
+    tile.style.setProperty('--surf-light-x', (x - rect.left) + 'px');
+    tile.style.setProperty('--surf-light-y', (y - rect.top) + 'px');
+  }
+  document.addEventListener('pointermove', event => {
+    if (!followsPointer.matches || event.pointerType === 'touch') return;
+    tile = event.target instanceof Element ? event.target.closest(tiles) : null;
+    if (!tile) return;
+    x = event.clientX;
+    y = event.clientY;
+    if (!frame) frame = requestAnimationFrame(draw);
+  }, { passive: true });
+})();

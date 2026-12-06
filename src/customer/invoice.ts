@@ -1,0 +1,110 @@
+import type { Core } from '@strapi/strapi';
+import { createHmac } from 'node:crypto';
+import { errors } from '@strapi/utils';
+import { customerInvoice, checkoutLink } from '../finance/customer-invoice';
+import { openTestSale, settleTestSale } from '../finance/sales';
+
+export interface Buyer {
+  subject: string;
+  email: string;
+}
+const uid = 'api::card-sale.card-sale';
+const products = ['virtual-card', 'apple-google-pay'];
+
+export async function accountInvoices(
+  app: Core.Strapi,
+  buyer: Buyer,
+  action: string,
+  input: Record<string, unknown>,
+) {
+  const store = app.db.query(uid);
+  if (action === 'list') {
+    const [sales, catalog] = await Promise.all([
+      store.findMany({
+        where: { accountSubject: buyer.subject },
+        orderBy: { id: 'desc' },
+        limit: 50,
+        select: [
+          'reference',
+          'productName',
+          'quantity',
+          'totalCents',
+          'paidAt',
+          'expiresAt',
+          'checkoutMode',
+        ],
+      }),
+      app.db
+        .query('api::card-product.card-product')
+        .findMany({
+          where: { slug: { $in: products }, availability: 'available' },
+          select: ['slug', 'name', 'priceUsd'],
+          orderBy: { sortOrder: 'asc' },
+        }),
+    ]);
+    return { sales, catalog, customerId: buyer.subject, cardholderEmail: buyer.email };
+  }
+  let reference = input.reference;
+  if (action === 'create' || action === 'nile') {
+    if (
+      typeof input.nonce !== 'string' ||
+      !/^[a-f0-9]{32}$/.test(input.nonce) ||
+      !products.includes(String(input.slug))
+    )
+      throw new errors.ValidationError('Invalid order');
+    const bytes = createHmac(
+      'sha256',
+      app.config.get<string[]>('server.app.keys')[0],
+    )
+      .update(
+        JSON.stringify(['account-invoice-v1', buyer.subject, input.nonce]),
+      )
+      .digest();
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const h = bytes.toString('hex');
+    reference = [
+      h.slice(0, 8),
+      h.slice(8, 12),
+      h.slice(12, 16),
+      h.slice(16, 20),
+      h.slice(20, 32),
+    ].join('-');
+    await openTestSale(
+      app,
+      {
+        reference,
+        slug: input.slug,
+        quantity: input.quantity,
+        network: 'TRON',
+        customerRef: buyer.subject,
+        cardholderEmail: buyer.email,
+      },
+      action === 'nile' ? 'tron_nile' : 'simulation',
+      true,
+      true,
+      buyer.subject,
+    );
+  }
+  if (typeof reference !== 'string' || !/^[a-f0-9-]{36}$/.test(reference))
+    throw new errors.ValidationError('Invalid reference');
+  const sale = await store.findOne({
+    where: { reference, accountSubject: buyer.subject },
+  });
+  if (!sale) return null;
+  if (action === 'simulate') {
+    if (sale.checkoutMode !== 'simulation')
+      throw new errors.ValidationError(
+        'This invoice requires a confirmed Nile transfer.',
+      );
+    await settleTestSale(app, reference, {
+      network: sale.network,
+      asset: 'USDT',
+      totalCents: sale.totalCents,
+      testDestination: sale.testDestination,
+    });
+  }
+  const ticket = checkoutLink(app, reference).split('#')[1];
+  const invoice = await customerInvoice(app, ticket, true);
+  return invoice && { ...invoice, reference, mode: sale.checkoutMode };
+}

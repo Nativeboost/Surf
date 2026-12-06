@@ -1,0 +1,50 @@
+# First-launch staging stack: localhost-only Strapi port; no public TLS.
+# Expose publicly only behind a dedicated HTTPS reverse proxy with access controls.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DATABASE_USERNAME:?Set DATABASE_USERNAME}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
+      POSTGRES_DB: ${DATABASE_NAME:?Set DATABASE_NAME}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    networks: [backend]
+
+  strapi:
+    build:
+      context: .
+      args:
+        PUBLIC_URL: ${PUBLIC_URL:-http://localhost:1337}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 1337
+      DATABASE_CLIENT: postgres
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+    ports:
+      - "127.0.0.1:1337:1337"
+    volumes:
+      - strapi_uploads:/app/public/uploads
+    networks: [backend]
+
+volumes:
+  postgres_data:
+  strapi_uploads:
+
+networks:
+  backend:
+    driver: bridge

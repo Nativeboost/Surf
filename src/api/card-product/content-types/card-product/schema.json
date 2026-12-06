@@ -1,0 +1,60 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_card_products",
+  "info": {
+    "singularName": "card-product",
+    "pluralName": "card-products",
+    "displayName": "Card Product",
+    "description": "Surf Card catalog and server-owned prices"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "name": {
+      "type": "string",
+      "required": true
+    },
+    "slug": {
+      "type": "uid",
+      "targetField": "name",
+      "required": true
+    },
+    "priceUsd": {
+      "type": "decimal",
+      "required": true
+    },
+    "issuanceType": {
+      "type": "enumeration",
+      "enum": [
+        "virtual",
+        "apple_google_pay",
+        "physical"
+      ],
+      "required": true
+    },
+    "availability": {
+      "type": "enumeration",
+      "enum": [
+        "available",
+        "coming_soon",
+        "disabled"
+      ],
+      "default": "available"
+    },
+    "description": {
+      "type": "text"
+    },
+    "sortOrder": {
+      "type": "integer",
+      "default": 0
+    },
+    "topUpFeePercent": {
+      "type": "decimal",
+      "min": 0,
+      "max": 99.99,
+      "default": 3
+    }
+  }
+}

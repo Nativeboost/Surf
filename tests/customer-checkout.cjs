@@ -1,0 +1,345 @@
+// Full Strapi session, SQLite persistence and checkout. Mail and identity HTTP stay in process.
+const assert = require('node:assert/strict');
+const { randomBytes, randomUUID } = require('node:crypto');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
+const tmp = mkdtempSync(path.join(tmpdir(), 'surf-customer-'));
+const secret = () => randomBytes(32).toString('hex');
+const containerFixture = process.argv.includes('--container-postgres');
+Object.assign(process.env, {
+  NODE_ENV: 'production',
+  DATABASE_CLIENT: containerFixture ? 'postgres' : 'sqlite',
+  ...(containerFixture
+    ? {
+        DATABASE_URL: 'postgres://postgres:ci-only@postgres/surf_customer_ci',
+        DATABASE_SSL: 'false',
+      }
+    : {}),
+  DATABASE_FILENAME: path.relative(
+    process.cwd(),
+    path.join(tmp, 'customer.db'),
+  ),
+  APP_KEYS: secret() + ',' + secret(),
+  ADMIN_JWT_SECRET: secret(),
+  API_TOKEN_SALT: secret(),
+  TRANSFER_TOKEN_SALT: secret(),
+  JWT_SECRET: secret(),
+  ENCRYPTION_KEY: secret(),
+  HOST: '127.0.0.1',
+  PORT: '0',
+  TRUST_PROXY: 'true',
+  PUBLIC_URL: 'http://localhost:1337',
+  SURF_EMAIL_OTP_ENABLED: 'true',
+  SURF_ENVIRONMENT: 'staging',
+  SURF_SEED_PRODUCTS: 'true',
+  STRAPI_TELEMETRY_DISABLED: 'true',
+});
+async function main() {
+  const app = await require('@strapi/core')
+    .createStrapi({ appDir: process.cwd(), distDir: path.resolve('dist') })
+    .load();
+  const original = global.fetch,
+    mail = new Map(),
+    welcomes = new Map(), activations = [];
+  try {
+    assert.equal(app.cron.jobs.filter((job) => job.name === 'customerWelcomeDelivery').length, 1);
+    app.plugin('email').service('email').send = async (data) => {
+      if (data.subject === 'Your test Surf Card is active') {
+        activations.push(data);
+      } else if (data.subject === 'Welcome to Surf Card') {
+        assert.ok(data.html.includes('https://api.surf.cards/email/welcome/surf-card-tilted.png'));
+        assert.ok(data.html.includes('href="https://surf.cards/dashboard/cards"'));
+        assert.match(data.html, /Customer ID: surf-account-[1-9][0-9]*/);
+        assert.ok(data.text.includes('https://surf.cards/dashboard/cards'));
+        welcomes.set(data.to, (welcomes.get(data.to) || 0) + 1);
+      } else mail.set(data.to, data.text.match(/\b\d{6}\b/)[0]);
+    };
+    await app.server.mount();
+    const handler = app.server.app.callback();
+    const server = require('node:http').createServer(handler);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = 'http://127.0.0.1:' + server.address().port;
+    try {
+      global.fetch = async (url, options) => {
+        if (url !== 'https://api.surf.cards/api/users/me')
+          return original(url, options);
+        return original(base + '/api/users/me', { headers: options.headers });
+      };
+      async function post(route, body, headers = {}) {
+        return original(base + route, {
+          method: 'POST',
+          headers: {
+            origin: 'https://surf.cards',
+            'x-forwarded-proto': 'https',
+            'content-type': 'application/json',
+            ...headers,
+          },
+          body: JSON.stringify(body),
+        });
+      }
+      const auth = (action, data) =>
+        post('/api/auth/email-code/' + action, data);
+      const alice = 'buyer-a@example.test',
+        bob = 'buyer-b@example.test';
+      const ids = new Map();
+      async function login(email) {
+        const issued = await auth('request', { email });
+        assert.equal(issued.status, 200);
+        const { challenge } = await issued.json(),
+          code = mail.get(email);
+        assert.match(code, /^\d{6}$/);
+        const wrong = (Number(code) + 1).toString().padStart(6, '0').slice(-6);
+        assert.equal(
+          (await auth('verify', { email, challenge, code: wrong })).status,
+          401,
+        );
+        const response = await auth('verify', { email, challenge, code });
+        assert.equal(response.status, 200);
+        const identity = await response.json();
+        assert.match(identity.customerId, /^surf-account-[1-9][0-9]*$/);
+        if (ids.has(email)) assert.equal(identity.customerId, ids.get(email));
+        ids.set(email, identity.customerId);
+        const cookie = response.headers.get('set-cookie');
+        assert.match(cookie, /; secure/i);
+        assert.match(cookie, /httponly/i);
+        assert.equal(
+          (await auth('verify', { email, challenge, code })).status,
+          401,
+        );
+        const refreshed = await post(
+          '/api/auth/refresh',
+          {},
+          { cookie: cookie.split(';')[0] },
+        );
+        assert.equal(refreshed.status, 200);
+        return (await refreshed.json()).jwt;
+      }
+      // Production disables password-based signups. A verified email must still create a customer.
+      const permissionsStore = app.store({ type: 'plugin', name: 'users-permissions' });
+      const advance = await permissionsStore.get({ key: 'advanced' });
+      await permissionsStore.set({ key: 'advanced', value: { ...advance, allow_register: false } });
+      const a = await login(alice),
+        b = await login(bob);
+      assert.equal((await auth('request', { email: alice })).status, 429);
+      await app.db.query('api::email-challenge.email-challenge').updateMany({
+        where: { challengeKey: { $notNull: true } },
+        data: { issued: Date.now() - 61000 },
+      });
+      await login(alice);
+      const localSignup = await post('/api/auth/local/register', {
+        username: 'password-fixture', email: 'password-fixture@example.test', password: secret(),
+      });
+      assert.equal(localSignup.ok, false);
+      const customer = await app.db.query('plugin::users-permissions.user').findOne({
+        where: { email: alice }, populate: ['role'],
+      });
+      assert.equal(customer.role.type, 'authenticated');
+      assert.equal(customer.confirmed, true);
+      process.env.SURF_EMAIL_OTP_SIGNUP_ENABLED = 'false';
+      const pausedEmail = 'paused@example.test';
+      const paused = await (await auth('request', { email: pausedEmail })).json();
+      const denied = await auth('verify', { email: pausedEmail, challenge: paused.challenge, code: mail.get(pausedEmail) });
+      assert.equal(denied.status, 403);
+      assert.equal((await denied.json()).code, 'registration_unavailable');
+      assert.equal(await app.db.query('plugin::users-permissions.user').count({ where: { email: pausedEmail } }), 0);
+      delete process.env.SURF_EMAIL_OTP_SIGNUP_ENABLED;
+      assert.equal(welcomes.size, 0);
+      const queued = await app.db.query('api::customer-welcome.customer-welcome').findMany();
+      assert.equal(queued.length, 2);
+      for (const row of queued)
+        assert.ok(Math.abs(Date.parse(row.retryAt) - Date.parse(row.createdAt) - 3600000) < 2000);
+      const api = (jwt, action, data = {}) =>
+        post(
+          '/surf-account-invoices/' + action,
+          data,
+          jwt ? { authorization: 'Bearer ' + jwt } : {},
+        );
+      const receipt = async (jwt, action, data) => {
+        const res = await api(jwt, action, data);
+        assert.equal(res.status, 200, action);
+        return res.json();
+      };
+      assert.equal((await api(null, 'list')).status, 401);
+      const nonce = randomUUID().replaceAll('-', ''),
+        input = {
+          nonce,
+          slug: 'virtual-card',
+          quantity: 1,
+          totalCents: 1,
+          cardholderEmail: bob,
+        };
+      const first = await receipt(a, 'create', input),
+        second = await receipt(b, 'create', input);
+      assert.equal(first.totalCents, 4900);
+      assert.equal(first.state, 'awaiting');
+      assert.match(first.qr, /^data:image\/svg\+xml/);
+      assert.notEqual(first.address, second.address);
+      assert.match(first.address, /^TEST-TRON-/);
+      assert.equal(
+        (await receipt(a, 'create', input)).reference,
+        first.reference,
+      );
+      assert.equal(
+        (await api(b, 'view', { reference: first.reference })).status,
+        404,
+      );
+      assert.equal(
+        (await api(b, 'simulate', { reference: first.reference })).status,
+        404,
+      );
+      assert.equal(
+        (await receipt(a, 'simulate', { reference: first.reference })).state,
+        'paid',
+      );
+      assert.equal(
+        (await receipt(a, 'simulate', { reference: first.reference })).state,
+        'paid',
+      );
+      const { relayPaidActivations, inspectActivationReceipt } = require('../dist/src/finance/activation-receipt');
+      const { acceptActivation, deliverActivationMails } = require('../dist/src/customer/activation-mail');
+      const upstreamFetch = global.fetch;
+      let proof, paymentRelayUp = false;
+      try {
+        global.fetch = async (url, options) => {
+          const ticket = options.headers.Authorization.slice(7);
+          if (url === 'https://api.surf.cards/api/card-activations/receive') {
+            proof = ticket;
+            if (!paymentRelayUp) return new Response(null, { status: 503 });
+            return new Response(null, { status: await acceptActivation(app, ticket) });
+          }
+          if (url === 'https://surf.cards/dashboard/payment-lab/activation-receipt') {
+            const result = await inspectActivationReceipt(app, ticket);
+            return Response.json(result, { status: result ? 200 : 404 });
+          }
+          throw Error('Unexpected external request in activation fixture');
+        };
+        const sales = app.db.query('api::card-sale.card-sale');
+        const target = { where: { reference: first.reference } };
+        assert.equal(await relayPaidActivations(app), true);
+        assert.equal(activations.length, 0);
+        const bad = proof.slice(0, -1) + (proof.endsWith('A') ? 'B' : 'A');
+        assert.equal(await acceptActivation(app, bad), 404);
+        await sales.update({ ...target, data: { activationNotifyAt: new Date().toISOString() } });
+        paymentRelayUp = true;
+        assert.equal(await relayPaidActivations(app), false);
+        assert.equal(await acceptActivation(app, proof), 202);
+        assert.equal(await acceptActivation(app, proof), 202);
+        await deliverActivationMails({ strapi: app });
+        await deliverActivationMails({ strapi: app });
+        assert.equal(activations.length, 1);
+        assert.equal(activations[0].to, alice);
+        assert.ok(activations[0].html.includes('Virtual Card'));
+        assert.ok(activations[0].html.includes('services-arc.png'));
+        assert.ok(activations[0].html.includes(first.reference));
+        assert.equal(await sales.count({ where: { activationNotifyAt: { $notNull: true } } }), 0);
+      } finally { global.fetch = upstreamFetch; }
+      const history = await receipt(b, 'list');
+      assert.equal(history.customerId, ids.get(bob));
+      assert.equal(history.cardholderEmail, bob);
+      assert.equal(history.sales.length, 1);
+      assert.equal(history.sales[0].paidAt, null);
+      const db = app.db.query('api::card-sale.card-sale');
+      assert.equal(
+        (await db.findOne({ where: { reference: first.reference } }))
+          .cardholderEmail,
+        alice,
+      );
+      await db.update({
+        where: { reference: second.reference },
+        data: { expiresAt: new Date(Date.now() - 10000).toISOString() },
+      });
+      assert.equal(
+        (await api(b, 'simulate', { reference: second.reference })).status,
+        422,
+      );
+      await db.update({
+        where: { reference: second.reference },
+        data: { checkoutMode: 'tron_nile' },
+      });
+      assert.equal(
+        (await api(b, 'simulate', { reference: second.reference })).status,
+        422,
+      );
+      assert.equal(
+        (await db.findOne({ where: { reference: first.reference } }))
+          .sweepState,
+        'simulated',
+      );
+      // Different browsers requesting this address must be able to use the same letter.
+      const tabsEmail = 'two-tabs@example.test';
+      const firstTab = await (
+        await auth('request', { email: tabsEmail })
+      ).json();
+      const sameCode = mail.get(tabsEmail);
+      const secondTab = await (
+        await auth('request', { email: tabsEmail })
+      ).json();
+      assert.equal(firstTab.sent, true);
+      assert.equal(secondTab.sent, false);
+      assert.equal(secondTab.challenge, firstTab.challenge);
+      assert.equal(secondTab.expiresAt, firstTab.expiresAt);
+      const whereTab = { challengeKey: 'v2:' + firstTab.challenge };
+      const store = app.db.query('api::email-challenge.email-challenge');
+      const guess = sameCode === '000000' ? '111111' : '000000';
+      const incorrect = await auth('verify', {
+        email: tabsEmail,
+        challenge: secondTab.challenge,
+        code: guess,
+      });
+      assert.equal((await incorrect.json()).code, 'incorrect_code');
+      await store.updateMany({
+        where: whereTab,
+        data: { issued: Date.now() - 61000 },
+      });
+      const resent = await (await auth('request', { email: tabsEmail })).json();
+      assert.equal(resent.sent, true);
+      assert.equal(resent.challenge, firstTab.challenge);
+      assert.equal(resent.expiresAt, firstTab.expiresAt);
+      assert.equal(sameCode, mail.get(tabsEmail));
+      assert.equal((await store.findOne({ where: whereTab })).attempts, 1);
+      const accepted = await auth('verify', {
+        email: tabsEmail,
+        challenge: firstTab.challenge,
+        code: sameCode,
+      });
+      assert.equal(accepted.status, 200);
+      const replay = await auth('verify', {
+        email: tabsEmail,
+        challenge: resent.challenge,
+        code: sameCode,
+      });
+      assert.equal(replay.status, 401);
+      assert.equal((await replay.json()).code, 'request_new_code');
+      const other = 'verify-limits@example.test',
+        request = await auth('request', { email: other }),
+        { challenge } = await request.json();
+      const correct = mail.get(other),
+        bad = correct === '000000' ? '111111' : '000000';
+      for (let i = 0; i < 5; i++)
+        assert.equal(
+          (await auth('verify', { email: other, challenge, code: bad })).status,
+          401,
+        );
+      assert.equal(
+        (await auth('verify', { email: other, challenge, code: correct }))
+          .status,
+        401,
+      );
+      await require('./nile-sweep.cjs')(app);
+      console.log(
+        'PASS: one-time mail codes, sessions, attempts, identity isolation, QR, idempotent receipts, expiry and Nile separation',
+      );
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  } finally {
+    global.fetch = original;
+    await app.destroy();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

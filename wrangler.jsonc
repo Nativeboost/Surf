@@ -1,0 +1,34 @@
+{
+  "$schema": "./cloudflare/node_modules/wrangler/config-schema.json",
+  "name": "surf-strapi-cms",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": { "crons": ["*/2 * * * *"] },
+  "rules": [{ "type": "Text", "globs": ["**/catalog.css"], "fallthrough": true }],
+  "routes": [
+    { "pattern": "cms.surf.cards", "custom_domain": true },
+    { "pattern": "surf.cards/register*", "zone_name": "surf.cards" },
+    { "pattern": "surf.cards/dashboard*", "zone_name": "surf.cards" },
+    { "pattern": "surf.cards/assets/index-*", "zone_name": "surf.cards" }
+  ],
+  "ratelimits": [{ "name": "ISSUER_DEMO_LIMIT", "namespace_id": "61905724", "simple": { "limit": 90, "period": 60 } }, { "name": "NILE_VISITOR_LIMIT", "namespace_id": "61905723", "simple": { "limit": 8, "period": 60 } }],
+  "observability": { "enabled": true },
+  "containers": [
+    {
+      "class_name": "SurfStrapi",
+      "image": "./Dockerfile",
+      "max_instances": 1,
+      "instance_type": "standard-1"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "SURF_STRAPI", "class_name": "SurfStrapi" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["SurfStrapi"] }
+  ]
+}
