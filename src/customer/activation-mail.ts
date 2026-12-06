@@ -39,10 +39,10 @@ export async function acceptActivation(app: Core.Strapi, proof: string) {
   }
 }
 
-export async function deliverActivationMails({ strapi }: { strapi: Core.Strapi }) {
+export async function deliverActivationMails({ strapi }: { strapi: Core.Strapi }, reference?: string) {
   const store = strapi.db.query(uid);
   const pending = await store.findMany({
-    where: { state: 'pending', retryAt: { $lte: new Date().toISOString() } }, orderBy: { retryAt: 'asc' }, limit: 50,
+    where: { state: 'pending', retryAt: { $lte: new Date().toISOString() }, ...(reference ? { reference } : {}) }, orderBy: { retryAt: 'asc' }, limit: 50,
   });
   for (const row of pending) {
     const account = await strapi.db.query('plugin::users-permissions.user').findOne({
@@ -53,7 +53,11 @@ export async function deliverActivationMails({ strapi }: { strapi: Core.Strapi }
       where: { id: row.id, state: 'pending', attempts: row.attempts },
       data: { state: account ? 'sending' : 'review', attempts },
     });
-    if (!claimed.count || !account) continue;
+    if (!claimed.count) continue;
+    if (!account) {
+      strapi.log.error('Test card activation email requires a verified account for SC-' + row.reference);
+      continue;
+    }
     try {
       const template = await readFile(join(strapi.dirs.static.public, 'email', 'activation.html'), 'utf8');
       // Only catalog names from the fixed allowlist and validated UUIDs can enter this template.
