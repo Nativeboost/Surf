@@ -25,7 +25,7 @@ async function sendWelcome(app: Core.Strapi, to: string, id?: number) {
   const reference = id === undefined ? '' : customerId(id);
   await sendLifecycleMail(app, {
     to,
-    subject: reference ? 'Welcome to Surf Card' : '[Test] Welcome to Surf Card',
+    subject: 'Welcome to Surf Card',
     html: template.replace('<!--customer-id-->', reference ? '<br>Customer ID: ' + reference : ''),
     text: [
       'Welcome to Surf Card!',
