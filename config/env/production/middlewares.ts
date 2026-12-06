@@ -17,6 +17,7 @@ const config: Core.Config.Middlewares = [
   'strapi::logger',
   'strapi::query',
   'strapi::body',
+  'global::customer-email-code',
   'strapi::session',
   'strapi::favicon',
   'strapi::public',
