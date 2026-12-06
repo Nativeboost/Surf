@@ -197,6 +197,34 @@ async function main() {
       for (const action of ['simulate', 'view']) {
         assert.deepEqual((await receipt(a, action, { reference: first.reference })).receipt, paid.receipt);
       }
+      const wallet = jwt => receipt(jwt,'portfolio',{});
+      const before = await wallet(a);
+      assert.equal(before.balanceCents,0);
+      assert.equal(before.issuanceRevenueCents,4900);
+      assert.equal(before.cards.length,1);
+      assert.equal((await wallet(b)).cards.length,0);
+      const topUp = {saleReference:first.reference,cardNumber:1,grossCents:100000,retailBps:300,nonce:randomUUID().replaceAll('-','')};
+      assert.equal((await api(b,'fund',topUp)).status,404);
+      assert.equal((await api(a,'fund',{...topUp,cardNumber:2})).status,404);
+      assert.equal((await api(a,'fund',{...topUp,retailBps:100})).status,422);
+      const funded = await receipt(a,'fund',topUp);
+      assert.equal(funded.creditedCents,97000);
+      const posted = await app.db.query('api::card-top-up.card-top-up').findOne({where:{reference:funded.reference}});
+      assert.equal(posted.surfRevenueCents,1500);
+      assert.equal(posted.issuerCents,98500);
+      assert.equal(posted.providerFeeCents,1500);
+      assert.equal(funded.surfRevenueCents,undefined);
+      const { salesOverview } = require('../dist/src/finance/sales');
+      const overview = await salesOverview(app);
+      assert.equal(overview.simulatedTotals.issuance,4900);
+      assert.deepEqual(overview.simulatedTotals,{issuance:4900,gross:100000,credited:97000,surf:1500,issuer:98500});
+      assert.equal((await receipt(a,'fund',topUp)).reference,funded.reference);
+      assert.equal((await api(a,'fund',{...topUp,grossCents:120000})).status,422);
+      const after = await wallet(a);
+      assert.equal(after.balanceCents,97000);
+      assert.equal(after.cards[0].balanceCents,97000);
+      assert.equal(after.issuanceRevenueCents,4900);
+      assert.equal((await wallet(b)).balanceCents,0);
       const { relayPaidActivations, inspectActivationReceipt } = require('../dist/src/finance/activation-receipt');
       const { acceptActivation, deliverActivationMails } = require('../dist/src/customer/activation-mail');
       const upstreamFetch = global.fetch;

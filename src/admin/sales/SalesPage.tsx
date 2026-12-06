@@ -35,7 +35,7 @@ export type Sale = {
   badge: string;
   paymentStatus: 'paid' | 'unpaid';
 };
-type Overview = { nile: { available:number; collectionAddress?:string; automatic:boolean; keyConfigured:boolean; contract:string }; products: Product[]; sales: Sale[]; networks: string[]; total: number };
+type Overview = { simulatedTotals?: Record<"issuance"|"gross"|"credited"|"surf"|"issuer",number>; nile: { available:number; collectionAddress?:string; automatic:boolean; keyConfigured:boolean; contract:string }; products: Product[]; sales: Sale[]; networks: string[]; total: number };
 const labels: Record<string, string> = {
   ETHEREUM: 'Ethereum · ERC-20',
   BNB: 'BNB Smart Chain · BEP-20',
@@ -215,6 +215,14 @@ export default function SalesPage() {
         <p role="status">{error ? 'Данные недоступны.' : 'Загрузка…'}</p>
       ) : (
         <>
+          {data.simulatedTotals && <section className="sf-card">
+            <h2>Выпуск и пополнения · песочница</h2>
+            <dl>
+              {([['issuance','Выручка Surf от выпуска карт'],['gross','Сумма пополнений'],['credited','Зачислено на карты'],
+                ['surf','Доля Surf от пополнений'],['issuer','Доля эмитента с учётом зачислений']] as const).map(([key,label]) =>
+                <div key={key}><dt>{label}</dt><dd>{dollars.format(data.simulatedTotals![key] / 100)}</dd></div>)}
+            </dl>
+          </section>}
           <section className="sc-products" aria-label="Продажи по продуктам">
             {data.products.map((p) => (
               <article className="sf-card" key={p.slug}>

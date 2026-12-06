@@ -15,7 +15,7 @@ const message = document.getElementById('message');
 const slots = [...document.querySelectorAll('.slots span')];
 const params = new URLSearchParams(location.search);
 const signup = params.get('intent') === 'signup';
-const destinations = new Map([['dashboard', '/dashboard'], ['cards', '/dashboard/cards'], ['lab', '/dashboard/payment-lab']]);
+const destinations = new Map([['dashboard', '/dashboard'], ['cards', '/dashboard/cards'], ['lab', '/dashboard']]);
 const nextTarget = destinations.has(params.get('next')) ? params.get('next') : 'dashboard';
 const next = destinations.get(nextTarget);
 const pendingKey = signup ? 'surf.email-code.signup.v1' : 'surf.email-code.pending.v1';
