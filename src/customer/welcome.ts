@@ -1,5 +1,6 @@
+import { sendLifecycleMail, UnknownDelivery } from './lifecycle-mail';
 import { mailFailure } from './mail-error';
-import { deliverActivationMails } from './activation-mail';
+import { deliverActivationMails, retryPilotActivation } from './activation-mail';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -22,7 +23,7 @@ export async function queueWelcome(app: Core.Strapi, id: number) {
 async function sendWelcome(app: Core.Strapi, to: string, id?: number) {
   const template = await readFile(join(app.dirs.static.public, 'email', 'welcome.html'), 'utf8');
   const reference = id === undefined ? '' : customerId(id);
-  await app.plugin('email').service('email').send({
+  await sendLifecycleMail(app, {
     to,
     subject: reference ? 'Welcome to Surf Card' : '[Test] Welcome to Surf Card',
     html: template.replace('<!--customer-id-->', reference ? '<br>Customer ID: ' + reference : ''),
@@ -50,9 +51,11 @@ async function deliverConfiguredPreview(app: Core.Strapi, reportPrevious = false
       app.log.info('Welcome email preview receipt: ' + past.state + (past.sentAt ? ' at ' + new Date(past.sentAt).toISOString() : ''));
     }
     // The operator can authorize one retry after checking the recipient's inbox.
-    if (past.state !== 'review' || past.attempts !== 1 || process.env.SURF_WELCOME_PREVIEW_RETRY_ONCE !== 'true') return;
+    const allowedAttempt = Number(process.env.SURF_WELCOME_PREVIEW_RETRY_ATTEMPT ??
+      (process.env.SURF_WELCOME_PREVIEW_RETRY_ONCE === 'true' ? '2' : '0'));
+    if (past.state !== 'review' || allowedAttempt !== past.attempts + 1 || allowedAttempt > 5) return;
     const claim = await store.updateMany({
-      where: { id: past.id, state: 'review', attempts: 1 }, data: { state: 'sending', attempts: 2 },
+      where: { id: past.id, state: 'review', attempts: past.attempts }, data: { state: 'sending', attempts: allowedAttempt },
     });
     if (!claim.count) return;
     id = past.id;
@@ -107,7 +110,7 @@ export async function deliverPendingWelcomes({ strapi }: { strapi: Core.Strapi }
     } catch (error) {
       strapi.log.error('Welcome email delivery failed (' + mailFailure(error) + ')');
       await store.update({ where: { id: row.id }, data: {
-        state: attempts >= 5 ? 'review' : 'pending',
+        state: attempts >= 5 || error instanceof UnknownDelivery ? 'review' : 'pending',
         retryAt: new Date(Date.now() + 300000 * attempts).toISOString(),
       } });
       continue;
@@ -125,7 +128,7 @@ export function scheduleWelcomeDelivery(strapi: Core.Strapi) {
     customerWelcomeDelivery: { task: deliverPendingWelcomes, options: { rule: '* * * * *' } },
   });
   strapi.log.info('Surf email scheduler registered: welcome and test card activation.');
-  void deliverActivationMails({ strapi }).catch(() => strapi.log.error('Test card activation email queue is unavailable.'));
+  void retryPilotActivation(strapi).then(() => deliverActivationMails({ strapi })).catch(() => strapi.log.error('Test card activation email queue is unavailable.'));
   if (process.env.SURF_WELCOME_PREVIEW_TO)
     void deliverConfiguredPreview(strapi, true).catch(() => strapi.log.error('Welcome email preview could not read its delivery queue.'));
 }
