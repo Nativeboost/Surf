@@ -78,7 +78,7 @@ export async function deliverActivationMails({ strapi }: { strapi: Core.Strapi }
     try {
       const template = await readFile(join(strapi.dirs.static.public, 'email', 'activation.html'), 'utf8');
       // Only catalog names from the fixed allowlist and validated UUIDs can enter this template.
-      const html = template.replace('<!--product-->Surf Card', row.product)
+      const html = template.replace(/<!--product-->[\s\S]*?<!--\/product-->/, row.product)
         .replace('<!--order-->', '<br>Invoice: SC-' + row.reference);
       await sendLifecycleMail(strapi, {
         to: account.email, subject: 'Your Surf Card is active', html,
