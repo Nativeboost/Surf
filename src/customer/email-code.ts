@@ -4,6 +4,7 @@ import {
   randomInt,
   timingSafeEqual,
 } from 'node:crypto';
+import { queueWelcome } from './welcome';
 import type { Core } from '@strapi/strapi';
 
 const uid = 'api::email-challenge.email-challenge';
@@ -180,6 +181,7 @@ export async function redeemCode(
           },
         });
       }
+      if (!account.confirmed || !account.password) await queueWelcome(app,account.id);
       return account.id;
     }
     const settings = (await app
@@ -203,6 +205,7 @@ export async function redeemCode(
         blocked: false,
       },
     });
+    await queueWelcome(app,created.id);
     return created.id;
   });
 }
