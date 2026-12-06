@@ -1,97 +1,107 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Core } from '@strapi/strapi';
 
 const welcome = 'api::customer-welcome.customer-welcome';
+const hour = 60 * 60 * 1000;
 export const customerId = (id: number) => 'surf-account-' + id;
 
-// Called inside the verification transaction, under the same lock as account creation.
+// Called inside the transaction that first confirms the customer's email.
 export async function queueWelcome(app: Core.Strapi, id: number) {
   const store = app.db.query(welcome);
-  if (!(await store.findOne({ where: { customer: id } })))
+  if (!(await store.findOne({ where: { customer: id } }))) {
     await store.create({
-      data: {
-        customer: id,
-        state: 'pending',
-        attempts: 0,
-        retryAt: new Date().toISOString(),
-      },
+      data: { customer: id, state: 'pending', attempts: 0, retryAt: new Date(Date.now() + hour).toISOString() },
     });
+  }
 }
 
-export async function deliverWelcome(app: Core.Strapi, id: number) {
+async function sendWelcome(app: Core.Strapi, to: string, id?: number) {
+  const template = await readFile(join(app.dirs.static.public, 'email', 'welcome.html'), 'utf8');
+  const reference = id === undefined ? '' : customerId(id);
+  await app.plugin('email').service('email').send({
+    to,
+    subject: reference ? 'Welcome to Surf Card' : '[Test] Welcome to Surf Card',
+    html: template.replace('<!--customer-id-->', reference ? '<br>Customer ID: ' + reference : ''),
+    text: [
+      'Welcome to Surf Card!',
+      'You registered an hour ago — just one click away from your virtual card.',
+      'Instant issue · Global payments · Top up with USDT · Secure and private',
+      'Issue My Card: https://surf.cards/dashboard/cards',
+      'Sign in with this email to see your cards.' + (reference ? ' Your customer ID is ' + reference + '.' : ''),
+    ].join('\n\n'),
+  });
+}
+
+// Only a private operator setting can request a sample. A unique database claim survives
+// restarts and concurrent instances. An ambiguous provider response requires manual review.
+async function deliverConfiguredPreview(app: Core.Strapi) {
+  const to = process.env.SURF_WELCOME_PREVIEW_TO?.trim().toLowerCase();
+  if (!to || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to)) return;
+  const previewKey = createHash('sha256').update('welcome-hour-v1:' + to).digest('hex');
   const store = app.db.query(welcome);
-  const row = await store.findOne({
-    where: {
-      customer: id,
-      state: 'pending',
-      retryAt: { $lte: new Date().toISOString() },
-    },
-  });
-  if (!row) return;
-  const account = await app.db
-    .query('plugin::users-permissions.user')
-    .findOne({
-      where: { id, confirmed: true, blocked: false },
-      select: ['email'],
-    });
-  if (!account) return;
-  const attempts = row.attempts + 1;
-  const claimed = await store.updateMany({
-    where: { id: row.id, state: 'pending', attempts: row.attempts },
-    data: { state: 'sending', attempts },
-  });
-  if (claimed.count !== 1) return;
+  if (await store.findOne({ where: { previewKey }, select: ['id'] })) return;
+  let row;
   try {
-    const template = await readFile(join(app.dirs.static.public, 'email', 'welcome.html'), 'utf8');
-    const reference = customerId(id);
-    await app
-      .plugin('email')
-      .service('email')
-      .send({
-        to: account.email,
-        subject: 'Welcome to Surf Card',
-        html: template.replace('<!--customer-id-->', '<br>Customer ID: ' + reference),
-        text: 'Welcome to Surf Card! Your email is verified.\n\nIssue My Card: https://surf.cards/dashboard/cards\n\nSign in with this email to see your cards. Your customer ID is ' + reference + '.',
-      });
+    row = await store.create({ data: { previewKey, state: 'sending', attempts: 1 } });
+  } catch (error) {
+    if (await store.findOne({ where: { previewKey }, select: ['id'] })) return;
+    throw error;
+  }
+  try {
+    await sendWelcome(app, to);
   } catch {
-    await store.updateMany({
-      where: { id: row.id, state: 'sending' },
-      data: {
-        state: attempts >= 5 ? 'review' : 'pending',
-        retryAt: new Date(Date.now() + 300000 * attempts).toISOString(),
-      },
-    });
+    await store.update({ where: { id: row.id }, data: { state: 'review' } });
+    app.log.error('Welcome email preview requires review by the email operator.');
     return;
   }
-  // If recording acceptance fails, keep the claim for review instead of sending another welcome.
-  await store.updateMany({
-    where: { id: row.id, state: 'sending' },
-    data: { state: 'sent', sentAt: new Date().toISOString() },
-  });
+  app.log.info('Welcome email preview accepted by the email provider.');
+  await store.update({ where: { id: row.id }, data: { state: 'sent', sentAt: new Date().toISOString() } });
 }
 
-export async function deliverPendingWelcomes({
-  strapi,
-}: {
-  strapi: Core.Strapi;
-}) {
-  const rows = await strapi.db
-    .query(welcome)
-    .findMany({
-      where: { state: 'pending', retryAt: { $lte: new Date().toISOString() } },
-      orderBy: { retryAt: 'asc' },
-      limit: 10,
+export async function deliverPendingWelcomes({ strapi }: { strapi: Core.Strapi }) {
+  const store = strapi.db.query(welcome);
+  const now = Date.now();
+  const rows = await store.findMany({
+    where: {
+      customer: { $notNull: true }, state: 'pending', retryAt: { $lte: new Date(now).toISOString() },
+      // Also respect the confirmed registration time for rows queued by the previous release.
+      createdAt: { $lte: new Date(now - hour).toISOString() },
+    },
+    orderBy: { retryAt: 'asc' }, limit: 100,
+  });
+  for (const row of rows) {
+    const attempts = row.attempts + 1;
+    const claimed = await store.updateMany({
+      where: { id: row.id, state: 'pending', attempts: row.attempts },
+      data: { state: 'sending', attempts },
     });
-  for (const row of rows) await deliverWelcome(strapi, row.customer);
+    if (!claimed.count) continue;
+    try {
+      const account = await strapi.db.query('plugin::users-permissions.user').findOne({
+        where: { id: row.customer, confirmed: true, blocked: false }, select: ['email'],
+      });
+      if (!account) {
+        await store.update({ where: { id: row.id }, data: { state: 'review' } });
+        continue;
+      }
+      await sendWelcome(strapi, account.email, row.customer);
+    } catch {
+      await store.update({ where: { id: row.id }, data: {
+        state: attempts >= 5 ? 'review' : 'pending',
+        retryAt: new Date(Date.now() + 300000 * attempts).toISOString(),
+      } });
+      continue;
+    }
+    await store.update({ where: { id: row.id }, data: { state: 'sent', sentAt: new Date().toISOString() } });
+  }
+  await deliverConfiguredPreview(strapi);
 }
 
 export function scheduleWelcomeDelivery(strapi: Core.Strapi) {
   if (!strapi.config.get('server.cron.enabled', false)) return;
   strapi.cron.add({
-    customerWelcomeDelivery: {
-      task: deliverPendingWelcomes,
-      options: { rule: '*/5 * * * *' },
-    },
+    customerWelcomeDelivery: { task: deliverPendingWelcomes, options: { rule: '* * * * *' } },
   });
 }

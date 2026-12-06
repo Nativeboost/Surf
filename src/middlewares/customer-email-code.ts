@@ -1,5 +1,5 @@
 import type { Core } from '@strapi/strapi';
-import { customerId, deliverWelcome } from '../customer/welcome';
+import { customerId } from '../customer/welcome';
 import { emailCodeSignupEnabled, emailIdentity, issueCode, redeemCode } from '../customer/email-code';
 
 // Install on the customer identity API, which owns Users & Permissions and its refresh cookie.
@@ -129,10 +129,6 @@ const middleware: Core.MiddlewareFactory =
       return;
     }
     ctx.body = { jwt: login.jwt, customerId: customerId(login.id) };
-    try {
-      await deliverWelcome(strapi, login.id);
-    } catch {
-      strapi.log.warn('Customer welcome delivery requires reconciliation.');
-    }
+
   };
 export default middleware;
