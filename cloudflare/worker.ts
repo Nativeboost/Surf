@@ -227,11 +227,19 @@ async function accountInvoiceApi(request:Request, env:SurfEnv, action:string) {
 // account route elements, inside its existing auth guard and Router. Other routes
 // keep their original code. Check the production bundle anchors in the release test.
 function connectAccountRoutes(source: string) {
-  const bindings = 'React:_,Shell:Wr,Icon:j,H:F,C:I,Catalog:Yr,useIdentity:Vr,useLocation:vt';
+  const bindings = 'React:_,Shell:Wr,Icon:j,H:F,C:I,Catalog:Yr,Networks:qr,useIdentity:Vr,useLocation:vt';
   const originalHome = 'path:`/dashboard`,element:(0,A.jsx)(Kr,{})';
   const originalCards = 'path:`/dashboard/cards`,element:(0,A.jsx)(Yr,{})';
   if (!source.includes(originalHome) || !source.includes(originalCards)) return source;
+  // Append the owner's cards below the original full-width pricing grid. The catalogue,
+  // quantity controls and sidebar continue to be rendered by the Pages component.
+  const catalogStart = 'function Yr(){let[e,t]=(0,_.useState)(1)';
+  const catalogEnd = 'Choose the same network in your wallet. Your card is issued after payment confirmation.`})]})]})]})}';
+  if (!source.includes(catalogStart) || !source.includes(catalogEnd)) return source;
   return source
+    .replace(catalogStart, catalogStart.replace('Yr()', 'Yr({accountFooter=null,ownedCount=0}={})'))
+    .replace(catalogEnd, catalogEnd.slice(0,-4) + ',accountFooter]})}')
+    .replace('className:I.backBtn,to:`/dashboard`,children:`← Back to cards`', 'className:I.backBtn,to:ownedCount?"/dashboard/cards#owned-cards":"/dashboard",children:ownedCount?"Your cards ("+ownedCount+") ↓":"← Back to cards"')
     .replace(originalHome, 'path:`/dashboard`,element:(0,A.jsx)(SurfDashboardRoute,{page:"home",'+bindings+'})')
     .replace(originalCards, 'path:`/dashboard/cards`,element:(0,A.jsx)(SurfDashboardRoute,{page:"cards",'+bindings+'})')
     + '\n;' + accountView;

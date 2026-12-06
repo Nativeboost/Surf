@@ -103,7 +103,7 @@
           card.querySelector('[aria-label="Decrease quantity"]')
             ?.nextElementSibling?.textContent,
         );
-        if (new URLSearchParams(location.search).get('step') === 'plans') {
+        if (document.querySelector('[data-surf-owned]')) {
           event.preventDefault();
           event.stopImmediatePropagation();
           location.assign('/dashboard/cards?' + new URLSearchParams({buy:products[title],quantity:String(qty || 1)}));
