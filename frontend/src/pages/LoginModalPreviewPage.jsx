@@ -53,6 +53,17 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
   const codeStep = Boolean(pending) || step === 'code'
   const title = codeStep ? 'Enter the code' : signup ? 'Create your Surf Card account' : 'Log in to Surf Card'
 
+  function changeCode(event) {
+    const digits = event.target.value.replace(/[\s-]/g, '')
+    if (/^[0-9]{0,6}$/.test(digits)) {
+      setCode(digits)
+      setError('')
+    } else if (event.nativeEvent.inputType !== 'insertText' || event.nativeEvent.data?.length !== 1) {
+      setCode('')
+      setError('Enter the six digits from your email.')
+    }
+  }
+
   async function submit(event, resend = false) {
     event.preventDefault()
     if (!active || submitting.current || (resend && cooldown > 0)) return
@@ -61,11 +72,10 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
     setBusy(true)
     setError('')
     try {
-      const address = email.trim().toLowerCase()
       if (codeStep && !resend) {
-        await confirmEmailCode(address, pending.challenge, code)
+        await confirmEmailCode(pending.email, pending.challenge, code)
         remember(null)
-      } else await sendCode(address)
+      } else await sendCode(pending?.email ?? email.trim().toLowerCase())
     } catch (err) {
       setError(err.message)
       if (err.payload?.code === 'request_new_code' && pending) remember({ ...pending, expires: Date.now(), retryAt: 0 })
@@ -90,20 +100,21 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
             <form key={codeStep ? 'code' : 'email'} onSubmit={event => submit(event)}
               className={[styles.formContent, codeStep && styles.formContentCode].filter(Boolean).join(' ')}>
               <h1 className={styles.title} id="modal-auth-title">{title}</h1>
-              <p className={styles.description}>{codeStep ? 'Enter the 6-digit code from your email.' : 'We’ll send a one-time code to your email.'}</p>
+              <p className={styles.description}>{pending ? <>Enter the 6-digit code sent to <strong>{pending.email}</strong>.</>
+                : codeStep ? 'Enter the 6-digit code from your email.' : 'We’ll send a one-time code to your email.'}</p>
               {codeStep ? <>
                 <label className={styles.label} htmlFor="modal-code">Verification code</label>
                 <div className={styles.codeFields}>
                   {Array.from({ length: 6 }, (_, index) =>
                     <span key={index} aria-hidden="true" data-current={index === Math.min(code.length, 5)} className={styles.codeInput}>{code[index] || '–'}</span>)}
                   <input id="modal-code" className={styles.codeEntry} autoFocus={active} readOnly={!active}
-                    inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" required
-                    value={code} onChange={event => setCode(event.target.value.replace(/[^0-9]/g, ''))} />
+                    inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required
+                    value={code} onChange={changeCode} />
                 </div>
               </> : <>
                 <label className={styles.label} htmlFor="modal-email">Email</label>
                 <input id="modal-email" className={styles.input} autoFocus={active} type="email" autoComplete="email"
-                  required placeholder="you@example.com" value={email} readOnly={!active}
+                  required placeholder="you@example.com" value={email} readOnly={!active || busy}
                   onChange={event => setEmail(event.target.value)} />
               </>}
               {expired && !error && <p role="status" className={styles.description}>This code has expired. Request a new code.</p>}
