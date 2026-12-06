@@ -341,7 +341,25 @@ async function advance(
       return signed;
     },
   );
-  if (envelope) await request('wallet/broadcasttransaction', envelope);
+  if (envelope) {
+    const reply = await request('wallet/broadcasttransaction', envelope);
+    // A transport error or duplicate submission is not proof of settlement.
+    // Keep polling the persisted hash even if this node declines the broadcast.
+    if (reply.result !== true && reply.code !== 'DUP_TRANSACTION_ERROR') {
+      const code =
+        typeof reply.code === 'string' && /^[A-Z_]{1,50}$/.test(reply.code)
+          ? reply.code
+          : 'UNAVAILABLE';
+      await store.updateMany({
+        where: {
+          id,
+          sweepState: { $in: ['broadcast', 'funding'] },
+          $or: [{ gasTxId: envelope.txID }, { sweepTxId: envelope.txID }],
+        },
+        data: { sweepReason: 'nile_rpc_' + code },
+      });
+    }
+  }
 }
 
 export async function processNileSweeps(app: Core.Strapi) {

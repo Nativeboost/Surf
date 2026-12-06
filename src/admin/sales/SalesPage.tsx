@@ -43,7 +43,7 @@ const labels: Record<string, string> = {
   ARBITRUM: 'Arbitrum One · USDT0',
   TRON: 'TRON · TRC-20',
 };
-const sweepLabels:Record<string,string>={queued:'В очереди',waiting_gas:'Нужны тестовые TRX в казначействе',funding:'Ожидаем подтверждения комиссии',broadcast:'Перевод отправлен',confirmed:'Зачислено в казначейство',external:'Нужна внешняя подпись',review:'Требуется сверка',simulated:'Тестовое зачисление'};
+const sweepLabels:Record<string,string>={queued:'В очереди',waiting_gas:'Нужны тестовые TRX в казначействе',funding:'Ожидаем подтверждения комиссии',broadcast:'Ожидание подтверждения перевода',confirmed:'Зачислено в казначейство',external:'Нужна внешняя подпись',review:'Требуется сверка',simulated:'Тестовое зачисление'};
 const sweepLabel=(s:Sale)=>s.sweepState?sweepLabels[s.sweepState]:s.paidAt?'Архив · требуется сверка':'После оплаты';
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 function errorText(e: unknown) {
@@ -168,15 +168,17 @@ export default function SalesPage() {
     } catch (e) {setError(errorText(e));} finally {setBusy(false);}
   }
   useEffect(() => {
-    if (!invoice || invoice.checkoutMode !== 'tron_nile' || invoice.paidAt || invoice.scanFinished) return;
+    if (!invoice || invoice.checkoutMode !== 'tron_nile') return;
+    const collecting=['queued','waiting_gas','funding','broadcast'].includes(invoice.sweepState ?? '');
+    if ((invoice.paidAt || invoice.scanFinished) && !collecting) return;
     const ctrl = new AbortController();
     const id = setInterval(() => {
       get<Sale>('/surf-finance/sales/test/'+invoice.reference,{signal:ctrl.signal}).then(({data})=>{
-        if (!ctrl.signal.aborted) {setInvoice(data); if(data.paidAt) refresh(n=>n+1);}
+        if (!ctrl.signal.aborted) {setInvoice(data); if(data.paidAt!==invoice.paidAt || data.sweepState!==invoice.sweepState) refresh(n=>n+1);}
       }).catch(()=>{});
     },10000);
     return () => {ctrl.abort(); clearInterval(id);};
-  },[get,invoice?.reference,invoice?.paidAt,invoice?.scanFinished,invoice?.checkoutMode]);
+  },[get,invoice?.reference,invoice?.paidAt,invoice?.scanFinished,invoice?.checkoutMode,invoice?.sweepState]);
   async function confirm(sale: Sale) {
     setBusy(true);
     setError('');

@@ -62,6 +62,7 @@ export async function request(path: string, body: unknown) {
     Error?: unknown;
     block_header?: { raw_data?: { number?: number; timestamp?: number } };
     blockID?: string;
+    code?: string;
     balance?: number;
     constant_result?: string[];
     txID?: string;
