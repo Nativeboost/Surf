@@ -12,6 +12,10 @@ function hash(app: Core.Strapi, ...parts: string[]) {
     .digest('hex');
 }
 
+export function emailCodeSignupEnabled() {
+  return (process.env.SURF_EMAIL_OTP_SIGNUP_ENABLED ?? 'true') === 'true';
+}
+
 export function emailIdentity(value: unknown) {
   if (
     typeof value !== 'string' ||
@@ -228,16 +232,12 @@ export async function redeemCode(
         await queueWelcome(app, account.id);
       return account.id;
     }
-    const settings = (await app
-      .store({ type: 'plugin', name: 'users-permissions' })
-      .get({ key: 'advanced' })) as {
-      allow_register: boolean;
-      default_role: string;
-    };
-    if (!settings?.allow_register) return 'registration_unavailable' as const;
+    // The local password registration switch belongs to /auth/local/register.
+    // At this point a single-use code has established ownership of the email.
+    if (!emailCodeSignupEnabled()) return 'registration_unavailable' as const;
     const role = await app.db
       .query('plugin::users-permissions.role')
-      .findOne({ where: { type: settings.default_role } });
+      .findOne({ where: { type: 'authenticated' } });
     if (!role) throw new Error('Customer registration role is unavailable');
     const created = await accounts.create({
       data: {

@@ -1,6 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import { customerId, deliverWelcome } from '../customer/welcome';
-import { emailIdentity, issueCode, redeemCode } from '../customer/email-code';
+import { emailCodeSignupEnabled, emailIdentity, issueCode, redeemCode } from '../customer/email-code';
 
 // Install on the customer identity API, which owns Users & Permissions and its refresh cookie.
 const middleware: Core.MiddlewareFactory =
@@ -15,7 +15,7 @@ const middleware: Core.MiddlewareFactory =
         : override === 'true';
     ctx.set('Cache-Control', 'private, no-store');
     if (ctx.path === prefix + 'status' && ctx.method === 'GET') {
-      ctx.body = { enabled, codeVersion: 2 };
+      ctx.body = { enabled, codeVersion: 2, emailSignup: enabled && emailCodeSignupEnabled() };
       return;
     }
     if (!enabled) {
