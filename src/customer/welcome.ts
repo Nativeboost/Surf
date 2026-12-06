@@ -37,12 +37,16 @@ async function sendWelcome(app: Core.Strapi, to: string, id?: number) {
 
 // Only a private operator setting can request a sample. A unique database claim survives
 // restarts and concurrent instances. An ambiguous provider response requires manual review.
-async function deliverConfiguredPreview(app: Core.Strapi) {
+async function deliverConfiguredPreview(app: Core.Strapi, reportPrevious = false) {
   const to = process.env.SURF_WELCOME_PREVIEW_TO?.trim().toLowerCase();
   if (!to || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to)) return;
   const previewKey = createHash('sha256').update('welcome-hour-v1:' + to).digest('hex');
   const store = app.db.query(welcome);
-  if (await store.findOne({ where: { previewKey }, select: ['id'] })) return;
+  const past = await store.findOne({ where: { previewKey }, select: ['state','sentAt'] });
+  if (past) {
+    if (reportPrevious) app.log.info('Welcome email preview receipt: ' + past.state + (past.sentAt ? ' at ' + new Date(past.sentAt).toISOString() : ''));
+    return;
+  }
   let row;
   try {
     row = await store.create({ data: { previewKey, state: 'sending', attempts: 1 } });
@@ -101,9 +105,13 @@ export async function deliverPendingWelcomes({ strapi }: { strapi: Core.Strapi }
 }
 
 export function scheduleWelcomeDelivery(strapi: Core.Strapi) {
-  if (!strapi.config.get('server.cron.enabled', false)) return;
+  // The managed host can omit the user cron configuration while still running Strapi's cron service.
+  if (process.env.NODE_ENV !== 'production' && !strapi.config.get('server.cron.enabled', false)) return;
   strapi.cron.add({
     customerActivationDelivery: { task: deliverActivationMails, options: { rule: '* * * * *' } },
     customerWelcomeDelivery: { task: deliverPendingWelcomes, options: { rule: '* * * * *' } },
   });
+  strapi.log.info('Surf email scheduler registered: welcome and test card activation.');
+  if (process.env.SURF_WELCOME_PREVIEW_TO)
+    void deliverConfiguredPreview(strapi, true).catch(() => strapi.log.error('Welcome email preview could not read its delivery queue.'));
 }
