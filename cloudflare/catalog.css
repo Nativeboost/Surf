@@ -69,3 +69,35 @@
   }
   :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):hover::before { opacity: 1; }
 }
+
+#markets p[class*="_sectionLabel_"] {
+  color: #31599b;
+  background: #edf3ff;
+  border-color: transparent;
+  text-transform: none;
+}
+
+#markets [class*="sectionLabel__dot"] {
+  display: none;
+}
+
+#markets #exchange-title > span {
+  display: block;
+  color: #405bd8;
+}
+
+@supports (background-clip: text) {
+  #markets #exchange-title > span {
+    width: fit-content;
+    background: linear-gradient(100deg, #3069ce, #6450ce);
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+@media (forced-colors: active) {
+  #markets #exchange-title > span {
+    color: CanvasText;
+    background: none;
+  }
+}
