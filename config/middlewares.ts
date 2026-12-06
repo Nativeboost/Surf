@@ -12,6 +12,7 @@ const config: Core.Config.Middlewares = [
   'strapi::query',
   'strapi::body',
   'global::customer-email-code',
+  'global::card-activation-mail',
   'global::nile-guest-checkout',
   'global::account-invoices',
   'global::issuer-demo',

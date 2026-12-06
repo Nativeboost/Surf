@@ -243,7 +243,7 @@ $('pay').onclick = async () => {
     if (n !== generation) return;
     show(paid);
     await list();
-    say('Simulated payment recorded in Surf Card.');
+    say('Your test card is active. A confirmation email will be sent to your verified address.');
   } catch (e) {
     say(e.message);
   } finally {

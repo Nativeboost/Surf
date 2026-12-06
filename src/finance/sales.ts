@@ -258,7 +258,9 @@ export async function matchTestReceipt(
     await store.updateMany({
       where: { reference: sale.reference, paidAt: { $null: true },
         $or: [{ expiresAt: { $null: true } }, { expiresAt: { $gt: now } }] },
-      data: { paidAt: now, receiptRef, sweepState:'simulated', sweepAddress:'TEST-TREASURY-'+network,
+      data: { paidAt: now, receiptRef,
+        ...(/^surf-account-[1-9]\d*$/.test(sale.accountSubject ?? '') ? {activationNotifyAt: now} : {}),
+        sweepState:'simulated', sweepAddress:'TEST-TREASURY-'+network,
         sweepTxId:'SIM-SWEEP-'+sale.reference },
     });
     const saved = await store.findOne({ where: { reference: sale.reference } });

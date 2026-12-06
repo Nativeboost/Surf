@@ -42,6 +42,7 @@ const middleware: Core.MiddlewareFactory =
     if (
       !email ||
       user.blocked ||
+      user.confirmed !== true ||
       !Number.isSafeInteger(user.id) ||
       user.id! < 1
     ) {

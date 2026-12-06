@@ -424,6 +424,20 @@
     const choice = document.querySelector(
       'section[aria-label="Choose payment method"]',
     );
+    if (choice && !choice.querySelector('[data-surf-simulate]')) {
+      const link = document.createElement('a');
+      link.dataset.surfSimulate = '';
+      link.textContent = 'Try a simulated USDT payment';
+      link.href = '/dashboard/payment-lab?mode=simulation';
+      link.style.cssText = 'display:inline-block;margin:12px 0;color:#3457bd;text-decoration:underline';
+      if (selected) {
+        const { slug, quantity } = selected;
+        link.href += '&' + new URLSearchParams({ product: slug, quantity: String(quantity) });
+        link.addEventListener('click', () => sessionStorage.setItem('surf.newCardInvoice',
+          JSON.stringify({ slug, quantity, mode:'simulation', nonce:crypto.randomUUID().replaceAll('-','') })));
+      }
+      choice.appendChild(link);
+    }
     const choiceBtn =
       choice && Array.from(choice.querySelectorAll('button')).find(tron);
     if (choiceBtn) {

@@ -41,12 +41,14 @@ async function main() {
     .load();
   const original = global.fetch,
     mail = new Map(),
-    welcomes = new Map();
+    welcomes = new Map(), activations = [];
   try {
     assert.equal(app.cron.jobs.filter((job) => job.name === 'customerWelcomeDelivery').length, 1);
     app.plugin('email').service('email').send = async (data) => {
-      if (data.subject === 'Welcome to Surf Card') {
-        assert.ok(data.html.includes('https://api.surf.cards/email/welcome/surf-card.png'));
+      if (data.subject === 'Your test Surf Card is active') {
+        activations.push(data);
+      } else if (data.subject === 'Welcome to Surf Card') {
+        assert.ok(data.html.includes('https://api.surf.cards/email/welcome/surf-card-tilted.png'));
         assert.ok(data.html.includes('href="https://surf.cards/dashboard/cards"'));
         assert.match(data.html, /Customer ID: surf-account-[1-9][0-9]*/);
         assert.ok(data.text.includes('https://surf.cards/dashboard/cards'));
@@ -142,8 +144,11 @@ async function main() {
       assert.equal((await denied.json()).code, 'registration_unavailable');
       assert.equal(await app.db.query('plugin::users-permissions.user').count({ where: { email: pausedEmail } }), 0);
       delete process.env.SURF_EMAIL_OTP_SIGNUP_ENABLED;
-      assert.equal(welcomes.get(alice), 1);
-      assert.equal(welcomes.get(bob), 1);
+      assert.equal(welcomes.size, 0);
+      const queued = await app.db.query('api::customer-welcome.customer-welcome').findMany();
+      assert.equal(queued.length, 2);
+      for (const row of queued)
+        assert.ok(Math.abs(Date.parse(row.retryAt) - Date.parse(row.createdAt) - 3600000) < 2000);
       const api = (jwt, action, data = {}) =>
         post(
           '/surf-account-invoices/' + action,
@@ -191,6 +196,44 @@ async function main() {
         (await receipt(a, 'simulate', { reference: first.reference })).state,
         'paid',
       );
+      const { relayPaidActivations, inspectActivationReceipt } = require('../dist/src/finance/activation-receipt');
+      const { acceptActivation, deliverActivationMails } = require('../dist/src/customer/activation-mail');
+      const upstreamFetch = global.fetch;
+      let proof, paymentRelayUp = false;
+      try {
+        global.fetch = async (url, options) => {
+          const ticket = options.headers.Authorization.slice(7);
+          if (url === 'https://api.surf.cards/api/card-activations/receive') {
+            proof = ticket;
+            if (!paymentRelayUp) return new Response(null, { status: 503 });
+            return new Response(null, { status: await acceptActivation(app, ticket) });
+          }
+          if (url === 'https://surf.cards/dashboard/payment-lab/activation-receipt') {
+            const result = await inspectActivationReceipt(app, ticket);
+            return Response.json(result, { status: result ? 200 : 404 });
+          }
+          throw Error('Unexpected external request in activation fixture');
+        };
+        const sales = app.db.query('api::card-sale.card-sale');
+        const target = { where: { reference: first.reference } };
+        assert.equal(await relayPaidActivations(app), true);
+        assert.equal(activations.length, 0);
+        const bad = proof.slice(0, -1) + (proof.endsWith('A') ? 'B' : 'A');
+        assert.equal(await acceptActivation(app, bad), 404);
+        await sales.update({ ...target, data: { activationNotifyAt: new Date().toISOString() } });
+        paymentRelayUp = true;
+        assert.equal(await relayPaidActivations(app), false);
+        assert.equal(await acceptActivation(app, proof), 202);
+        assert.equal(await acceptActivation(app, proof), 202);
+        await deliverActivationMails({ strapi: app });
+        await deliverActivationMails({ strapi: app });
+        assert.equal(activations.length, 1);
+        assert.equal(activations[0].to, alice);
+        assert.ok(activations[0].html.includes('Virtual Card'));
+        assert.ok(activations[0].html.includes('services-arc.png'));
+        assert.ok(activations[0].html.includes(first.reference));
+        assert.equal(await sales.count({ where: { activationNotifyAt: { $notNull: true } } }), 0);
+      } finally { global.fetch = upstreamFetch; }
       const history = await receipt(b, 'list');
       assert.equal(history.customerId, ids.get(bob));
       assert.equal(history.sales.length, 1);

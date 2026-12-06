@@ -227,9 +227,8 @@ export async function redeemCode(
             resetPasswordToken: null,
           },
         });
-      }
-      if (!account.confirmed || !account.password)
         await queueWelcome(app, account.id);
+      }
       return account.id;
     }
     // The local password registration switch belongs to /auth/local/register.

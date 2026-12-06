@@ -1,71 +1,71 @@
-/* The store and the dashboard share one surface and pointer position. */
+/* Both catalogs use the same one-pixel border and action states. */
 :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]) {
   position: relative;
   isolation: isolate;
+  border: 1px solid #e5e8ed;
+  box-shadow: 0 2px 8px rgb(35 56 88 / 4%);
 }
-:is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):has(:focus-visible) {
-  outline: 3px solid #6857e8;
-  outline-offset: 3px;
+
+:is(#pricing a[class*="pricingCard__button"], article[class*="_cardOption_"] button[class*="cardOption__btn"]) {
+  color: #111317;
+  background: #fff;
+  border: 1px solid #dcdfe4;
+  border-radius: 12px;
+  text-decoration: none;
 }
+
 :is(#pricing a[aria-disabled="true"], article[class*="_cardOption_"] button:disabled) {
-  background: #ebebf3;
-  color: #555569;
+  color: #646877;
+  background: #f2f3f6;
+  border-color: #e2e5eb;
   cursor: not-allowed;
+}
+
+:is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):has(:focus-visible) {
+  border-color: #416df5;
+  box-shadow: 0 3px 15px rgb(76 146 240 / 16%);
+}
+:is(#pricing a[class*="pricingCard__button"], article[class*="_cardOption_"] button[class*="cardOption__btn"]):focus-visible {
+  outline: 2px solid #4979f4;
+  outline-offset: 3px;
+  background: #111114;
+  border-color: #111114;
+  color: #fff;
 }
 
 @media (hover: hover) and (pointer: fine) {
   :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):hover {
-    border-color: #7762ed;
-    box-shadow: 0 14px 34px -15px rgb(65 48 166 / 50%), 0 0 0 1px #9686f2;
+    border-color: #416df5;
+    box-shadow: 0 4px 16px rgb(76 146 240 / 16%), 0 1px 4px rgb(76 146 240 / 6%);
+  }
+  :is(#pricing a[class*="pricingCard__button"]:not([aria-disabled="true"]), article[class*="_cardOption_"] button[class*="cardOption__btn"]:enabled):hover {
+    background: #111114;
+    border-color: #111114;
+    color: #fff;
   }
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]) {
-    transition: transform 210ms ease-out, box-shadow 210ms ease-out, border-color 180ms ease-out;
+    transition: box-shadow 160ms ease-out, border-color 160ms ease-out;
   }
-  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):hover {
-    transform: translateY(-6px);
+  :is(#pricing a[class*="pricingCard__button"], article[class*="_cardOption_"] button[class*="cardOption__btn"]) {
+    transition: background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out;
   }
-  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"])::before,
-  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"])::after {
+  /* The subtle glint sits on the existing border, never adding a second outline. */
+  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"])::before {
     content: "";
     position: absolute;
     inset: -1px;
-    z-index: 3;
     border-radius: inherit;
+    padding: 1px;
     pointer-events: none;
     opacity: 0;
-    transition: opacity 180ms ease-out;
-  }
-  /* A bright two-pixel rim follows the pointer without covering the controls. */
-  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"])::before {
-    padding: 2px;
-    background: radial-gradient(210px circle at var(--surf-light-x, 50%) var(--surf-light-y, 35%),
-      #6cf4ff, #6f66ff 44%, #8667e8 70%, transparent);
+    transition: opacity 160ms ease-out;
+    background: radial-gradient(170px circle at var(--surf-light-x, 50%) var(--surf-light-y, 35%), #78a8ff, transparent 85%);
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
   }
-  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"])::after {
-    background: radial-gradient(240px circle at var(--surf-light-x, 50%) var(--surf-light-y, 35%),
-      rgb(114 101 255 / 24%), rgb(80 175 255 / 9%) 50%, transparent 85%);
-  }
-  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):hover::before,
-  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):hover::after {
-    opacity: 1;
-  }
-  :is(#pricing [class*="pricingCard__visual"] img:not([class*="__orb"]), article [class*="_cardPreview_"]) {
-    transition: transform 260ms cubic-bezier(.22,.72,.28,1);
-  }
-  #pricing article:hover [class*="pricingCard__visual"] img:not([class*="__orb"]),
-  article[class*="_cardOption_"]:hover [class*="_cardPreview_"] {
-    transform: translateY(-4px) scale(1.035);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]) {
-    transition: none;
-    transform: none;
-  }
+  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):hover::before { opacity: 1; }
 }

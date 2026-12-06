@@ -17,33 +17,38 @@ export class SurfStrapi extends Container {
   defaultPort = 1337;
   sleepAfter = "10m";
 
-  async scanNileIfPending(): Promise<void> {
-    const marker = await this.ctx.storage.get<string>("nile-watch");
+  async runPendingJob(kind: "nile" | "activation"): Promise<void> {
+    const isNile = kind === "nile";
+    const watch = isNile ? "nile-watch" : "activation-watch";
+    const marker = await this.ctx.storage.get<string>(watch);
     if (!marker) return;
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_JWT_SECRET), {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
-    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("surf-nile-scan-v1")));
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(isNile ? "surf-nile-scan-v1" : "surf-activation-relay-v1")));
     const auth = Array.from(mac, byte => byte.toString(16).padStart(2,"0")).join("");
-    const result = await this.forwardReady(new Request("https://cms.surf.cards/internal-nile-scan", {
-      method:"POST", headers:{"X-Surf-Nile-Job":auth},
+    const result = await this.forwardReady(new Request("https://cms.surf.cards" + (isNile ? "/internal-nile-scan" : "/internal-activation-relay"), {
+      method:"POST", headers:{[isNile ? "X-Surf-Nile-Job" : "X-Surf-Activation-Job"]:auth},
     }));
-    if (!result.ok) throw new Error("Nile scanner unavailable");
+    if (!result.ok) throw new Error("Scheduled Surf job unavailable");
     const body = await result.json() as { pending:boolean };
     if (body.pending === false && Date.now()-Number(marker.split("/")[0]) > 300000) {
       await this.ctx.storage.transaction(async tx => {
-        if (await tx.get("nile-watch") === marker) await tx.delete("nile-watch");
+        if (await tx.get(watch) === marker) await tx.delete(watch);
       });
     }
   }
 
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path === "/internal-nile-scan") return new Response(null,{status:404});
+    if (path === "/internal-nile-scan" || path === "/internal-activation-relay") return new Response(null,{status:404});
     const nileOrder = path === "/surf-account-invoices/nile" || path === "/surf-nile-guest-invoice" || path === "/surf-finance/sales/nile" || path === "/surf-finance/sales/nile-first-invoice";
-    if (!nileOrder || request.method !== "POST") return this.forwardReady(request);
+    const activation = path === "/surf-account-invoices/simulate" || path === "/surf-finance/sales/test-receipts" ||
+      /^\/surf-finance\/sales\/test\/[a-f0-9-]+\/confirm\/?$/.test(path);
+    const watch = nileOrder ? "nile-watch" : "activation-watch";
+    if ((!nileOrder && !activation) || request.method !== "POST") return this.forwardReady(request);
     const stamp = () => Date.now() + "/" + crypto.randomUUID();
-    await this.ctx.storage.put("nile-watch",stamp());
+    await this.ctx.storage.put(watch,stamp());
     const response = await this.forwardReady(request);
-    if (response.ok) await this.ctx.storage.put("nile-watch",stamp());
+    if (response.ok) await this.ctx.storage.put(watch,stamp());
     return response;
   }
 
@@ -105,7 +110,7 @@ async function serveCheckout(request: Request, app: DurableObjectStub<SurfStrapi
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405 });
   const url = new URL(request.url);
   const headers = new Headers();
-  if (path === '/sandbox-invoice-view') {
+  if (path === '/sandbox-invoice-view' || path === '/internal-activation-receipt') {
     const bearer = request.headers.get('Authorization');
     if (!bearer || bearer.length > 100) return new Response(null, { status: 404 });
     headers.set('Authorization', bearer);
@@ -219,7 +224,9 @@ async function accountInvoiceApi(request:Request, env:SurfEnv, action:string) {
 
 export default {
   async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
-    ctx.waitUntil(env.SURF_STRAPI.getByName("cms").scanNileIfPending());
+    const app = env.SURF_STRAPI.getByName("cms");
+    ctx.waitUntil(app.runPendingJob("nile"));
+    ctx.waitUntil(app.runPendingJob("activation"));
   },
   async fetch(request: Request, env: SurfEnv): Promise<Response> {
     // Only configure this Worker behind a correctly enforced Cloudflare
@@ -239,6 +246,15 @@ export default {
         return new Response(request.method === 'HEAD' ? null : catalogStyles, { headers: {
           'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff',
         } });
+      }
+      if (url.pathname === '/dashboard/payment-lab/activation-receipt') {
+        const proof = request.headers.get('Authorization') ?? '';
+        if (request.method !== 'GET' || !/^Bearer [a-f0-9-]{36}\.[A-Za-z0-9_-]{43}$/.test(proof))
+          return new Response(null,{status:404,headers:{'Cache-Control':'no-store'}});
+        const ip = request.headers.get('CF-Connecting-IP');
+        if (!ip || !(await env.ISSUER_DEMO_LIMIT.limit({key:'activation-receipt:'+ip})).success)
+          return new Response(null,{status:429,headers:{'Cache-Control':'no-store'}});
+        return serveCheckout(request,env.SURF_STRAPI.getByName('cms'),'/internal-activation-receipt');
       }
       if (url.pathname.startsWith('/dashboard/payment-lab/api/'))
         return accountInvoiceApi(request,env,url.pathname.slice('/dashboard/payment-lab/api/'.length));
@@ -311,7 +327,7 @@ export default {
     // The visitor endpoint is available only through the public route with its origin and rate checks.
     // Normalize the path before forwarding to Koa, which also accepts optional trailing slashes.
     const cmsPath = url.pathname.replace(/\/+$/, '');
-    if (cmsPath.startsWith('/surf-account-invoices/') || cmsPath.startsWith('/api/auth/email-code/') || cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest' || cmsPath === '/surf-dashboard-issuer-demo') return new Response(null, {status:404});
+    if (cmsPath.startsWith('/internal-activation-') || cmsPath === '/api/card-activations/receive' || cmsPath.startsWith('/surf-account-invoices/') || cmsPath.startsWith('/api/auth/email-code/') || cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest' || cmsPath === '/surf-dashboard-issuer-demo') return new Response(null, {status:404});
     if (request.method === "TRACE") {
       return new Response("Method not allowed", { status: 405 });
     }
