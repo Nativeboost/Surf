@@ -16,7 +16,6 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   const lock = React.useRef(false);
   const invoiceId = query.get('invoice');
   const buy = query.get('buy');
-  const quantity = Math.max(1, Math.min(100, Number(query.get('quantity')) || 1));
   const funding = query.has('fund') || query.get('step') === 'network';
   const currency = cents => (cents / 100).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
   const cardKey = card => card.saleReference + '/' + card.cardNumber;
@@ -172,15 +171,21 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     const cards=account.cards;
     const card = query.has('fund') ? cards.find(c=>cardKey(c)===query.get('fund')) : cards.length===1 ? cards[0] : null;
     if (!card) return h(React.Fragment,null,header('Add money','Select the card you want to top up.'),cards.length ? cardList(cards) : link('Get a new card',shop+'?step=plans',H.quickBtn));
-    const cents = /^\d+(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount)*100) : 0;
-    const valid = Number.isSafeInteger(cents) && cents>0 && cents<=2147483647 && card.retailBps!=null;
+    const parts = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(amount.trim());
+    const cents = parts ? Number(parts[1])*100 + Number((parts[2] || '').padEnd(2,'0')) : 0;
+    let amountError = '';
+    if (amount && !parts) amountError = 'Use a dot or comma and up to two decimal places, for example 10.50 or 10,50.';
+    else if (parts && (cents < 1 || cents > 2147483647)) amountError = 'Enter an amount between 0.01 and 21,474,836.47 USDT.';
+    const valid = Boolean(parts) && !amountError && card.retailBps!=null;
     const fee = valid ? Math.floor((cents*card.retailBps+5000)/10000) : 0;
     return h(React.Fragment,null,header('Top up','Add simulated USDT to your active card.'),
       h('div',{className:C.grid},summary(card.productName,'Active · Sandbox','Card balance','$'+currency(card.balanceCents)),
         area('Top up with USDT',h('label',{className:C.addressLabel},'Amount in USDT',
-          h('input',{className:'surf-funding-amount',type:'text',inputMode:'decimal',placeholder:'0.00',value:amount,onChange:e=>setAmount(e.target.value)})),
-          row('Top up fee',card.retailBps == null ? 'Unavailable' : (card.retailBps/100)+'% · $'+currency(fee)),
-          row('Credit to card','$'+currency(valid ? cents-fee : 0)),
+          h('input',{className:'surf-funding-amount',type:'text',inputMode:'decimal',placeholder:'0.00',value:amount,onChange:e=>setAmount(e.target.value),
+            'aria-invalid':Boolean(amountError),'aria-describedby':amountError?'funding-amount-error':undefined})),
+          amountError && h('p',{id:'funding-amount-error',role:'status'},amountError),
+          row('Top up fee',card.retailBps == null ? 'Unavailable' : (card.retailBps/100)+'%'+(valid?' · $'+currency(fee):'')),
+          row('Credit to card',valid?'$'+currency(cents-fee):'—'),
           act('Confirm simulated top up',async()=>{
             const saved=await submitOnce('fund',{saleReference:card.saleReference,cardNumber:card.cardNumber,grossCents:cents,retailBps:card.retailBps});
             location.assign(shop+'?funded='+encodeURIComponent(saved.reference));
@@ -190,6 +195,12 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     if (invoiceId && !invoice) return h('p',{role:'status'},'Loading invoice…');
     const product = account.catalog.find(p=>p.slug===buy);
     if (!invoiceId && !product) return link('Choose a card',shop,H.quickBtn);
+    const rawQuantity = query.get('quantity') ?? '1';
+    const quantity = /^\d{1,3}$/.test(rawQuantity) ? Number(rawQuantity) : 0;
+    if (!invoiceId && (quantity < 1 || quantity > 100)) return h(React.Fragment,null,
+      header('Choose your card quantity'),
+      h('p',{role:'alert'},'Choose a whole number of cards from 1 to 100.'),
+      link('Back to card plans',shop+'?step=plans',C.backBtn));
     const name=invoice ? invoice.productName : product.name;
     const units=invoice?.quantity ?? quantity;
     const total=invoice ? invoice.totalCents : Math.round(Number(product.priceUsd)*100)*units;

@@ -37,6 +37,8 @@ def check(browser, width, height):
             if url.path == '/api/auth/email-code/request':
                 calls.append('request-code')
                 assert body == {'email': email}
+                if calls.count('request-code') == 1:
+                    expect(page.get_by_role('dialog').get_by_label('Email', exact=True)).not_to_be_editable()
                 return reply({'challenge': challenge})
             if url.path == '/api/auth/email-code/verify':
                 assert body['challenge'] == challenge and body['email'] == email
@@ -123,22 +125,34 @@ def check(browser, width, height):
         page.emulate_media(reduced_motion='no-preference')
     submit.evaluate('(button) => { button.form.requestSubmit(); button.form.requestSubmit() }')
     expect(dialog.get_by_label('Verification code')).to_be_visible()
+    expect(dialog.get_by_text(email, exact=True)).to_be_visible()
     assert calls.count('request-code') == 1
     page.reload()
-    dialog.get_by_label('Verification code').fill('123')
+    expect(dialog.get_by_text(email, exact=True)).to_be_visible()
+    code = dialog.get_by_label('Verification code')
+    code.focus()
+    page.keyboard.insert_text('123 4567')
+    expect(code).to_have_value('')
+    expect(dialog.get_by_role('alert')).to_contain_text('six digits')
+    code.fill('123')
     expect(dialog.get_by_role('button', name='Log in')).to_be_disabled()
     dialog.get_by_label('Verification code').fill('000000')
     dialog.get_by_role('button', name='Log in').click()
     expect(dialog.get_by_role('alert')).to_contain_text('digits do not match')
     expire_code = True
-    dialog.get_by_label('Verification code').fill('748291')
+    code.fill('')
+    code.focus()
+    page.keyboard.insert_text('748-291')
+    expect(code).to_have_value('748291')
     dialog.get_by_role('button', name='Log in').click()
     expect(dialog.get_by_role('alert')).to_contain_text('expired')
     expect(dialog.get_by_role('button', name='Log in')).to_be_disabled()
     expire_code = False
     dialog.get_by_role('button', name='Resend code').click()
     expect(dialog.get_by_label('Verification code')).to_have_value('')
-    dialog.get_by_label('Verification code').fill('748291')
+    code.focus()
+    page.keyboard.insert_text('748 291')
+    expect(code).to_have_value('748291')
     fail_restore = True
     dialog.get_by_role('button', name='Log in').click()
     expect(dialog.get_by_role('alert')).to_contain_text('Email verified')
@@ -153,6 +167,16 @@ def check(browser, width, height):
     page.goto(origin + '/dashboard')
     expect(page.get_by_role('region', name='Total Balance')).to_contain_text('0.00 USD')
     assert not expire_account
+    for quantity in ['1.5', '0', '101', '', 'cards']:
+        page.goto(origin + '/dashboard/cards?buy=virtual-card&quantity=' + quantity)
+        expect(page.get_by_role('alert')).to_contain_text('1 to 100')
+        expect(page.get_by_role('region', name='Choose payment method')).to_have_count(0)
+    page.get_by_role('link', name='Back to card plans').click()
+    for query, label, price in [('', '1 card', '$49.00'), ('&quantity=100', '100 cards', '$4,900.00')]:
+        page.goto(origin + '/dashboard/cards?buy=virtual-card' + query)
+        summary = page.get_by_role('complementary').filter(has_text='Issuance fee')
+        expect(summary).to_contain_text(label)
+        expect(summary).to_contain_text(price)
     page.goto(origin + '/dashboard/cards')
     plans = page.get_by_role('button', name='Get a new card', exact=True)
     expect(plans).to_have_count(3)
@@ -168,7 +192,20 @@ def check(browser, width, height):
     page.get_by_role('link', name='Open my cards').click()
     expect(page.locator('#owned-cards')).to_contain_text('Active')
     page.goto(origin + '/dashboard/cards?step=network')
-    page.get_by_placeholder('0.00').fill('1000')
+    amount = page.get_by_label('Amount in USDT')
+    confirm = page.get_by_role('button', name='Confirm simulated top up')
+    for raw in ['10.123', '1,000.00', '0', '21474836.48']:
+        amount.fill(raw)
+        expect(amount).to_have_attribute('aria-invalid', 'true')
+        expect(page.locator('#funding-amount-error')).to_be_visible()
+        expect(confirm).to_be_disabled()
+        expect(page.get_by_text('—', exact=True)).to_be_visible()
+    for raw in ['10.50', '10,50']:
+        amount.fill(raw)
+        expect(confirm).to_be_enabled()
+        expect(page.get_by_text('3% · $0.32')).to_be_visible()
+        expect(page.get_by_text('$10.18')).to_be_visible()
+    amount.fill('1000,00')
     expect(page.get_by_text('3% · $30.00')).to_be_visible()
     expect(page.get_by_text('$970.00')).to_be_visible()
     page.get_by_role('button', name='Confirm simulated top up').click()

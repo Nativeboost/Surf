@@ -84,6 +84,7 @@
 
 .description {
   margin: 6px 0 20px;
+  overflow-wrap: anywhere;
   text-align: center;
   color: #5d6271;
   font-size: 14px;
