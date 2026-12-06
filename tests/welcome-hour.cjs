@@ -12,12 +12,12 @@ Object.assign(process.env, {
   APP_KEYS: secret() + ',' + secret(), ADMIN_JWT_SECRET: secret(),
   API_TOKEN_SALT: secret(), TRANSFER_TOKEN_SALT: secret(), JWT_SECRET: secret(),
   ENCRYPTION_KEY: secret(), STRAPI_TELEMETRY_DISABLED: 'true',
-  SURF_WELCOME_PREVIEW_TO: 'preview@example.test',
 });
 const { createStrapi } = require('@strapi/core');
 const { queueWelcome, deliverPendingWelcomes } = require('../dist/src/customer/welcome');
 const start = () => createStrapi({ appDir: process.cwd(), distDir: path.resolve('dist') }).load();
 async function run() {
+  delete process.env.SURF_WELCOME_PREVIEW_TO;
   let app = await start();
   const messages = [];
   const realClock = Date.now;
@@ -29,6 +29,7 @@ async function run() {
   }
   try {
     intercept();
+    process.env.SURF_WELCOME_PREVIEW_TO = 'preview@example.test';
     assert.equal(app.cron.jobs.filter(job => job.name === 'customerWelcomeDelivery').length, 1);
     const account = await app.db.query('plugin::users-permissions.user').create({
       data: { email: 'first@example.test', username: 'first', provider: 'local', confirmed: true },
@@ -46,8 +47,10 @@ async function run() {
     assert.ok(!messages[0].html.includes('Customer ID:'));
     Date.now = realClock;
     await app.destroy();
+    delete process.env.SURF_WELCOME_PREVIEW_TO;
     app = await start();
     intercept();
+    process.env.SURF_WELCOME_PREVIEW_TO = 'preview@example.test';
     Date.now = () => +new Date(row.createdAt) + 3601000;
     await deliverPendingWelcomes({ strapi: app });
     await deliverPendingWelcomes({ strapi: app });

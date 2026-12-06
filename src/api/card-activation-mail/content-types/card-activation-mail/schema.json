@@ -1,0 +1,14 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_card_activation_mails",
+  "info": { "singularName": "card-activation-mail", "pluralName": "card-activation-mails", "displayName": "Test card activation delivery" },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": { "content-manager": { "visible": false }, "content-type-builder": { "visible": false } },
+  "attributes": {
+    "reference": { "type": "string", "required": true, "unique": true, "column": { "unique": true }, "private": true },
+    "customer": { "type": "integer", "required": true, "private": true },
+    "product": { "type": "string", "required": true, "private": true },
+    "state": { "type": "enumeration", "enum": ["pending","sending","sent","review"], "default": "pending", "required": true },
+    "attempts": { "type": "integer", "default": 0 }, "retryAt": { "type": "datetime" }, "sentAt": { "type": "datetime" }
+  }
+}
