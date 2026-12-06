@@ -1,102 +1,96 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth/useAuth.js'
+import { HeroVisual } from '../components/HomeSections.jsx'
 import HomePage from './HomePage.jsx'
 import styles from './LoginModalPreviewPage.module.css'
 
-function Brand() {
-  return (
-    <Link className={styles.brand} to="/" aria-label="Surf Card home">
-      <img src="/images/surf-card-mark.png" alt="" width="30" height="30" />
-      <span>Surf Card</span>
-    </Link>
-  )
-}
+export default function LoginModalPreviewPage({ step = 'email', intent }) {
+  const navigate = useNavigate()
+  const { requestEmailCode, confirmEmailCode } = useAuth()
+  const [email, setEmail] = useState('')
+  const [pending, setPending] = useState(null)
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const active = Boolean(intent)
+  const signup = intent === 'register'
+  const codeStep = Boolean(pending) || step === 'code'
+  const title = codeStep ? 'Enter the code' : signup ? 'Create your Surf Card account' : 'Log in to Surf Card'
 
-function CloseMark() {
-  return (
-    <span className={styles.closeMark} aria-hidden="true">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
-        <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-      </svg>
-    </span>
-  )
-}
-
-function EmailStep() {
-  return (
-    <div className={styles.formContent}>
-      <h1 className={styles.title} id="preview-email-title">Log in to Surf Card</h1>
-      <p className={styles.description}>We’ll send a one-time code to your email.</p>
-      <label className={styles.label} htmlFor="preview-email">Email</label>
-      <input
-        className={styles.input}
-        id="preview-email"
-        type="email"
-        value=""
-        placeholder="you@example.com"
-        readOnly
-        aria-readonly="true"
-      />
-      <button className={styles.primaryButton} type="button" disabled>Continue</button>
-      <button className={styles.googleButton} type="button" disabled>
-        <span className={styles.googleMark} aria-hidden="true">G</span>
-        <span>Google</span>
-      </button>
-      <p className={styles.terms}>
-        By continuing, you agree to our <Link to="/terms-and-conditions">Terms of Service</Link> and{' '}
-        <Link to="/privacy-policy">Privacy Policy</Link>.
-      </p>
-    </div>
-  )
-}
-
-function CodeStep() {
-  return (
-    <div className={`${styles.formContent} ${styles.formContentCode}`}>
-      <h1 className={styles.title} id="preview-code-title">Enter the code</h1>
-      <p className={styles.description}>Enter the 6-digit code from your email.</p>
-      <span className={styles.label}>Verification code</span>
-      <div className={styles.codeFields} role="group" aria-label="Six digit verification code preview">
-        {Array.from({ length: 6 }, (_, index) => (
-          <input
-            className={styles.codeInput}
-            key={index}
-            aria-label={`Digit ${index + 1}`}
-            value=""
-            placeholder="–"
-            readOnly
-            aria-readonly="true"
-          />
-        ))}
-      </div>
-      <button className={styles.primaryButton} type="button" disabled>Log in</button>
-      <Link className={styles.changeEmail} to="/login-modal-preview">Change email</Link>
-    </div>
-  )
-}
-
-export default function LoginModalPreviewPage({ step = 'email' }) {
-  const codeStep = step === 'code'
+  async function submit(event) {
+    event.preventDefault()
+    if (!active || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const address = email.trim().toLowerCase()
+      if (codeStep) await confirmEmailCode(address, pending.challenge, code)
+      else setPending(await requestEmailCode(address))
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div className={styles.page}>
-      <div className={styles.background} aria-hidden="true" inert>
-        <HomePage />
-      </div>
+      <div className={styles.background} aria-hidden="true" inert><HomePage /></div>
       <div className={styles.overlay}>
-        <section
-          className={styles.modal}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={codeStep ? 'preview-code-title' : 'preview-email-title'}
-        >
+        <section className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="modal-auth-title"
+          onKeyDown={event => {
+            if (event.key === 'Escape') navigate('/')
+          }}>
           <div className={styles.formSide}>
-            <Brand />
-            {codeStep ? <CodeStep /> : <EmailStep />}
+            <Link className={styles.brand} to="/" aria-label="Surf Card home">
+              <img src="/images/surf-card-mark.png" alt="" width="30" height="30" /><span><strong>Surf</strong> Card</span>
+            </Link>
+            <form key={codeStep ? 'code' : 'email'} onSubmit={submit}
+              className={[styles.formContent, codeStep && styles.formContentCode].filter(Boolean).join(' ')}>
+              <h1 className={styles.title} id="modal-auth-title">{title}</h1>
+              <p className={styles.description}>{codeStep ? 'Enter the 6-digit code from your email.' : 'We’ll send a one-time code to your email.'}</p>
+              {codeStep ? <>
+                <label className={styles.label} htmlFor="modal-code">Verification code</label>
+                <div className={styles.codeFields}>
+                  {Array.from({ length: 6 }, (_, index) =>
+                    <span key={index} aria-hidden="true" data-current={index === Math.min(code.length, 5)} className={styles.codeInput}>{code[index] || '–'}</span>)}
+                  <input id="modal-code" className={styles.codeEntry} autoFocus={active} readOnly={!active}
+                    inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" required
+                    value={code} onChange={event => setCode(event.target.value.replace(/[^0-9]/g, ''))} />
+                </div>
+              </> : <>
+                <label className={styles.label} htmlFor="modal-email">Email</label>
+                <input id="modal-email" className={styles.input} autoFocus={active} type="email" autoComplete="email"
+                  required placeholder="you@example.com" value={email} readOnly={!active}
+                  onChange={event => setEmail(event.target.value)} />
+              </>}
+              {error && <p role="alert" className={styles.description}>{error}</p>}
+              <button type="submit" className={styles.primaryButton} disabled={!active || busy || (codeStep && code.length !== 6)}>
+                {codeStep ? (signup ? 'Create account' : 'Log in') : 'Continue'}
+              </button>
+              {codeStep ? (active
+                ? <button className={styles.changeEmail} type="button" disabled={busy}
+                    onClick={() => {setPending(null); setCode(''); setError('')}}>Change email</button>
+                : <Link className={styles.changeEmail} to="/login-modal-preview">Change email</Link>)
+                : <>
+                  <button className={styles.googleButton} type="button" disabled>
+                    <span className={styles.googleMark} aria-hidden="true">G</span>Google
+                  </button>
+                  <p className={styles.terms}>By continuing, you agree to our <Link to="/terms-and-conditions">Terms of Service</Link> and{' '}
+                    <Link to="/privacy-policy">Privacy Policy</Link>.</p>
+                </>}
+              {active && import.meta.env.VITE_DESIGN_PREVIEW === true && (
+                <small className={styles.previewNote}>{codeStep ? 'Preview code: ' + pending.previewCode : 'Design preview · No email will be sent.'}</small>
+              )}
+            </form>
           </div>
-          <div className={styles.visual} aria-hidden="true">
-            <img src="/images/login-modal-illustration.jpeg" alt="" />
-          </div>
-          <CloseMark />
+          <div className={styles.visual} aria-hidden="true"><HeroVisual embedded /></div>
+          <Link className={styles.closeMark} to="/" aria-label="Close dialog">
+            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
+              <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </Link>
         </section>
       </div>
     </div>
