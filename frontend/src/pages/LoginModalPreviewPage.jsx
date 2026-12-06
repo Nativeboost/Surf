@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth.js'
+import { HeroVisual } from '../components/HomeSections.jsx'
 import HomePage from './HomePage.jsx'
 import styles from './LoginModalPreviewPage.module.css'
 
@@ -43,19 +44,17 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
           }}>
           <div className={styles.formSide}>
             <Link className={styles.brand} to="/" aria-label="Surf Card home">
-              <img src="/images/surf-card-mark.png" alt="" width="30" height="30" /><span>Surf Card</span>
+              <img src="/images/surf-card-mark.png" alt="" width="30" height="30" /><span><strong>Surf</strong> Card</span>
             </Link>
             <form key={codeStep ? 'code' : 'email'} onSubmit={submit}
               className={[styles.formContent, codeStep && styles.formContentCode].filter(Boolean).join(' ')}>
               <h1 className={styles.title} id="modal-auth-title">{title}</h1>
-              <p className={styles.description}>{active
-                ? (codeStep ? 'Preview code: ' + pending.previewCode : 'Design preview. Use a sample email. No email will be sent.')
-                : (codeStep ? 'Enter the 6-digit code from your email.' : 'We’ll send a one-time code to your email.')}</p>
+              <p className={styles.description}>{codeStep ? 'Enter the 6-digit code from your email.' : 'We’ll send a one-time code to your email.'}</p>
               {codeStep ? <>
                 <label className={styles.label} htmlFor="modal-code">Verification code</label>
                 <div className={styles.codeFields}>
                   {Array.from({ length: 6 }, (_, index) =>
-                    <span key={index} aria-hidden="true" className={styles.codeInput}>{code[index] || '–'}</span>)}
+                    <span key={index} aria-hidden="true" data-current={index === Math.min(code.length, 5)} className={styles.codeInput}>{code[index] || '–'}</span>)}
                   <input id="modal-code" className={styles.codeEntry} autoFocus={active} readOnly={!active}
                     inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" required
                     value={code} onChange={event => setCode(event.target.value.replace(/[^0-9]/g, ''))} />
@@ -81,9 +80,12 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
                   <p className={styles.terms}>By continuing, you agree to our <Link to="/terms-and-conditions">Terms of Service</Link> and{' '}
                     <Link to="/privacy-policy">Privacy Policy</Link>.</p>
                 </>}
+              {active && import.meta.env.VITE_DESIGN_PREVIEW === true && (
+                <small className={styles.previewNote}>{codeStep ? 'Preview code: ' + pending.previewCode : 'Design preview · No email will be sent.'}</small>
+              )}
             </form>
           </div>
-          <div className={styles.visual} aria-hidden="true"><img src="/images/login-modal-illustration.jpeg" alt="" /></div>
+          <div className={styles.visual} aria-hidden="true"><HeroVisual embedded /></div>
           <Link className={styles.closeMark} to="/" aria-label="Close dialog">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none">
               <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />

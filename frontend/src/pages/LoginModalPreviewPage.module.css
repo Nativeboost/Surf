@@ -20,12 +20,12 @@
 .modal {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 0.74fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 3fr) minmax(0, 4fr);
   width: min(880px, calc(100vw - 40px));
-  min-height: 432px;
+  min-height: min(464px, calc(100dvh - 48px));
   max-height: calc(100dvh - 48px);
-  padding: 8px;
-  overflow: hidden;
+  padding: 10px;
+  overflow-y: auto;
   border-radius: 24px;
   background: #ffffff;
   box-shadow: 0 24px 80px rgba(8, 12, 28, 0.22);
@@ -35,7 +35,7 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  padding: 16px 24px 16px 24px;
+  padding: 18px 34px 18px 24px;
 }
 
 .brand {
@@ -44,11 +44,11 @@
   align-items: center;
   align-self: center;
   gap: 4px;
-  margin: 0 0 28px;
+  margin: 0 0 30px;
   color: #151824;
   font-family: 'Montserrat', sans-serif;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
 }
@@ -69,22 +69,24 @@
 }
 
 .formContentCode {
-  padding-top: 14px;
+  padding-top: 40px;
 }
 
 .title {
   margin: 0;
   color: #11141d;
-  font-size: 24px;
+  font-size: 28px;
   font-weight: 700;
+  text-align: center;
   letter-spacing: -0.045em;
   line-height: 1.18;
 }
 
 .description {
-  margin: 5px 0 20px;
+  margin: 6px 0 20px;
+  text-align: center;
   color: #5d6271;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.45;
 }
 
@@ -92,13 +94,13 @@
   display: block;
   margin: 0 0 6px;
   color: #181e2c;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .input {
   width: 100%;
-  height: 44px;
+  height: 48px;
   padding: 0 13px;
   border: 1px solid #dedfe8;
   border-radius: 8px;
@@ -118,7 +120,7 @@
 .googleButton {
   display: inline-flex;
   width: 100%;
-  height: 44px;
+  height: 48px;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
@@ -129,14 +131,14 @@
 }
 
 .primaryButton {
-  margin-top: 12px;
+  margin-top: 14px;
   color: #ffffff;
   background: #5144e8;
 }
 
 .googleButton {
   gap: 9px;
-  margin-top: 12px;
+  margin-top: 14px;
   border: 1px solid #dfe1e9;
   color: #181e2c;
   background: #ffffff;
@@ -157,7 +159,7 @@
 .terms {
   margin: 15px 0 0;
   color: #666a78;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.5;
   text-align: center;
 }
@@ -169,19 +171,20 @@
   text-underline-offset: 2px;
 }
 
-.visual {
-  min-width: 0;
-  overflow: hidden;
-  border-radius: 18px;
-  background: #f4f4ff;
+.previewNote {
+  margin-top: 10px;
+  text-align: center;
+  color: #565c71;
+  font-size: 12px;
 }
 
-.visual img {
-  width: 100%;
-  height: 100%;
-  min-height: 416px;
-  object-fit: cover;
-  object-position: center;
+.visual {
+  display: grid;
+  min-width: 0;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 16px;
+  background: linear-gradient(160deg, #eaebff, #f8f9ff);
 }
 
 .closeMark {
@@ -203,13 +206,13 @@
 .codeFields {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 6px;
+  gap: 8px;
 }
 
 .codeInput {
   width: 100%;
   min-width: 0;
-  height: 44px;
+  height: 48px;
   padding: 0;
   border: 1px solid #dedfe8;
   border-radius: 7px;
@@ -221,7 +224,8 @@
   text-align: center;
 }
 
-.codeInput:first-child {
+.codeFields:has(input:read-only) .codeInput[data-current="true"],
+.codeFields:focus-within .codeInput[data-current="true"] {
   border-color: #6c53f5;
   box-shadow: 0 0 0 1px rgba(108, 83, 245, 0.12);
 }
@@ -295,4 +299,3 @@
   opacity: 0;
   cursor: text;
 }
-.codeFields:focus-within { outline: 2px solid #6c53f5; outline-offset: 3px; border-radius: 7px; }

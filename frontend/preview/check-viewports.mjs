@@ -18,10 +18,25 @@ try {
       console.log(width, name, await page.evaluate(() => ({ viewport: innerWidth, contentWidth: document.documentElement.scrollWidth })))
       await page.screenshot({path: 'screenshots/' + width + '-' + name + '.png'})
     }
+    async function checkHero(dialog) {
+      const phone = dialog.locator('img[src="/images/hero-phone-frame.png"]')
+      assert.equal(await phone.count(), 1)
+      assert.equal(await phone.isVisible(), width >= 768)
+      if (width >= 768) {
+        const layers = dialog.locator('div[aria-hidden="true"] img')
+        assert.equal(await layers.count(), 6)
+        await layers.evaluateAll(images => Promise.all(images.map(image => image.decode())))
+        const panel = await phone.locator('../..').boundingBox()
+        const frame = await phone.boundingBox()
+        assert.ok(frame.x >= panel.x && frame.x + frame.width <= panel.x + panel.width + 1)
+      }
+    }
     await page.goto('http://127.0.0.1:4173/')
     await page.getByRole('link', {name:'Log in', exact:true}).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('heading', {name:'Log in to Surf Card'}).waitFor()
+    await checkHero(dialog)
+    await capture('login')
     await dialog.getByRole('link', {name:'Close dialog'}).click()
     await page.getByRole('link', {name:'Sign up', exact:true}).click()
     await dialog.getByRole('heading', {name:'Create your Surf Card account'}).waitFor()
@@ -43,6 +58,7 @@ try {
     await page.goto('http://127.0.0.1:4173/dashboard/cards')
     await dialog.getByLabel('Email', {exact:true}).fill('sample@example.invalid')
     await dialog.getByRole('button', {name:'Continue'}).click()
+    await checkHero(dialog)
     await capture('verification')
     await dialog.getByLabel('Verification code').fill('123456')
     await dialog.getByRole('button', {name:'Log in'}).click()

@@ -26,9 +26,9 @@ const defaultToasts = [
   { src: '/images/toast-meta-ads.png', alt: 'Meta Ads payment -$320.00', slot: 'br' },
 ]
 
-function HeroVisual({ toasts = defaultToasts }) {
+export function HeroVisual({ toasts = defaultToasts, embedded = false }) {
   return (
-    <div className={styles.hero__composite} aria-hidden="true">
+    <div className={embedded ? styles.hero__compositeEmbedded : styles.hero__composite} aria-hidden="true">
       <img className={styles.hero__worldDots} src="/images/hero-world-dots.png" alt="" />
       <img className={styles.hero__phoneFrame} src="/images/hero-phone-frame.png" alt="" />
       {toasts.map((toast) => (
