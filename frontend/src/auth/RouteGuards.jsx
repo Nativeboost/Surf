@@ -1,6 +1,9 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from './useAuth.js'
+import { lazy, Suspense } from 'react'
 import styles from '../pages/AuthPages.module.css'
+
+const AccountStore = lazy(() => import('../account/AccountStore.jsx'))
 
 function CheckingSession() {
   return (
@@ -16,7 +19,7 @@ export function RequireAuth() {
   const location = useLocation()
   if (!ready) return <CheckingSession />
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />
-  return <Outlet />
+  return <Suspense fallback={<CheckingSession />}><AccountStore key={user.id}><Outlet /></AccountStore></Suspense>
 }
 
 export function GuestOnly() {

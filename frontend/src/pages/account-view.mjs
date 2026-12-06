@@ -1,4 +1,4 @@
-export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page }) {
+export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory }) {
   const h = React.createElement;
   const { accessToken, user, withAccessToken } = useIdentity();
   const legacyToken = withAccessToken ? null : accessToken;
@@ -6,20 +6,31 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   const query = new URLSearchParams(loc.search);
   const shop = '/dashboard/cards';
   const login = '/dashboard/email-code?next=dashboard';
-  const [account, setAccount] = React.useState(null);
+  const [legacyAccount, setAccount] = React.useState(null);
+  const account = portfolio ? portfolio.currentData : legacyAccount;
+  const managed = Boolean(portfolio);
+  const mounted = React.useRef(false);
+  React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [invoice, setInvoice] = React.useState(null);
-  const [error, setError] = React.useState('');
+  const [actionError, setError] = React.useState('');
+  const updatedAt = portfolio?.fulfilledTimeStamp && new Date(portfolio.fulfilledTimeStamp).toLocaleTimeString();
+  const error = actionError || (portfolio?.isError && (account ? 'Could not refresh. Showing the last known balance.' : 'Could not load your account.'));
   const [busy, setBusy] = React.useState(false);
   const [amount, setAmount] = React.useState('');
   const [clock, setClock] = React.useState(Date.now);
   const [reload, setReload] = React.useState(0);
   const lock = React.useRef(false);
+  const settled = React.useRef(null);
   const invoiceId = query.get('invoice');
   const buy = query.get('buy');
   const funding = query.has('fund') || query.get('step') === 'network';
   const currency = cents => (cents / 100).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
   const cardKey = card => card.saleReference + '/' + card.cardNumber;
-  const link = (text, href, className) => h('a', {href,className}, text);
+  const routeLink = (href, className, ...children) => Link && !href.startsWith('#')
+    ? h(Link,{to:href,className},...children) : h('a',{href,className},...children);
+  const link = (text, href, className) => routeLink(href,className,text);
+  const go = href => { if (mounted.current) navigate ? navigate(href) : location.assign(href); };
+  const retry = () => { portfolio?.refetch(); setReload(x=>x+1); };
   const api = React.useCallback(async (action, body = {}, signal) => {
     const send = async token => {
       const response = await fetch('/dashboard/account-api/' + action, {
@@ -33,35 +44,53 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       return response;
     };
     const res = withAccessToken ? await withAccessToken(send) : await send(legacyToken);
-    if (!res.ok) throw Error(res.status === 404 ? 'This card or invoice is unavailable in this account.' :
-      res.status === 422 ? 'The amount, rate or invoice has changed. Refresh and try again.' : 'Could not load your account. Please try again.');
+    if (!res.ok) throw Object.assign(new Error(res.status === 404 ? 'This card or invoice is unavailable in this account.' :
+      res.status === 422 ? 'The amount, rate or invoice has changed. Refresh and try again.' : 'Could not load your account. Please try again.'), {status:res.status});
     return res.json();
   }, [withAccessToken, legacyToken]);
   React.useEffect(() => {
+    if (managed) return;
     const ac = new AbortController();
     setAccount(null); setError(''); setAmount('');
     api('portfolio', {}, ac.signal).then(data => { if (!ac.signal.aborted) setAccount(data); })
       .catch(e => { if (!ac.signal.aborted) setError(e.message); });
     return () => ac.abort();
-  }, [api, user.id, reload, loc.search, page]);
+  }, [api, user.id, reload, loc.search, page, managed]);
   React.useEffect(() => {
     setInvoice(null);
     if (!invoiceId) return;
     const ac = new AbortController();
-    let poll;
+    let poll, reading = false, terminal = false;
     async function update() {
+      if (reading || terminal || ac.signal.aborted || document.hidden) return;
+      clearTimeout(poll);
+      reading = true;
+      let delay = 10000;
       try {
         const data = await api('view', {reference:invoiceId}, ac.signal);
         if (ac.signal.aborted) return;
         setInvoice(data); setError('');
-        if (['awaiting','checking'].includes(data.state)) poll = setTimeout(update, 10000);
+        terminal = !['awaiting','checking'].includes(data.state);
+        if (data.state === 'paid' && settled.current !== invoiceId) {
+          settled.current = invoiceId;
+          onAccountChanged?.();
+        }
       } catch(e) {
-        if (!ac.signal.aborted) {setError(e.message); poll = setTimeout(update,15000);}
+        if (!ac.signal.aborted) setError(e.message);
+        delay = 15000;
+      } finally {
+        reading = false;
+        if (!ac.signal.aborted && !terminal && !document.hidden) poll = setTimeout(update,delay);
       }
     }
+    function visibility() {
+      clearTimeout(poll);
+      if (!document.hidden) update();
+    }
     update();
-    return () => {ac.abort(); clearTimeout(poll);};
-  }, [api, invoiceId, reload]);
+    document.addEventListener('visibilitychange',visibility);
+    return () => {ac.abort(); clearTimeout(poll); document.removeEventListener('visibilitychange',visibility);};
+  }, [api, invoiceId, reload, onAccountChanged]);
   React.useEffect(() => {
     if (invoice?.state !== 'awaiting') return;
     const timer = setInterval(() => setClock(Date.now()),1000);
@@ -84,7 +113,19 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     const key = 'surf.pending.' + user.id + '.' + action + '.' + JSON.stringify(body);
     const nonce = sessionStorage.getItem(key) || crypto.randomUUID().replaceAll('-','');
     sessionStorage.setItem(key,nonce);
-    const result = await api(action,{...body,nonce});
+    let result;
+    try {
+      result = await api(action,{...body,nonce});
+    } catch (e) {
+      if (action === 'fund' && managed && e.status === 422 && mounted.current) {
+        await portfolio.refetch();
+        throw new Error('Review the current amount and fee before confirming again.');
+      }
+      if (action !== 'fund' || !managed || (e.status && e.status < 500) || !mounted.current) throw e;
+      const status = await api('portfolio',{view:'fund-status',nonce});
+      if (!status.receipt) throw e;
+      result = status.receipt;
+    }
     sessionStorage.removeItem(key);
     return result;
   }
@@ -99,7 +140,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     h('div',{className:C.summaryCard__fee},h('span',null,valueLabel),h('strong',null,value)),
     note && h('p',{className:C.summaryCard__note},note),
     link('← Back to cards',shop,C.backBtn));
-  const iconLink = (text,name,href) => h('a',{href,className:H.actionCircle},h('span',{className:H.actionCircle__icon},h(Icon,{name,size:20})),h('span',null,text));
+  const iconLink = (text,name,href) => routeLink(href,H.actionCircle,h('span',{className:H.actionCircle__icon},h(Icon,{name,size:20})),h('span',null,text));
   const [openCard, setOpenCard] = React.useState(undefined);
   const [showActivity, setShowActivity] = React.useState(false);
   const transactions = card => [
@@ -107,8 +148,9 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       .map(r => ({id:r.reference, label:'Top up', date:r.createdAt, amount:'+$'+currency(r.creditedCents)})),
     {id:cardKey(card), label:'Card activated', date:card.activeSince, amount:'—'},
   ];
-  function activityRows(items) {
-    return h('div',{className:H.txSection},h('div',{className:H.txSection__head},h('h3',null,'Last transactions')),
+  const [activityCard, setActivityCard] = React.useState(null);
+  function activityRows(items, heading = 'Last transactions') {
+    return h('div',{className:H.txSection},h('div',{className:H.txSection__head},h('h3',null,heading)),
       items.map(item => h('div',{key:item.id,className:H.txRow},
         h('div',null,h('p',{className:H.txRow__title},item.label),h('p',{className:H.txRow__date},new Date(item.date).toLocaleDateString())),
         h('span',{className:H.txRow__amount},item.amount))));
@@ -125,7 +167,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         h('button',{...offline,className:H.walletBox__btn},'Get code')),
       h('div',{className:H.quickActions},link('Top up',shop+'?fund='+encodeURIComponent(cardKey(card)),H.quickBtn),
         h('button',{...offline,className:H.quickBtn},'Freeze card'),
-        link('Activity','#'+activityId,H.quickBtn),
+        FundingHistory ? h('button',{type:'button',className:H.quickBtn,'aria-expanded':activityCard===cardKey(card),onClick:()=>setActivityCard(activityCard===cardKey(card)?null:cardKey(card))},'Activity') : link('Activity','#'+activityId,H.quickBtn),
         h('button',{...offline,className:H.quickBtn+' '+H['quickBtn--danger']},'Deactivate')),
       h('div',{className:H.requisiteBox},h('div',{className:H.requisiteBox__head},h('span',null,'Requisite'),
         h('button',{...offline,className:H.showBtn},'Show')),
@@ -133,7 +175,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         h('div',{className:H.requisiteBox__row},field('VALID UNTIL','•• / ••'),field('CVV','•••'))),
       h('dl',{className:H.termsList},term('Top up fee',card.retailBps == null ? '—' : card.retailBps/100+'%'),
         term('Card maintenance','$0'),term('1 transaction limit','—'),term('Daily limit','—')),
-      h('div',{id:activityId},activityRows(transactions(card))));
+      h('div',{id:activityId},FundingHistory ? activityCard===cardKey(card) && h(FundingHistory,{key:cardKey(card),card,currency,renderRows:activityRows}) : activityRows(transactions(card))));
   }
   function cardList(cards, catalog = false) {
     const selected = openCard === undefined ? cardKey(cards[Math.min(cards.length-1,1)]) : openCard;
@@ -159,11 +201,12 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         onClick:()=>setShowActivity(Boolean(index))},label))),
       h('section',{className:H.balanceCard,'aria-label':'Total Balance'},
         h('p',{className:H.balanceCard__label},'Total Balance'),h('p',{className:H.balanceCard__amount},currency(account.balanceCents),' ',h('span',null,'USD')),
+        updatedAt && h('small',null,'Updated '+updatedAt),
         h('p',{className:H.balanceCard__sub},cards.length+' '+(cards.length===1?'card':'cards')),
         h('div',{className:H.balanceCard__actions},iconLink('Get a card','card',shop),iconLink('Add money','wallet',shop+'?step=network'),
           h('button',{type:'button',className:H.actionCircle,'aria-expanded':showActivity,onClick:()=>setShowActivity(v=>!v)},
             h('span',{className:H.actionCircle__icon},h(Icon,{name:'repeat',size:20})),h('span',null,'Activity')))),
-      showActivity && (cards.length ? activityRows(cards.flatMap(transactions).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))) : h('p',null,'No transactions yet.')),
+      showActivity && (cards.length && FundingHistory ? h(FundingHistory,{cards,currency,renderRows:activityRows}) : cards.length ? activityRows(cards.flatMap(transactions).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))) : h('p',null,'No transactions yet.')),
       showActivity ? null : cards.length ? cardList(cards) : h('section',{className:H.emptyState},h('img',{src:'/images/cta-cards-overlay.png',alt:'Surf Card virtual and physical cards',className:H.emptyState__cards}),
         h('h2',{className:H.emptyState__title},'Get your first card'),h('p',{className:H.emptyState__text},link('Get a card to start paying with Surf Card.',shop,H.quickBtn))));
   }
@@ -186,9 +229,11 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
           amountError && h('p',{id:'funding-amount-error',role:'status'},amountError),
           row('Top up fee',card.retailBps == null ? 'Unavailable' : (card.retailBps/100)+'%'+(valid?' · $'+currency(fee):'')),
           row('Credit to card',valid?'$'+currency(cents-fee):'—'),
-          act('Confirm simulated top up',async()=>{
+          updatedAt && h('small',null,'Updated '+updatedAt),
+          act(busy?'Processing…':'Confirm simulated top up',async()=>{
             const saved=await submitOnce('fund',{saleReference:card.saleReference,cardNumber:card.cardNumber,grossCents:cents,retailBps:card.retailBps});
-            location.assign(shop+'?funded='+encodeURIComponent(saved.reference));
+            onAccountChanged?.();
+            go(shop+'?funded='+encodeURIComponent(saved.reference));
           },clsBtn,!valid || cents<=fee))));
   }
   function checkout() {
@@ -208,7 +253,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     const sim=invoice?.mode==='simulation';
     const receive = async mode => {
       const d=await submitOnce(mode,{slug:buy,quantity});
-      location.assign(shop+'?invoice='+encodeURIComponent(d.reference));
+      go(shop+'?invoice='+encodeURIComponent(d.reference));
     };
     const simulation = {id:'simulation', asset:'USDT',network:'Simulation · No transfer',color:'#26a17b',symbol:'₮'};
     const methods = Networks.map(method => method.id==='usdt-trc20' ? {...method, network:'TRC-20 · TRON Nile testnet',badge:'Testnet'} :
@@ -243,7 +288,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         awaiting && h('div',{className:C.warningBox},h('strong',null,sim?'Simulated payment':'TRON Nile testnet only'),
           h('span',null,sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
         h('div',{className:C.waitingBar,role:'status'},state==='paid'?'Payment confirmed · Active · Sandbox':awaiting?'Waiting for payment confirmation':state==='checking'?'Checking final blocks':'Invoice expired'),
-        awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);setReload(x=>x+1);},clsBtn),
+        awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference;onAccountChanged?.();setReload(x=>x+1);},clsBtn),
         state==='paid' && link('Open my cards',shop+'#owned-cards',C.backBtn));
       body=h('div',{className:C.invoiceCol},selector,details);
     }
@@ -258,14 +303,14 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   if (page==='cards' && !funding && !invoiceId && !buy) {
     const owned = account?.cards.length ? cardList(account.cards,true) : null;
     return h(Catalog,{ownedCount:account?.cards.length??0,accountFooter:h('div',{'data-surf-owned':true},
-      error && h('p',{role:'alert'},error,' ',act('Retry',()=>setReload(x=>x+1))),
+      error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       query.has('funded') && account?.lastFundingReference===query.get('funded') && h('p',{role:'status'},'Top up recorded. Your card balance is up to date.'),
       owned)});
   }
   let content = null;
   if (account) content = page==='cards' && (invoiceId||buy) ? checkout() : page==='cards' && funding ? topup() : home();
   return h(Shell,null,h('div',{'data-surf-account':true},
-    error && h('p',{role:'alert'},error,' ',act('Retry',()=>setReload(x=>x+1))),
+    error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
     !account && !error && h('p',{role:'status'},'Loading your account…'),
     query.has('funded') && account?.lastFundingReference===query.get('funded') && h('p',{role:'status'},'Top up recorded. Your card balance is up to date.'),
     content));
