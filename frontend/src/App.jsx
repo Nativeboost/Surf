@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
-import AccountPage from './pages/AccountPage.jsx'
+import { lazy } from 'react'
 import HomePage from './pages/HomePage.jsx'
 import CardsForIGamingPage from './pages/CardsForIGamingPage.jsx'
 import VirtualCardPage from './pages/VirtualCardPage.jsx'
@@ -17,6 +17,8 @@ import {
   LoginPage,
   ResetPasswordPage,
 } from './pages/AuthPages.jsx'
+
+const AccountPage = lazy(() => import('./pages/AccountPage.jsx'))
 
 function AccountEntry({ signup = false }) {
   const [params] = useSearchParams()

@@ -1,2 +1,5 @@
 /*
   X-Surf-UI: source-v1
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
