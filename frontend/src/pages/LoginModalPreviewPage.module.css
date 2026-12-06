@@ -285,3 +285,14 @@
     gap: 4px;
   }
 }
+
+.codeFields { position: relative; }
+.codeFields > span { display: grid; place-items: center; }
+.codeEntry {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: text;
+}
+.codeFields:focus-within { outline: 2px solid #6c53f5; outline-offset: 3px; border-radius: 7px; }

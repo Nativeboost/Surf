@@ -79,6 +79,19 @@ export function AuthProvider({ children }) {
     return { requiresEmailConfirmation: true, user: result?.user || null }
   }, [saveSession])
 
+  const requestEmailCode = useCallback(email =>
+    strapiRequest('/api/auth/email-code/request', { method: 'POST', body: { email } }), [])
+
+  const confirmEmailCode = useCallback(async (email, challenge, code) => {
+    const verified = await strapiRequest('/api/auth/email-code/verify', {
+      method: 'POST', body: { email, challenge, code },
+    })
+    const session = await restoreSessionFromCookie()
+    if (!session || verified.customerId !== 'surf-account-' + session.user.id)
+      throw new Error('Could not restore the verified session.')
+    saveSession(session.token, session.user)
+  }, [saveSession])
+
   const forgotPassword = useCallback(async (email) => {
     return strapiRequest('/api/auth/forgot-password', {
       method: 'POST',
@@ -147,7 +160,8 @@ export function AuthProvider({ children }) {
     resetPassword,
     logout,
     authenticatedRequest,
-  }), [user, accessToken, ready, login, register, forgotPassword, resetPassword, logout, authenticatedRequest])
+    requestEmailCode, confirmEmailCode,
+  }), [user, accessToken, ready, login, register, forgotPassword, resetPassword, logout, authenticatedRequest, requestEmailCode, confirmEmailCode])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

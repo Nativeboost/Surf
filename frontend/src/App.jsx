@@ -105,8 +105,10 @@ export default function App() {
       />
 
       <Route element={<GuestOnly />}>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/login" element={import.meta.env.VITE_DESIGN_PREVIEW === true
+          ? <LoginModalPreviewPage key="login" intent="login" /> : <LoginPage />} />
+        <Route path="/register" element={import.meta.env.VITE_DESIGN_PREVIEW === true
+          ? <LoginModalPreviewPage key="register" intent="register" /> : <RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
       </Route>

@@ -20,8 +20,15 @@ export function RequireAuth() {
 }
 
 export function GuestOnly() {
+  const location = useLocation()
   const { user, ready } = useAuth()
   if (!ready) return <CheckingSession />
-  if (user) return <Navigate to="/dashboard" replace />
+  if (user) {
+    const from = location.state?.from
+    const to = from && /^\/dashboard(?:\/|$)/.test(from.pathname)
+      ? { pathname: from.pathname, search: from.search, hash: from.hash }
+      : '/dashboard'
+    return <Navigate to={to} replace />
+  }
   return <Outlet />
 }
