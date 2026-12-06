@@ -27,13 +27,34 @@
       action.href = '/dashboard/cards';
     }
   }
+  function updateMarkets() {
+    const section = document.querySelector('#markets');
+    const heading = section?.querySelector('#exchange-title');
+    const accent = heading?.querySelector('span');
+    const label = section?.querySelector('p[class*="_sectionLabel_"] span:last-child');
+    const description = section?.querySelector('p[class*="exchange__description"]');
+    const currencies = section?.querySelector('ul[aria-label="Supported currencies"]');
+    if (!label || !accent || !description || !currencies) return;
+    if (label.textContent.trim() !== 'Exchange') return;
+    label.textContent = 'Cross-border payments';
+    heading.replaceChildren('Pay for business ', accent);
+    accent.textContent = 'across borders';
+    description.textContent = 'Use a virtual crypto card where your merchant accepts it. Check your billing currency and supported funding network before you start.';
+    for (const item of currencies.children) {
+      if (['BTC', 'ETH', 'TRC-20', 'ERC-20'].includes(item.textContent.trim())) {
+        item.hidden = true;
+        item.style.display = 'none';
+      }
+    }
+  }
   const refreshPricing = () => document.querySelectorAll(pricingCard).forEach(updatePlan);
   new MutationObserver(records => {
-    if (records.some(record => Array.from(record.addedNodes).some(node =>
-      node.nodeType === Node.ELEMENT_NODE && (node.matches(pricingCard) || node.querySelector(pricingCard) || node.closest(pricingCard))
-    ))) refreshPricing();
+    const added = records.flatMap(record => Array.from(record.addedNodes)).filter(node => node.nodeType === Node.ELEMENT_NODE);
+    if (added.some(node => node.matches(pricingCard) || node.querySelector(pricingCard) || node.closest(pricingCard))) refreshPricing();
+    if (added.some(node => node.matches('#markets') || node.querySelector('#markets') || node.closest('#markets'))) updateMarkets();
   }).observe(document.body, { childList: true, subtree: true });
   refreshPricing();
+  updateMarkets();
 
   // Pages uses client-side links. Request the registration document for a normal Sign up click.
   document.addEventListener('click', event => {
