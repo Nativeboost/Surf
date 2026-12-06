@@ -1,3 +1,4 @@
+import { deliverActivationMails } from './activation-mail';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -102,6 +103,7 @@ export async function deliverPendingWelcomes({ strapi }: { strapi: Core.Strapi }
 export function scheduleWelcomeDelivery(strapi: Core.Strapi) {
   if (!strapi.config.get('server.cron.enabled', false)) return;
   strapi.cron.add({
+    customerActivationDelivery: { task: deliverActivationMails, options: { rule: '* * * * *' } },
     customerWelcomeDelivery: { task: deliverPendingWelcomes, options: { rule: '* * * * *' } },
   });
 }
