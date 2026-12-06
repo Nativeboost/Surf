@@ -104,6 +104,8 @@ jobs:
             return 1
           }
           export FINANCE_CI_PASSWORD="$(openssl rand -hex 20)Aa1!"
+          sql 'create database surf_customer_ci'
+          docker run --rm --network cms-ci surf-cms-ci node tests/customer-checkout.cjs --container-postgres
           start_cms true
           node tests/finance-persistence.cjs setup
           test "$(sql 'select count(*) from surf_card_products')" = 3

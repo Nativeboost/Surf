@@ -6,9 +6,16 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const tmp = mkdtempSync(path.join(tmpdir(), 'surf-customer-'));
 const secret = () => randomBytes(32).toString('hex');
+const containerFixture = process.argv.includes('--container-postgres');
 Object.assign(process.env, {
-  NODE_ENV: 'test',
-  DATABASE_CLIENT: 'sqlite',
+  NODE_ENV: 'production',
+  DATABASE_CLIENT: containerFixture ? 'postgres' : 'sqlite',
+  ...(containerFixture
+    ? {
+        DATABASE_URL: 'postgres://postgres:ci-only@postgres/surf_customer_ci',
+        DATABASE_SSL: 'false',
+      }
+    : {}),
   DATABASE_FILENAME: path.relative(
     process.cwd(),
     path.join(tmp, 'customer.db'),
@@ -21,6 +28,7 @@ Object.assign(process.env, {
   ENCRYPTION_KEY: secret(),
   HOST: '127.0.0.1',
   PORT: '0',
+  TRUST_PROXY: 'true',
   PUBLIC_URL: 'http://localhost:1337',
   SURF_EMAIL_OTP_ENABLED: 'true',
   SURF_ENVIRONMENT: 'staging',
@@ -32,10 +40,13 @@ async function main() {
     .createStrapi({ appDir: process.cwd(), distDir: path.resolve('dist') })
     .load();
   const original = global.fetch,
-    mail = new Map();
+    mail = new Map(),
+    welcomes = new Map();
   try {
     app.plugin('email').service('email').send = async (data) => {
-      mail.set(data.to, data.text.match(/\b\d{6}\b/)[0]);
+      if (data.subject === 'Welcome to Surf Card') {
+        welcomes.set(data.to, (welcomes.get(data.to) || 0) + 1);
+      } else mail.set(data.to, data.text.match(/\b\d{6}\b/)[0]);
     };
     await app.server.mount();
     const handler = app.server.app.callback();
@@ -53,6 +64,7 @@ async function main() {
           method: 'POST',
           headers: {
             origin: 'https://surf.cards',
+            'x-forwarded-proto': 'https',
             'content-type': 'application/json',
             ...headers,
           },
@@ -63,6 +75,7 @@ async function main() {
         post('/api/auth/email-code/' + action, data);
       const alice = 'buyer-a@example.test',
         bob = 'buyer-b@example.test';
+      const ids = new Map();
       async function login(email) {
         const issued = await auth('request', { email });
         assert.equal(issued.status, 200);
@@ -76,7 +89,12 @@ async function main() {
         );
         const response = await auth('verify', { email, challenge, code });
         assert.equal(response.status, 200);
+        const identity = await response.json();
+        assert.match(identity.customerId, /^surf-account-[1-9][0-9]*$/);
+        if (ids.has(email)) assert.equal(identity.customerId, ids.get(email));
+        ids.set(email, identity.customerId);
         const cookie = response.headers.get('set-cookie');
+        assert.match(cookie, /; secure/i);
         assert.match(cookie, /httponly/i);
         assert.equal(
           (await auth('verify', { email, challenge, code })).status,
@@ -93,6 +111,13 @@ async function main() {
       const a = await login(alice),
         b = await login(bob);
       assert.equal((await auth('request', { email: alice })).status, 429);
+      await app.db.query('api::email-challenge.email-challenge').updateMany({
+        where: { challengeKey: { $notNull: true } },
+        data: { issued: Date.now() - 61000 },
+      });
+      await login(alice);
+      assert.equal(welcomes.get(alice), 1);
+      assert.equal(welcomes.get(bob), 1);
       const api = (jwt, action, data = {}) =>
         post(
           '/surf-account-invoices/' + action,
@@ -141,6 +166,7 @@ async function main() {
         'paid',
       );
       const history = await receipt(b, 'list');
+      assert.equal(history.customerId, ids.get(bob));
       assert.equal(history.sales.length, 1);
       assert.equal(history.sales[0].paidAt, null);
       const db = app.db.query('api::card-sale.card-sale');
@@ -165,6 +191,11 @@ async function main() {
         (await api(b, 'simulate', { reference: second.reference })).status,
         422,
       );
+      assert.equal(
+        (await db.findOne({ where: { reference: first.reference } }))
+          .sweepState,
+        'simulated',
+      );
       const other = 'verify-limits@example.test',
         request = await auth('request', { email: other }),
         { challenge } = await request.json();
@@ -180,6 +211,7 @@ async function main() {
           .status,
         401,
       );
+      await require('./nile-sweep.cjs')(app);
       console.log(
         'PASS: one-time mail codes, sessions, attempts, identity isolation, QR, idempotent receipts, expiry and Nile separation',
       );

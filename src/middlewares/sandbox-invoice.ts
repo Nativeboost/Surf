@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { processNileSweeps } from '../finance/nile-sweep';
 import { scanNile } from '../finance/nile';
 import type { Core } from '@strapi/strapi';
 import { customerInvoice } from '../finance/customer-invoice';
@@ -15,7 +16,13 @@ const middleware: Core.MiddlewareFactory =
         return;
       }
       ctx.set('Cache-Control','no-store');
-      ctx.body = await scanNile(strapi);
+      // Finish matching incoming transfers before checking the outgoing queue, so the final
+      // deposit cannot clear the worker wake-up marker ahead of its new sweep.
+      let scanFailed=false;
+      const incoming=await scanNile(strapi).catch(()=>{scanFailed=true;return {pending:true};});
+      const outgoing=await processNileSweeps(strapi);
+      if(scanFailed) ctx.status=503;
+      ctx.body={pending:incoming.pending || outgoing};
       return;
     }
     if (ctx.path !== '/sandbox-invoice-view') return next();

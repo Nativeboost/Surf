@@ -16,7 +16,7 @@ function invalidAccount(): never {
   );
 }
 
-export async function deriveNileAddress(input: string, index: number) {
+export async function deriveNileAddress(input: string, index: number, change: 0 | 1 = 0) {
   if (!/^(xpub|tpub)[1-9A-HJ-NP-Za-km-z]{107}$/.test(input)) invalidAccount();
   if (!Number.isSafeInteger(index) || index < 0 || index > maxIndex)
     throw new errors.ValidationError('Диапазон адресов этого аккаунта исчерпан.');
@@ -36,7 +36,7 @@ export async function deriveNileAddress(input: string, index: number) {
   // xpub/tpub are encodings of the same public node. TRON Wallet Core accepts the xpub prefix.
   bytes.writeUInt32BE(0x0488b21e);
   const canonical = wallet.Base58.encode(bytes);
-  const path = "m/44'/195'/" + (child - 0x80000000) + "'/0/" + index;
+  const path = "m/44'/195'/" + (child - 0x80000000) + "'/" + change + "/" + index;
   const pub = wallet.HDWallet.getPublicKeyFromExtended(canonical, wallet.CoinType.tron, path);
   if (!pub) invalidAccount();
   try {
@@ -147,4 +147,13 @@ export async function nextNileReceiver(strapi: Core.Strapi, token: string) {
     return receiver;
   }
   throw new errors.ValidationError('Диапазон адресов этого аккаунта исчерпан.');
+}
+
+// The change branch is disjoint from every per-invoice receiving address (branch zero).
+export async function nileCollectionAddress(strapi:Core.Strapi) {
+  const source=await strapi.db.query(sourceId).findOne({where:{scope},select:['sealedAccount','sealedEntropy']});
+  if(!source?.sealedEntropy)return null;
+  const xpub=strapi.service('admin::encryption').decrypt(source.sealedAccount);
+  if(!xpub)throw new Error('Nile account unavailable');
+  return (await deriveNileAddress(xpub,0,1)).address;
 }

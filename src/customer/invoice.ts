@@ -42,7 +42,7 @@ export async function accountInvoices(
           orderBy: { sortOrder: 'asc' },
         }),
     ]);
-    return { sales, catalog };
+    return { sales, catalog, customerId: buyer.subject };
   }
   let reference = input.reference;
   if (action === 'create' || action === 'nile') {

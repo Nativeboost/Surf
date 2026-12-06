@@ -1,0 +1,11 @@
+{
+  "kind":"collectionType","collectionName":"surf_customer_welcomes",
+  "info":{"singularName":"customer-welcome","pluralName":"customer-welcomes","displayName":"Customer welcome delivery"},
+  "options":{"draftAndPublish":false},
+  "pluginOptions":{"content-manager":{"visible":false},"content-type-builder":{"visible":false}},
+  "attributes":{
+    "customer":{"type":"integer","required":true,"unique":true,"column":{"unique":true},"private":true},
+    "state":{"type":"enumeration","enum":["pending","sending","sent","review"],"required":true,"default":"pending"},
+    "attempts":{"type":"integer","default":0},"retryAt":{"type":"datetime"},"sentAt":{"type":"datetime"}
+  }
+}

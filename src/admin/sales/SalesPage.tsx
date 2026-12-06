@@ -23,6 +23,8 @@ export type Sale = {
   receiptRef?: string;
   expiresAt?: string;
   customerRef: string;
+  accountSubject?: string;
+  sweepState?:string; sweepTxId?:string; sweepAddress?:string; sweepReason?:string; gasTxId?:string;
   cardholderEmail: string | null;
   productName: string;
   quantity: number;
@@ -33,7 +35,7 @@ export type Sale = {
   badge: string;
   paymentStatus: 'paid' | 'unpaid';
 };
-type Overview = { nile: { available:number; automatic:boolean; keyConfigured:boolean; contract:string }; products: Product[]; sales: Sale[]; networks: string[]; total: number };
+type Overview = { nile: { available:number; collectionAddress?:string; automatic:boolean; keyConfigured:boolean; contract:string }; products: Product[]; sales: Sale[]; networks: string[]; total: number };
 const labels: Record<string, string> = {
   ETHEREUM: 'Ethereum · ERC-20',
   BNB: 'BNB Smart Chain · BEP-20',
@@ -41,6 +43,8 @@ const labels: Record<string, string> = {
   ARBITRUM: 'Arbitrum One · USDT0',
   TRON: 'TRON · TRC-20',
 };
+const sweepLabels:Record<string,string>={queued:'В очереди',waiting_gas:'Нужны тестовые TRX в казначействе',funding:'Ожидаем подтверждения комиссии',broadcast:'Перевод отправлен',confirmed:'Зачислено в казначейство',external:'Нужна внешняя подпись',review:'Требуется сверка',simulated:'Тестовое зачисление'};
+const sweepLabel=(s:Sale)=>s.sweepState?sweepLabels[s.sweepState]:s.paidAt?'Архив · требуется сверка':'После оплаты';
 const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 function errorText(e: unknown) {
   return (
@@ -299,6 +303,7 @@ export default function SalesPage() {
               </form>
               {nile && <section>
                 <h3>Адреса для TRON Nile</h3>
+                {data.nile.collectionAddress && <p>Казначейство TRON Nile <code>{data.nile.collectionAddress}</code>. Тестовые TRX на этом адресе покрывают расходы на сбор.</p>}
                 <p role="status">Каждый заказ получает свой адрес USDT. Первый заказ автоматически создаёт защищённый тестовый кошелёк Surf.</p>
                 <details open={walletSetup || undefined}><summary>Настройки тестового кошелька</summary>
                 {walletSetup
@@ -373,6 +378,11 @@ export default function SalesPage() {
                     </button>}
                   </>
                 )}
+                {invoice.paidAt && <div><p>Сбор в казначейство · {sweepLabel(invoice)}</p>
+                  {invoice.sweepAddress && <p>Адрес сбора <code>{invoice.sweepAddress}</code></p>}
+                  {invoice.gasTxId && <p>Тестовые TRX для комиссии <code>{invoice.gasTxId}</code></p>}
+                  {invoice.sweepTxId && <p>Перевод в казначейство <code>{invoice.sweepTxId}</code></p>}
+                  {invoice.sweepReason && <p>Причина <code>{invoice.sweepReason}</code></p>}</div>}
                 {invoice.receiptRef && <p>Событие <code>{invoice.receiptRef}</code></p>}
 
               </article>
@@ -388,7 +398,7 @@ export default function SalesPage() {
                 <table>
                   <thead>
                     <tr>
-                      {['Продукт', 'Покупатель · email', 'Сеть', 'Количество', 'Сумма', 'Оплата', ''].map(
+                      {['Продукт', 'Покупатель · email', 'Сеть', 'Количество', 'Сумма', 'Оплата', 'Казначейство', ''].map(
                         (h, i) => (
                           <th key={i}>{h}</th>
                         )
@@ -399,7 +409,7 @@ export default function SalesPage() {
                     {data.sales.map((s) => (
                       <tr key={s.reference}>
                         <td>{s.productName}</td>
-                        <td>{s.cardholderEmail || 'Не указан'}</td>
+                        <td>{s.cardholderEmail || 'Не указан'}{s.accountSubject && <div><code>{s.accountSubject}</code></div>}</td>
                         <td>{s.checkoutMode === 'tron_nile' ? 'TRON Nile' : labels[s.network]}</td>
                         <td>{s.quantity}</td>
                         <td>{dollars.format(s.totalCents / 100)}</td>
@@ -409,6 +419,8 @@ export default function SalesPage() {
                           </span>
                         </td>
                         <td>
+                          <span>{sweepLabel(s)}</span>
+                        </td><td>
                           <button disabled={busy} onClick={() => selectInvoice(s)}>
                             Открыть
                           </button>

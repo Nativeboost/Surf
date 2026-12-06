@@ -48,7 +48,7 @@ function signedOut() {
   current = null;
   clearInterval(clock);
   clearTimeout(poll);
-  for (const id of ['shop', 'history', 'invoice']) $(id).hidden = true;
+  for (const id of ['shop', 'history', 'invoice', 'customer-id']) $(id).hidden = true;
   $('sales').replaceChildren();
   $('destination').value = '';
   $('qr').removeAttribute('src');
@@ -94,7 +94,9 @@ function status(row) {
       : 'Awaiting payment';
 }
 async function list() {
-  const { sales, catalog } = await call('list');
+  const { sales, catalog, customerId } = await call('list');
+  $('customer-id').textContent='Customer ID · '+customerId;
+  $('customer-id').hidden=!customerId;
   const previous = fields.product.value;
   fields.product.replaceChildren(
     ...catalog.map(

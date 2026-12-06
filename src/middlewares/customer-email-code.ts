@@ -1,4 +1,5 @@
 import type { Core } from '@strapi/strapi';
+import { customerId, deliverWelcome } from '../customer/welcome';
 import { emailIdentity, issueCode, redeemCode } from '../customer/email-code';
 
 // Install on the customer identity API, which owns Users & Permissions and its refresh cookie.
@@ -80,39 +81,51 @@ const middleware: Core.MiddlewareFactory =
       ctx.status = 400;
       return;
     }
-    const id = await redeemCode(strapi, email, challenge, code);
-    if (!id) {
+    const login = await strapi.db.transaction(async () => {
+      const id = await redeemCode(strapi, email, challenge, code);
+      if (!id) return null;
+      const sessions = strapi.sessionManager('users-permissions');
+      const refresh = await sessions.generateRefreshToken(
+        String(id),
+        undefined,
+        {
+          type: 'refresh',
+        },
+      );
+      const access = await sessions.generateAccessToken(refresh.token);
+      if ('error' in access) {
+        throw new Error('Unable to issue customer session');
+      }
+      const cookie =
+        strapi.config.get<{
+          cookie?: {
+            name?: string;
+            path?: string;
+            domain?: string;
+            secure?: boolean;
+            sameSite?: 'strict' | 'lax' | 'none';
+            maxAge?: number;
+          };
+        }>('plugin::users-permissions.sessions')?.cookie ?? {};
+      ctx.cookies.set(cookie.name || 'strapi_up_refresh', refresh.token, {
+        ...cookie,
+        path: cookie.path || '/',
+        httpOnly: true,
+        secure: cookie.secure ?? process.env.NODE_ENV === 'production',
+        sameSite: cookie.sameSite || 'lax',
+        overwrite: true,
+      });
+      return { id, jwt: access.token };
+    });
+    if (!login) {
       ctx.status = 401;
       return;
     }
-    const sessions = strapi.sessionManager('users-permissions');
-    const refresh = await sessions.generateRefreshToken(String(id), undefined, {
-      type: 'refresh',
-    });
-    const access = await sessions.generateAccessToken(refresh.token);
-    if ('error' in access) {
-      ctx.status = 503;
-      return;
+    ctx.body = { jwt: login.jwt, customerId: customerId(login.id) };
+    try {
+      await deliverWelcome(strapi, login.id);
+    } catch {
+      strapi.log.warn('Customer welcome delivery requires reconciliation.');
     }
-    const cookie =
-      strapi.config.get<{
-        cookie?: {
-          name?: string;
-          path?: string;
-          domain?: string;
-          secure?: boolean;
-          sameSite?: 'strict' | 'lax' | 'none';
-          maxAge?: number;
-        };
-      }>('plugin::users-permissions.sessions')?.cookie ?? {};
-    ctx.cookies.set(cookie.name || 'strapi_up_refresh', refresh.token, {
-      ...cookie,
-      path: cookie.path || '/',
-      httpOnly: true,
-      secure: cookie.secure ?? process.env.NODE_ENV === 'production',
-      sameSite: cookie.sameSite || 'lax',
-      overwrite: true,
-    });
-    ctx.body = { jwt: access.token };
   };
 export default middleware;

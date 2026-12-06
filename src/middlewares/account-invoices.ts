@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { customerId } from '../customer/welcome';
 import { normalizeCardholderEmail } from '../finance/sales';
 import { accountInvoices } from '../customer/invoice';
 
@@ -48,7 +49,7 @@ const middleware: Core.MiddlewareFactory =
       return;
     }
     // IDs belong to exactly one pinned issuer. Email is display/contact data, never an ownership key.
-    const buyer = { subject: 'surf-account-' + user.id, email };
+    const buyer = { subject: customerId(user.id!), email };
     try {
       const result = await accountInvoices(
         strapi,

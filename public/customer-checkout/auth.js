@@ -12,6 +12,28 @@ const next =
   new URLSearchParams(location.search).get('next') === 'dashboard'
     ? '/dashboard'
     : '/dashboard/payment-lab';
+const pendingKey = 'surf.email-code.pending.v1';
+function codeForm() {
+  requestForm.hidden = true;
+  verifyForm.hidden = false;
+  verifyForm.elements.code.focus();
+  message.textContent = 'Enter the code sent to ' + email + '.';
+}
+function restoreCode() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(pendingKey) || 'null');
+    if (
+      saved &&
+      /^[a-f0-9]{48}$/.test(saved.challenge) &&
+      Number(saved.expires) > Date.now()
+    ) {
+      email = saved.email;
+      challenge = saved.challenge;
+      requestForm.elements.email.value = email;
+      codeForm();
+    }
+  } catch {}
+}
 async function call(path, data) {
   const response = await fetch(api + path, {
     method: 'POST',
@@ -38,8 +60,11 @@ async function send() {
     email = requestForm.elements.email.value.trim().toLowerCase();
     const result = await call('request', { email });
     challenge = result.challenge;
-    requestForm.hidden = true;
-    verifyForm.hidden = false;
+    sessionStorage.setItem(
+      pendingKey,
+      JSON.stringify({ email, challenge, expires: Date.now() + 600000 }),
+    );
+    codeForm();
     verifyForm.elements.code.value = '';
     verifyForm.elements.code.focus();
     message.textContent = 'Enter the code sent to ' + email + '.';
@@ -64,6 +89,7 @@ document.querySelector('#change').onclick = () => {
   verifyForm.hidden = true;
   requestForm.hidden = false;
   challenge = null;
+  sessionStorage.removeItem(pendingKey);
   message.textContent = '';
   requestForm.elements.email.focus();
 };
@@ -72,11 +98,36 @@ verifyForm.onsubmit = async (e) => {
   const button = verifyForm.querySelector('button');
   button.disabled = true;
   try {
-    await call('verify', {
+    const verified = await call('verify', {
       email,
       challenge,
       code: verifyForm.elements.code.value,
     });
+    sessionStorage.removeItem(pendingKey);
+    const refreshed = await fetch('https://api.surf.cards/api/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    if (!refreshed.ok)
+      throw Error(
+        'Your email was verified, but the browser could not restore your session. Allow cookies for Surf Card and request a new code.',
+      );
+    const session = await refreshed.json();
+    const profile = await fetch('https://api.surf.cards/api/users/me', {
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + session.jwt },
+    });
+    if (
+      !profile.ok ||
+      'surf-account-' + (await profile.json()).id !== verified.customerId
+    )
+      throw Error(
+        'Your account session could not be verified. Please request a new code.',
+      );
     location.replace(next);
   } catch (err) {
     message.textContent = err.message;
@@ -89,10 +140,14 @@ fetch(api + 'status', { cache: 'no-store' })
     available = data?.enabled === true;
     requestForm.querySelector('button').disabled = !available;
     message.textContent = available
-      ? ''
+      ? challenge
+        ? 'Enter the code sent to ' + email + '.'
+        : ''
       : 'Email codes are not available yet. Use your existing login below.';
   })
   .catch(() => {
     message.textContent =
       'Could not reach the sign-in service. Try again or use your existing login.';
   });
+
+restoreCode();

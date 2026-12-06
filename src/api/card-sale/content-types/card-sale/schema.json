@@ -39,6 +39,13 @@
     "lastScanAt": { "type": "datetime", "private": true },
     "testDestination": { "type": "string", "unique": true, "required": true },
     "expiresAt": { "type": "datetime" },
+    "sweepState": { "type": "enumeration", "enum": ["queued","waiting_gas","funding","broadcast","confirmed","review","external","simulated"], "private": true },
+    "sweepNextAt": { "type": "datetime", "private": true },
+    "sweepReason": { "type": "string", "private": true },
+    "sweepAddress": { "type": "string", "private": true },
+    "sweepTxId": { "type": "string", "private": true },
+    "gasTxId": { "type": "string", "private": true },
+    "sweepEnvelope": { "type": "json", "private": true },
     "receiptRef": { "type": "string", "unique": true },
     "paidAt": { "type": "datetime" }
   }

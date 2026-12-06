@@ -1,4 +1,4 @@
-import { hasAutoSource, nextNileReceiver, sourceId } from './nile-addresses';
+import { hasAutoSource, nextNileReceiver, nileCollectionAddress, sourceId } from './nile-addresses';
 import { setTimeout as wait } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
@@ -17,7 +17,7 @@ const pending = {
   paidAt: { $null: true },
 };
 
-function addressHex(address: string) {
+export function addressHex(address: string) {
   // All inputs passed checksum validation on entry. Drop the TRON prefix and Base58Check suffix.
   let n = 0n;
   for (const ch of address) {
@@ -40,7 +40,7 @@ export const nileConfigured = () =>
 
 // Space RPC starts across concurrent invoices to stay within the testnet key's 3 RPS.
 let nextCallAt = 0;
-async function request(path: string, body: unknown) {
+export async function request(path: string, body: unknown) {
   const key = process.env.TATUM_TESTNET_API_KEY || process.env.TATUM_API_KEY;
   const base = key ? 'https://tron-nile.gateway.tatum.io/' : 'https://nile.trongrid.io/';
   const at = Math.max(nextCallAt, Date.now());
@@ -61,6 +61,11 @@ async function request(path: string, body: unknown) {
     error?: { code?: number; message?: string };
     Error?: unknown;
     block_header?: { raw_data?: { number?: number; timestamp?: number } };
+    blockID?: string;
+    balance?: number;
+    constant_result?: string[];
+    txID?: string;
+    ret?: {contractRet?:string}[];
     transactions?: unknown[];
     blockNumber: number;
     blockTimeStamp: number;
@@ -73,7 +78,7 @@ async function request(path: string, body: unknown) {
     throw new Error('Invalid Nile RPC response');
   return data;
 }
-async function rpc(method: string, params: unknown[]) {
+export async function rpc(method: string, params: unknown[]) {
   const data = await request('jsonrpc', {
     jsonrpc: '2.0',
     id: 1,
@@ -100,7 +105,7 @@ async function solidHead() {
 }
 export async function nilePool(strapi: Core.Strapi) {
   const available = await strapi.db.query(receivers).count({ where: { invoice: { $null: true } } });
-  return { available, automatic: await hasAutoSource(strapi), keyConfigured: nileConfigured(), contract: nileToken };
+  return { available, collectionAddress: await nileCollectionAddress(strapi), automatic: await hasAutoSource(strapi), keyConfigured: nileConfigured(), contract: nileToken };
 }
 export async function registerReceiver(strapi: Core.Strapi, input: unknown) {
   const address = typeof input === 'string' ? input.trim() : '';
@@ -209,7 +214,7 @@ export async function isAssignedNile(strapi: Core.Strapi, reference: string, add
 
 const strip = (value: unknown) =>
   typeof value === 'string' ? value.toLowerCase().replace(/^0x/, '') : '';
-function matches(log: any, recipient: string, units: string) {
+export function matches(log: any, recipient: string, units: string) {
   return (
     strip(log?.address) === tokenHex &&
     Array.isArray(log.topics) &&
@@ -250,6 +255,7 @@ async function scanNative(strapi: Core.Strapi, sale: any, head: SolidHead, cache
       payment = {
         paidAt: new Date(receipt.blockTimeStamp).toISOString(),
         receiptRef: 'NILE-' + receipt.id + '-' + index,
+        sweepState:'queued', sweepNextAt:new Date().toISOString(),
       };
       break;
     }
@@ -344,6 +350,7 @@ async function scanOne(strapi: Core.Strapi, sale: any, head: SolidHead, cache: R
     Object.assign(update, {
       paidAt: new Date(receipt.blockTimeStamp).toISOString(),
       receiptRef: 'NILE-' + hash + '-' + index,
+      sweepState:'queued', sweepNextAt:new Date().toISOString(),
       scanFinished: true,
     });
     break;
@@ -422,6 +429,8 @@ export function guardNile(strapi: Core.Strapi) {
         paidAt?: string;
         receiptRef?: string;
       };
+      if (Object.keys(data).some(key=>key.startsWith('sweep') || key==='gasTxId'))
+        throw new errors.ValidationError('Сбор средств обновляется автоматически.');
       if (
         data.checkoutMode === 'tron_nile' &&
         (data.paidAt ||

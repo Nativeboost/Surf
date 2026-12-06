@@ -71,6 +71,9 @@ function present(strapi: Core.Strapi, sale: Record<string, unknown>) {
     reference: sale.reference,
     checkoutUrl: checkoutLink(strapi, String(sale.reference), sale.checkoutMode === 'tron_nile'),
     customerRef: sale.customerRef,
+    accountSubject: sale.accountSubject ?? null,
+    sweepState:sale.sweepState, sweepTxId:sale.sweepTxId, gasTxId:sale.gasTxId,
+    sweepAddress:sale.sweepAddress, sweepReason:sale.sweepReason,
     cardholderEmail: sale.cardholderEmail ?? null,
     productName: sale.productName,
     totalCents: sale.totalCents,
@@ -255,7 +258,8 @@ export async function matchTestReceipt(
     await store.updateMany({
       where: { reference: sale.reference, paidAt: { $null: true },
         $or: [{ expiresAt: { $null: true } }, { expiresAt: { $gt: now } }] },
-      data: { paidAt: now, receiptRef },
+      data: { paidAt: now, receiptRef, sweepState:'simulated', sweepAddress:'TEST-TREASURY-'+network,
+        sweepTxId:'SIM-SWEEP-'+sale.reference },
     });
     const saved = await store.findOne({ where: { reference: sale.reference } });
     if (!saved.paidAt) throw new errors.ValidationError('Срок действия счёта истёк.');
