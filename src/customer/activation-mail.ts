@@ -83,7 +83,7 @@ export async function deliverActivationMails({ strapi }: { strapi: Core.Strapi }
       await sendLifecycleMail(strapi, {
         to: account.email, subject: 'Your Surf Card is active', html,
         text: row.product + ' is active in the Surf Card emulator. Your simulated USDT payment is confirmed.\nInvoice: SC-' +
-          row.reference + '\nNo funds were moved.\n\nOpen My Account: https://surf.cards/dashboard/payment-lab',
+          row.reference + '\nNo funds were moved.\n\nOpen My Account: https://surf.cards/dashboard/email-code?next=dashboard',
       });
     } catch (error) {
       strapi.log.error('Test card activation email failed for SC-' + row.reference + ' (' + mailFailure(error) + ')');
