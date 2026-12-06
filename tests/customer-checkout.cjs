@@ -200,6 +200,7 @@ async function main() {
       const wallet = jwt => receipt(jwt,'portfolio',{});
       const before = await wallet(a);
       assert.equal(before.balanceCents,0);
+      assert.deepEqual(before.fundingHistory,[]);
       assert.equal(before.issuanceRevenueCents,4900);
       assert.equal(before.cards.length,1);
       assert.equal((await wallet(b)).cards.length,0);
@@ -223,6 +224,11 @@ async function main() {
       const after = await wallet(a);
       assert.equal(after.balanceCents,97000);
       assert.equal(after.cards[0].balanceCents,97000);
+      assert.deepEqual(after.fundingHistory,[{
+        reference:funded.reference, saleReference:first.reference, cardNumber:1,
+        creditedCents:97000, createdAt:funded.createdAt
+      }]);
+      assert.deepEqual((await wallet(b)).fundingHistory,[]);
       assert.equal(after.issuanceRevenueCents,4900);
       assert.equal((await wallet(b)).balanceCents,0);
       const { relayPaidActivations, inspectActivationReceipt } = require('../dist/src/finance/activation-receipt');

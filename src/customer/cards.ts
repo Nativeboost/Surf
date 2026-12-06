@@ -34,7 +34,9 @@ export async function portfolio(app: Core.Strapi, buyer: Buyer) {
       retailBps: rate?.retailBps ?? null,
     }));
   });
-  return { cards, catalog, lastFundingReference: funding[0]?.reference ?? null, balanceCents: cards.reduce((sum,c) => sum+c.balanceCents,0),
+  const fundingHistory = funding.map(({reference,saleReference,cardNumber,creditedCents,createdAt}) =>
+    ({reference,saleReference,cardNumber,creditedCents,createdAt}));
+  return { cards, catalog, fundingHistory, lastFundingReference: funding[0]?.reference ?? null, balanceCents: cards.reduce((sum,c) => sum+c.balanceCents,0),
     issuanceRevenueCents: orders.reduce((sum,o) => sum+o.totalCents,0) };
 }
 

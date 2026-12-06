@@ -236,3 +236,7 @@
 }
 [data-surf-account] code { overflow-wrap: anywhere; }
 [data-surf-account] [role="alert"] { color: #97292b; }
+
+[data-surf-owned]:not(:empty) { margin-top: 2rem; }
+[data-surf-account] [class*="networkBtn_"]:disabled { color: inherit; opacity: .55; cursor: default; }
+[data-surf-account] [class*="qrPreview"] img { width: 112px; max-width: 100%; height: auto; }
