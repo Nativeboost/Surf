@@ -43,38 +43,38 @@ async function deliverConfiguredPreview(app: Core.Strapi, reportPrevious = false
   if (!to || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(to)) return;
   const previewKey = createHash('sha256').update('welcome-hour-v1:' + to).digest('hex');
   const store = app.db.query(welcome);
-  const past = await store.findOne({ where: { previewKey }, select: ['state','sentAt'] });
+  const past = await store.findOne({ where: { previewKey }, select: ['id','state','attempts','sentAt'] });
+  let id: number;
   if (past) {
     if (reportPrevious) {
       app.log.info('Welcome email preview receipt: ' + past.state + (past.sentAt ? ' at ' + new Date(past.sentAt).toISOString() : ''));
-      if (past.state === 'review') {
-        try {
-          await readFile(join(app.dirs.static.public, 'email', 'welcome.html'), 'utf8');
-          app.log.info('Welcome email preview template is readable.');
-        } catch (error) {
-          app.log.error('Welcome email preview template read failed (' + mailFailure(error) + ')');
-        }
-      }
     }
-    return;
-  }
-  let row;
-  try {
-    row = await store.create({ data: { previewKey, state: 'sending', attempts: 1 } });
-  } catch (error) {
-    if (await store.findOne({ where: { previewKey }, select: ['id'] })) return;
-    throw error;
+    // The operator can authorize one retry after checking the recipient's inbox.
+    if (past.state !== 'review' || past.attempts !== 1 || process.env.SURF_WELCOME_PREVIEW_RETRY_ONCE !== 'true') return;
+    const claim = await store.updateMany({
+      where: { id: past.id, state: 'review', attempts: 1 }, data: { state: 'sending', attempts: 2 },
+    });
+    if (!claim.count) return;
+    id = past.id;
+  } else {
+    try {
+      const row = await store.create({ data: { previewKey, state: 'sending', attempts: 1 } });
+      id = row.id;
+    } catch (error) {
+      if (await store.findOne({ where: { previewKey }, select: ['id'] })) return;
+      throw error;
+    }
   }
   try {
     await sendWelcome(app, to);
   } catch (error) {
     app.log.error('Welcome email preview failure (' + mailFailure(error) + ')');
-    await store.update({ where: { id: row.id }, data: { state: 'review' } });
+    await store.update({ where: { id }, data: { state: 'review' } });
     app.log.error('Welcome email preview requires review by the email operator.');
     return;
   }
   app.log.info('Welcome email preview accepted by the email provider.');
-  await store.update({ where: { id: row.id }, data: { state: 'sent', sentAt: new Date().toISOString() } });
+  await store.update({ where: { id }, data: { state: 'sent', sentAt: new Date().toISOString() } });
 }
 
 export async function deliverPendingWelcomes({ strapi }: { strapi: Core.Strapi }) {
