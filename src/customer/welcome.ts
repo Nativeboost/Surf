@@ -83,3 +83,13 @@ export async function deliverPendingWelcomes({
     });
   for (const row of rows) await deliverWelcome(strapi, row.customer);
 }
+
+export function scheduleWelcomeDelivery(strapi: Core.Strapi) {
+  if (!strapi.config.get('server.cron.enabled', false)) return;
+  strapi.cron.add({
+    customerWelcomeDelivery: {
+      task: deliverPendingWelcomes,
+      options: { rule: '*/5 * * * *' },
+    },
+  });
+}
