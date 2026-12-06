@@ -46,6 +46,10 @@ async function main() {
     assert.equal(app.cron.jobs.filter((job) => job.name === 'customerWelcomeDelivery').length, 1);
     app.plugin('email').service('email').send = async (data) => {
       if (data.subject === 'Welcome to Surf Card') {
+        assert.ok(data.html.includes('https://api.surf.cards/email/welcome/surf-card.png'));
+        assert.ok(data.html.includes('href="https://surf.cards/dashboard/cards"'));
+        assert.match(data.html, /Customer ID: surf-account-[1-9][0-9]*/);
+        assert.ok(data.text.includes('https://surf.cards/dashboard/cards'));
         welcomes.set(data.to, (welcomes.get(data.to) || 0) + 1);
       } else mail.set(data.to, data.text.match(/\b\d{6}\b/)[0]);
     };

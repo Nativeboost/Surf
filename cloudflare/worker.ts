@@ -230,7 +230,8 @@ export default {
       if (/^\/register\/?$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
         const signup = new URL('/dashboard/email-code', url);
         signup.searchParams.set('intent', 'signup');
-        signup.searchParams.set('next', url.searchParams.get('next') === 'lab' ? 'lab' : 'dashboard');
+        const next = url.searchParams.get('next');
+        signup.searchParams.set('next', next === 'lab' || next === 'cards' ? next : 'dashboard');
         return new Response(null, { status: 302, headers: { Location: signup.href, 'Cache-Control': 'no-store' } });
       }
       if (url.pathname === checkoutPrefix + 'catalog.css') {
