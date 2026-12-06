@@ -173,6 +173,7 @@ async function main() {
         second = await receipt(b, 'create', input);
       assert.equal(first.totalCents, 4900);
       assert.equal(first.state, 'awaiting');
+      assert.equal(first.receipt, undefined);
       assert.match(first.qr, /^data:image\/svg\+xml/);
       assert.notEqual(first.address, second.address);
       assert.match(first.address, /^TEST-TRON-/);
@@ -188,14 +189,14 @@ async function main() {
         (await api(b, 'simulate', { reference: first.reference })).status,
         404,
       );
-      assert.equal(
-        (await receipt(a, 'simulate', { reference: first.reference })).state,
-        'paid',
-      );
-      assert.equal(
-        (await receipt(a, 'simulate', { reference: first.reference })).state,
-        'paid',
-      );
+      const paid = await receipt(a, 'simulate', { reference: first.reference });
+      assert.equal(paid.state, 'paid');
+      assert.equal(paid.receipt.reference, 'SIM-' + first.reference);
+      assert.equal(paid.receipt.amountCents, 4900);
+      assert.ok(Number.isFinite(Date.parse(paid.receipt.receivedAt)));
+      for (const action of ['simulate', 'view']) {
+        assert.deepEqual((await receipt(a, action, { reference: first.reference })).receipt, paid.receipt);
+      }
       const { relayPaidActivations, inspectActivationReceipt } = require('../dist/src/finance/activation-receipt');
       const { acceptActivation, deliverActivationMails } = require('../dist/src/customer/activation-mail');
       const upstreamFetch = global.fetch;

@@ -142,6 +142,12 @@ function show(d) {
       ? 'Awaiting simulated payment'
       : 'Awaiting a confirmed TRON Nile transfer',
   }[d.state];
+  const receipt = d.receipt;
+  $('payment-receipt').hidden = !receipt;
+  $('receipt-detail').textContent = receipt
+    ? money(receipt.amountCents) + ' · Simulated card issuance payment · ' + new Date(receipt.receivedAt).toLocaleString()
+    : '';
+  $('receipt-ref').textContent = receipt ? receipt.reference : '';
   $('receiver').hidden = !d.address;
   $('pay').hidden = !sim || d.state !== 'awaiting';
   $('destination-label').textContent = sim

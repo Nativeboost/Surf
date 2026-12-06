@@ -106,10 +106,25 @@
   display: block;
 }
 
+/* The public homepage has a desktop canvas. Scale the whole canvas on laptops
+   so navigation, illustrations and type keep the same proportions as browser zoom. */
+@media screen and (min-width: 64.0625em) and (max-width: 105em) {
+  #root:has(#markets) {
+    container-type: inline-size;
+    zoom: .8;
+  }
+  @supports (zoom: calc(100vw / 1px)) {
+    #root:has(#markets) {
+      zoom: clamp(.8, calc(.8 + (100vw - 90rem) / 75rem), 1);
+    }
+  }
+}
+
 /* Fit the desktop composition to a laptop, growing to the full 1440px grid on large displays. */
 @media (min-width: 64.0625em) {
   #root:has(#markets) {
-    --layout-unit: clamp(.8rem, calc(.2rem + .666667vw), 1rem);
+    --layout-unit: clamp(.8rem, calc(.2rem + .666667 * var(--canvas-vw)), 1rem);
+    --canvas-vw: 1vw;
     --page-width: min(calc(90 * var(--layout-unit)), calc(100% - 3rem));
 
     & :is([class*="navbar__inner"], [class*="hero__content"], section[class*="_business_"],
@@ -134,13 +149,13 @@
     }
     & [class*="hero__content"] { padding-block: 0; }
     & section[class*="_hero_"] [class*="hero__composite"] {
-      width: min(48vw, calc(49 * var(--layout-unit)));
+      width: min(calc(48 * var(--canvas-vw)), calc(49 * var(--layout-unit)));
       top: calc(6.25 * var(--layout-unit));
       right: max(0px, calc(50% - 47.5 * var(--layout-unit)));
     }
     & [class*="hero__title"] {
       max-width: min(51%, calc(45 * var(--layout-unit)));
-      font-size: min(4.4vw, calc(4.25 * var(--layout-unit)));
+      font-size: min(calc(4.4 * var(--canvas-vw)), calc(4.25 * var(--layout-unit)));
     }
     & [class*="hero__description"] { max-width: calc(37.5 * var(--layout-unit)); font-size: max(1rem, calc(1.125 * var(--layout-unit))); }
     & :is([class*="business__lead"], article[class*="_featureCard_"], article[class*="_flowCard_"], #pricing article) {
@@ -150,7 +165,7 @@
     & [class*="_featureCard_"]:not([class*="__"]) { min-height: calc(14.875 * var(--layout-unit)); }
     & :is([class*="flow__title"], [class*="pricing__title"], [class*="comparison__title"],
         [class*="fees__title"], [class*="steps__title"], [class*="reviews__title"], [class*="faq__title"], #exchange-title) {
-      font-size: clamp(2rem, 3vw, calc(2.875 * var(--layout-unit)));
+      font-size: clamp(2rem, calc(3 * var(--canvas-vw)), calc(2.875 * var(--layout-unit)));
     }
     & [class*="business__title"] { font-size: calc(2.5 * var(--layout-unit)); }
     & [class*="pricing__cards"] { gap: calc(1.5 * var(--layout-unit)); margin-top: calc(3 * var(--layout-unit)); }
@@ -199,5 +214,12 @@
     & [class*="footer__list"] li { line-height: max(1.125rem, calc(1.5 * var(--layout-unit))); }
     & [class*="footer__langBtn"] { height: calc(2.5 * var(--layout-unit)); }
     & [class*="footer__rightCol"] { min-width: calc(11.5 * var(--layout-unit)); }
+  }
+}
+
+@media screen and (min-width: 64.0625em) and (max-width: 105em) {
+  #root:has(#markets) {
+    --canvas-vw: 1cqw;
+    & [class*="hero__visual"] { width: min(820px, 52cqw); }
   }
 }

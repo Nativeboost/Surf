@@ -105,6 +105,6 @@ export async function accountInvoices(
     });
   }
   const ticket = checkoutLink(app, reference).split('#')[1];
-  const invoice = await customerInvoice(app, ticket, true);
+  const invoice = await customerInvoice(app, ticket, true, true);
   return invoice && { ...invoice, reference, mode: sale.checkoutMode };
 }
