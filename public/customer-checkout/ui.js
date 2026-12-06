@@ -94,8 +94,8 @@ function status(row) {
       : 'Awaiting payment';
 }
 async function list() {
-  const { sales, catalog, customerId } = await call('list');
-  $('customer-id').textContent='Customer ID · '+customerId;
+  const { sales, catalog, customerId, cardholderEmail } = await call('list');
+  $('customer-id').textContent = [cardholderEmail, 'Customer ID · ' + customerId].filter(Boolean).join(' · ');
   $('customer-id').hidden=!customerId;
   const previous = fields.product.value;
   fields.product.replaceChildren(

@@ -1,3 +1,4 @@
+import { mailFailure } from './mail-error';
 import { deliverActivationMails } from './activation-mail';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -56,7 +57,8 @@ async function deliverConfiguredPreview(app: Core.Strapi, reportPrevious = false
   }
   try {
     await sendWelcome(app, to);
-  } catch {
+  } catch (error) {
+    app.log.error('Welcome email preview failure (' + mailFailure(error) + ')');
     await store.update({ where: { id: row.id }, data: { state: 'review' } });
     app.log.error('Welcome email preview requires review by the email operator.');
     return;
@@ -92,7 +94,8 @@ export async function deliverPendingWelcomes({ strapi }: { strapi: Core.Strapi }
         continue;
       }
       await sendWelcome(strapi, account.email, row.customer);
-    } catch {
+    } catch (error) {
+      strapi.log.error('Welcome email delivery failed (' + mailFailure(error) + ')');
       await store.update({ where: { id: row.id }, data: {
         state: attempts >= 5 ? 'review' : 'pending',
         retryAt: new Date(Date.now() + 300000 * attempts).toISOString(),

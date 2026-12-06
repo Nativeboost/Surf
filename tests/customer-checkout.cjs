@@ -236,6 +236,7 @@ async function main() {
       } finally { global.fetch = upstreamFetch; }
       const history = await receipt(b, 'list');
       assert.equal(history.customerId, ids.get(bob));
+      assert.equal(history.cardholderEmail, bob);
       assert.equal(history.sales.length, 1);
       assert.equal(history.sales[0].paidAt, null);
       const db = app.db.query('api::card-sale.card-sale');

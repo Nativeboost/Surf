@@ -1,3 +1,4 @@
+import { mailFailure } from './mail-error';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Core } from '@strapi/strapi';
@@ -63,10 +64,12 @@ export async function deliverActivationMails({ strapi }: { strapi: Core.Strapi }
         text: row.product + ' is active in the Surf Card emulator. Your simulated USDT payment is confirmed.\nInvoice: SC-' +
           row.reference + '\nNo funds were moved.\n\nOpen My Account: https://surf.cards/dashboard/payment-lab',
       });
-    } catch {
+    } catch (error) {
+      strapi.log.error('Test card activation email failed for SC-' + row.reference + ' (' + mailFailure(error) + ')');
       await store.update({ where: { id: row.id }, data: { state: attempts < 5 ? 'pending' : 'review', retryAt: new Date(Date.now() + attempts * 300000).toISOString() } });
       continue;
     }
     await store.update({ where: { id: row.id }, data: { state: 'sent', sentAt: new Date().toISOString() } });
+    strapi.log.info('Test card activation email accepted for invoice SC-' + row.reference);
   }
 }
