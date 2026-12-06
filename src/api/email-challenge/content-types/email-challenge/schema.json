@@ -1,0 +1,15 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_customer_email_challenges",
+  "info": {"singularName":"email-challenge","pluralName":"email-challenges","displayName":"Customer email challenges"},
+  "options": {"draftAndPublish":false},
+  "pluginOptions": {"content-manager":{"visible":false},"content-type-builder":{"visible":false}},
+  "attributes": {
+    "scope": {"type":"string","private":true,"required":true,"unique":true,"column":{"unique":true}},
+    "challengeKey": {"type":"string","private":true},
+    "digest": {"type":"string","private":true},
+    "attempts": {"type":"integer","default":0},
+    "issued": {"type":"biginteger","required":true},
+    "expires": {"type":"biginteger","required":true}
+  }
+}
