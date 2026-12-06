@@ -1,0 +1,124 @@
+import { Navigate, Route, Routes } from 'react-router-dom'
+import HomePage from './pages/HomePage.jsx'
+import CardsForIGamingPage from './pages/CardsForIGamingPage.jsx'
+import VirtualCardPage from './pages/VirtualCardPage.jsx'
+import PricingPage from './pages/PricingPage.jsx'
+import ProductUseCasePage from './pages/ProductUseCasePage.jsx'
+import DashboardHomePage from './pages/DashboardHomePage.jsx'
+import DashboardCardsPage from './pages/DashboardCardsPage.jsx'
+import DashboardSupportPage from './pages/DashboardSupportPage.jsx'
+import LegalDocumentPage from './pages/LegalDocumentPage.jsx'
+import LoginModalPreviewPage from './pages/LoginModalPreviewPage.jsx'
+import { GuestOnly, RequireAuth } from './auth/RouteGuards.jsx'
+import {
+  EmailConfirmedPage,
+  ForgotPasswordPage,
+  LoginPage,
+  RegisterPage,
+  ResetPasswordPage,
+} from './pages/AuthPages.jsx'
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<HomePage />} />
+      <Route path="/cards-for-igaming" element={<CardsForIGamingPage />} />
+      <Route path="/virtual-card" element={<VirtualCardPage />} />
+      <Route path="/pricing" element={<PricingPage />} />
+      <Route path="/terms-and-conditions" element={<LegalDocumentPage documentKey="terms" />} />
+      <Route path="/aml-policy" element={<LegalDocumentPage documentKey="aml" />} />
+      <Route path="/cookie-policy" element={<LegalDocumentPage documentKey="cookies" />} />
+      <Route path="/privacy-policy" element={<LegalDocumentPage documentKey="privacy" />} />
+      <Route path="/login-modal-preview/code" element={<LoginModalPreviewPage step="code" />} />
+      <Route path="/login-modal-preview" element={<LoginModalPreviewPage step="email" />} />
+      <Route
+        path="/cards-for-ai-tools"
+        element={
+          <ProductUseCasePage
+            label="CARD FOR AI TOOLS"
+            title={<>Crypto card for <span>AI tools</span></>}
+            description="Pay for ChatGPT, Claude, Midjourney and any AI service with crypto. One card for every subscription and API bill, ready in 2 minutes."
+            secondaryText="See supported tools"
+            arcSrc="/images/services-arc-ai.png"
+            toasts={[
+              { src: '/images/toast-openai.png', alt: 'OpenAI API credits -$25.00', slot: 'tl' },
+              { src: '/images/toast-midjourney.png', alt: 'Midjourney Monthly plan -$30.00', slot: 'tr' },
+              { src: '/images/toast-gemini.png', alt: 'Gemini Monthly plan -$19.99', slot: 'bl' },
+              { src: '/images/toast-claude.png', alt: 'Claude Team seat -$20.00', slot: 'br' },
+            ]}
+          />
+        }
+      />
+      <Route
+        path="/cards-for-ads"
+        element={
+          <ProductUseCasePage
+            label="CARDS FOR ADS"
+            title={<>Crypto card for <span>ads</span></>}
+            description="Run campaigns on Google, Meta and TikTok with crypto. A separate card for each ad account keeps budgets clear and payments stable."
+            secondaryText="See ad platforms"
+            arcSrc="/images/services-arc-ads.png"
+            toasts={[
+              { src: '/images/toast-ads-google.png', alt: 'Google Ads Campaign payment -$450.00', slot: 'tl' },
+              { src: '/images/toast-ads-meta.png', alt: 'Meta Ads Ad account top-up -$320.00', slot: 'tr' },
+              { src: '/images/toast-ads-tiktok.png', alt: 'TikTok Ads Campaign budget -$180.00', slot: 'br' },
+              { src: '/images/toast-ads-linkedin.png', alt: 'LinkedIn Ads Campaign payment -$210.00', slot: 'bl' },
+            ]}
+          />
+        }
+      />
+      <Route
+        path="/cards-for-saas"
+        element={
+          <ProductUseCasePage
+            label="CARDS FOR SAAS"
+            title={<>Crypto card for <span>SaaS</span></>}
+            description="Pay for Notion, Slack, AWS and every tool your team runs on. Crypto in, fiat out, with a clear limit for each service."
+            secondaryText="See supported services"
+            arcSrc="/images/services-arc-saas.png"
+            toasts={[
+              { src: '/images/toast-saas-figma.png', alt: 'Figma Team plan -$72.00', slot: 'tl' },
+              { src: '/images/toast-saas-notion.png', alt: 'Notion Workspace plan -$24.00', slot: 'tr' },
+              { src: '/images/toast-saas-slack.png', alt: 'Slack Monthly invoice -$48.00', slot: 'br' },
+              { src: '/images/toast-saas-aws.png', alt: 'AWS Cloud services -$84.00', slot: 'bl' },
+            ]}
+          />
+        }
+      />
+      <Route
+        path="/cards-for-subscriptions"
+        element={
+          <ProductUseCasePage
+            label="CARDS FOR SUBSCRIPTIONS"
+            title={<>Crypto card for <span>subscriptions</span></>}
+            description="Keep Netflix, Spotify, YouTube Premium and every recurring payment running on crypto. Set a limit and never get a surprise charge."
+            secondaryText="See supported services"
+            arcSrc="/images/services-arc-subscriptions.png"
+            toasts={[
+              { src: '/images/toast-sub-spotify.png', alt: 'Spotify Monthly plan -$11.99', slot: 'tl' },
+              { src: '/images/toast-sub-netflix.png', alt: 'Netflix Subscription -$15.49', slot: 'tr' },
+              { src: '/images/toast-sub-youtube.png', alt: 'YouTube Monthly plan -$13.99', slot: 'bl' },
+              { src: '/images/toast-sub-adobe.png', alt: 'Adobe Creative tools -$29.99', slot: 'br' },
+            ]}
+          />
+        }
+      />
+
+      <Route element={<GuestOnly />}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+      </Route>
+      <Route path="/email-confirmed" element={<EmailConfirmedPage />} />
+
+      <Route element={<RequireAuth />}>
+        <Route path="/dashboard" element={<DashboardHomePage />} />
+        <Route path="/dashboard/cards" element={<DashboardCardsPage />} />
+        <Route path="/dashboard/support" element={<DashboardSupportPage />} />
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  )
+}
