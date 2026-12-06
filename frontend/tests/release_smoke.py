@@ -93,6 +93,7 @@ def check(browser, width, height):
     assert phone.count() == 1 and phone.is_visible() == (width >= 768)
     dialog.get_by_label('Email', exact=True).fill(email)
     dialog.get_by_role('button', name='Continue').click()
+    expect(dialog.get_by_label('Verification code')).to_be_visible()
     page.reload()
     dialog.get_by_label('Verification code').fill('000000')
     dialog.get_by_role('button', name='Log in').click()
