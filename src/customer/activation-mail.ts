@@ -1,3 +1,4 @@
+import { sendLifecycleMail, UnknownDelivery } from './lifecycle-mail';
 import { mailFailure } from './mail-error';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -39,6 +40,22 @@ export async function acceptActivation(app: Core.Strapi, proof: string) {
   }
 }
 
+// A private migration setting can release one already-paid invoice from the old provider's backoff.
+// The new transport only accepts the operator-verified mailbox. Sent rows are never requeued.
+export async function retryPilotActivation(app: Core.Strapi) {
+  const reference = process.env.SURF_CF_EMAIL_RECOVERY_INVOICE;
+  const email = process.env.SURF_WELCOME_PREVIEW_TO?.trim().toLowerCase();
+  if (!email || !process.env.SURF_CF_EMAIL_TOKEN || !reference || !/^[0-9a-f-]{36}$/.test(reference)) return;
+  const account = await app.db.query('plugin::users-permissions.user').findOne({
+    where: { email, confirmed: true, blocked: false }, select: ['id'],
+  });
+  if (!account) return;
+  await app.db.query(uid).updateMany({
+    where: { reference, customer: account.id, state: 'pending', attempts: { $gt: 0 } },
+    data: { retryAt: new Date().toISOString() },
+  });
+}
+
 export async function deliverActivationMails({ strapi }: { strapi: Core.Strapi }, reference?: string) {
   const store = strapi.db.query(uid);
   const pending = await store.findMany({
@@ -63,14 +80,14 @@ export async function deliverActivationMails({ strapi }: { strapi: Core.Strapi }
       // Only catalog names from the fixed allowlist and validated UUIDs can enter this template.
       const html = template.replace('<!--product-->Surf Card', row.product)
         .replace('<!--order-->', '<br>Invoice: SC-' + row.reference);
-      await strapi.plugin('email').service('email').send({
+      await sendLifecycleMail(strapi, {
         to: account.email, subject: 'Your test Surf Card is active', html,
         text: row.product + ' is active in the Surf Card emulator. Your simulated USDT payment is confirmed.\nInvoice: SC-' +
           row.reference + '\nNo funds were moved.\n\nOpen My Account: https://surf.cards/dashboard/payment-lab',
       });
     } catch (error) {
       strapi.log.error('Test card activation email failed for SC-' + row.reference + ' (' + mailFailure(error) + ')');
-      await store.update({ where: { id: row.id }, data: { state: attempts < 5 ? 'pending' : 'review', retryAt: new Date(Date.now() + attempts * 300000).toISOString() } });
+      await store.update({ where: { id: row.id }, data: { state: attempts < 5 && !(error instanceof UnknownDelivery) ? 'pending' : 'review', retryAt: new Date(Date.now() + attempts * 300000).toISOString() } });
       continue;
     }
     await store.update({ where: { id: row.id }, data: { state: 'sent', sentAt: new Date().toISOString() } });
