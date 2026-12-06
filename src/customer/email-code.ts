@@ -1,9 +1,4 @@
-import {
-  createHmac,
-  randomBytes,
-  randomInt,
-  timingSafeEqual,
-} from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { queueWelcome } from './welcome';
 import type { Core } from '@strapi/strapi';
 
@@ -49,13 +44,10 @@ export async function issueCode(
   app: Core.Strapi,
   email: string,
   ip: string,
-  deliver: (to: string, code: string) => Promise<void>,
+  deliver: (to: string, code: string, expiresAt: number) => Promise<void>,
 ) {
   const now = Date.now();
-  const challenge = randomBytes(24).toString('hex');
-  const code = randomInt(1000000).toString().padStart(6, '0');
   const scope = hash(app, 'email', email);
-  const digest = hash(app, scope, challenge, code);
   const store = app.db.query(uid);
   const issued = await app.db.transaction(async ({ trx }) => {
     // Serialize reservations for the shared hourly mail budget and the resend window.
@@ -63,7 +55,22 @@ export async function issueCode(
       await trx.raw('select pg_advisory_xact_lock(1735082350, 1)');
     await store.deleteMany({ where: { expires: { $lt: now } } });
     const prior = await store.findOne({ where: { scope } });
-    if (prior && now - Number(prior.issued) < 60_000) return false;
+    // Only the server can derive the emailed code from the public nonce. Resends
+    // share one expiry and attempt budget, including across separate browsers.
+    const canReuse =
+      prior?.digest &&
+      prior.attempts < 5 &&
+      Number(prior.expires) > now &&
+      /^v2:[0-9a-f]{48}$/.test(prior.challengeKey);
+    const challenge = canReuse
+      ? prior.challengeKey.slice(3)
+      : randomBytes(24).toString('hex');
+    const expiresAt = canReuse ? Number(prior.expires) : now + 10 * 60_000;
+    const retryAt = Number(prior?.issued || 0) + 60_000;
+    if (retryAt > now)
+      return canReuse
+        ? { challenge, expiresAt, retryAt, send: false, fresh: false }
+        : null;
     const window = String(Math.floor(now / hour));
     const counters = [
       ['global', 500],
@@ -73,7 +80,7 @@ export async function issueCode(
     for (const [key, limit] of counters) {
       const bucket = hash(app, 'quota', window, key);
       const count = await store.findOne({ where: { scope: bucket } });
-      if (count && count.attempts >= limit) return false;
+      if (count && count.attempts >= limit) return null;
     }
     for (const [key] of counters) {
       const scope = hash(app, 'quota', window, key);
@@ -93,29 +100,57 @@ export async function issueCode(
           },
         });
     }
-    const data = {
-      scope,
-      digest,
-      challengeKey: hash(app, scope, challenge),
-      attempts: 0,
-      issued: now,
-      expires: now + 10 * 60_000,
+    if (canReuse) {
+      await store.update({ where: { id: prior.id }, data: { issued: now } });
+    } else {
+      const digest = hash(
+        app,
+        scope,
+        challenge,
+        mailCode(app, scope, challenge),
+      );
+      const data = {
+        scope,
+        digest,
+        challengeKey: 'v2:' + challenge,
+        attempts: 0,
+        issued: now,
+        expires: expiresAt,
+      };
+      if (prior) await store.update({ where: { id: prior.id }, data });
+      else await store.create({ data });
+    }
+    return {
+      challenge,
+      expiresAt,
+      retryAt: now + 60_000,
+      send: true,
+      fresh: !canReuse,
     };
-    if (prior) await store.update({ where: { id: prior.id }, data });
-    else await store.create({ data });
-    return true;
   });
   if (!issued) return null;
-  try {
-    await deliver(email, code);
-  } catch {
-    await store.updateMany({
-      where: { scope, digest },
-      data: { digest: null },
-    });
-    throw new Error('Email delivery unavailable');
+  const { challenge, expiresAt, retryAt, send, fresh } = issued;
+  if (send) {
+    try {
+      await deliver(email, mailCode(app, scope, challenge), expiresAt);
+    } catch {
+      // A resend failure must not invalidate the code already delivered.
+      if (fresh)
+        await store.updateMany({
+          where: { scope, challengeKey: 'v2:' + challenge },
+          data: { digest: null, issued: 0 },
+        });
+      throw new Error('Email delivery unavailable');
+    }
   }
-  return challenge;
+  return { challenge, expiresAt, retryAt, sent: send };
+}
+
+function mailCode(app: Core.Strapi, scope: string, challenge: string) {
+  const secret = hash(app, 'mail-code', scope, challenge);
+  return (parseInt(secret.slice(0, 12), 16) % 1000000)
+    .toString()
+    .padStart(6, '0');
 }
 
 export async function redeemCode(
@@ -130,13 +165,19 @@ export async function redeemCode(
     if (app.db.dialect.client === 'postgres')
       await trx.raw('select pg_advisory_xact_lock(1735082350, 1)');
     const entry = await store.findOne({ where: { scope } });
+    // Accept pre-deployment challenges for the rest of their original lifetime.
     if (
-      !entry?.digest ||
-      entry.challengeKey !== hash(app, scope, challenge) ||
+      !entry ||
+      (entry.challengeKey !== 'v2:' + challenge &&
+        entry.challengeKey !== hash(app, scope, challenge))
+    )
+      return 'request_new_code' as const;
+    if (
+      !entry.digest ||
       entry.attempts >= 5 ||
       Number(entry.expires) <= Date.now()
     )
-      return null;
+      return 'request_new_code' as const;
     const valid = timingSafeEqual(
       Buffer.from(hash(app, scope, challenge, code)),
       Buffer.from(entry.digest),
@@ -149,7 +190,9 @@ export async function redeemCode(
         ...(valid ? { digest: null } : {}),
       },
     });
-    if (!valid || !claimed.count) return null;
+    if (!claimed.count || (!valid && entry.attempts + 1 >= 5))
+      return 'request_new_code' as const;
+    if (!valid) return 'incorrect_code' as const;
     const accounts = app.db.query(users);
     const matches = await accounts.findMany({
       where: {
@@ -157,7 +200,7 @@ export async function redeemCode(
       },
       limit: 2,
     });
-    if (matches.length > 1) return null;
+    if (matches.length > 1) return 'account_unavailable' as const;
     const account = matches[0];
     if (account) {
       if (
@@ -165,7 +208,7 @@ export async function redeemCode(
         account.provider !== 'local' ||
         account.email.toLowerCase() !== email
       )
-        return null;
+        return 'account_unavailable' as const;
       if (!account.confirmed) {
         // A pre-registered, unverified password must never retain access to a verified mailbox.
         await app
@@ -181,7 +224,8 @@ export async function redeemCode(
           },
         });
       }
-      if (!account.confirmed || !account.password) await queueWelcome(app,account.id);
+      if (!account.confirmed || !account.password)
+        await queueWelcome(app, account.id);
       return account.id;
     }
     const settings = (await app
@@ -190,11 +234,11 @@ export async function redeemCode(
       allow_register: boolean;
       default_role: string;
     };
-    if (!settings?.allow_register) return null;
+    if (!settings?.allow_register) return 'registration_unavailable' as const;
     const role = await app.db
       .query('plugin::users-permissions.role')
       .findOne({ where: { type: settings.default_role } });
-    if (!role) return null;
+    if (!role) throw new Error('Customer registration role is unavailable');
     const created = await accounts.create({
       data: {
         username: email,
@@ -205,7 +249,7 @@ export async function redeemCode(
         blocked: false,
       },
     });
-    await queueWelcome(app,created.id);
+    await queueWelcome(app, created.id);
     return created.id;
   });
 }

@@ -15,7 +15,7 @@ const middleware: Core.MiddlewareFactory =
         : override === 'true';
     ctx.set('Cache-Control', 'private, no-store');
     if (ctx.path === prefix + 'status' && ctx.method === 'GET') {
-      ctx.body = { enabled };
+      ctx.body = { enabled, codeVersion: 2 };
       return;
     }
     if (!enabled) {
@@ -44,7 +44,7 @@ const middleware: Core.MiddlewareFactory =
           strapi,
           email,
           ctx.request.ip,
-          async (to, code) => {
+          async (to, code, expiresAt) => {
             await strapi
               .plugin('email')
               .service('email')
@@ -54,7 +54,9 @@ const middleware: Core.MiddlewareFactory =
                 text:
                   'Your Surf Card sign-in code is ' +
                   code +
-                  '. It expires in 10 minutes. If you did not request it, you can ignore this email.',
+                  '. Valid until ' +
+                  new Date(expiresAt).toUTCString() +
+                  '. Use this code in any Surf Card sign-in tab opened for this email. If you did not request it, you can ignore this email.',
               });
           },
         );
@@ -68,7 +70,7 @@ const middleware: Core.MiddlewareFactory =
         ctx.set('Retry-After', '60');
         return;
       }
-      ctx.body = { challenge: id };
+      ctx.body = id;
       return;
     }
     if (ctx.path !== prefix + 'verify') return next();
@@ -83,7 +85,7 @@ const middleware: Core.MiddlewareFactory =
     }
     const login = await strapi.db.transaction(async () => {
       const id = await redeemCode(strapi, email, challenge, code);
-      if (!id) return null;
+      if (typeof id !== 'number') return id;
       const sessions = strapi.sessionManager('users-permissions');
       const refresh = await sessions.generateRefreshToken(
         String(id),
@@ -117,8 +119,13 @@ const middleware: Core.MiddlewareFactory =
       });
       return { id, jwt: access.token };
     });
-    if (!login) {
-      ctx.status = 401;
+    if (typeof login === 'string') {
+      ctx.status = ['account_unavailable', 'registration_unavailable'].includes(
+        login,
+      )
+        ? 403
+        : 401;
+      ctx.body = { code: login };
       return;
     }
     ctx.body = { jwt: login.jwt, customerId: customerId(login.id) };

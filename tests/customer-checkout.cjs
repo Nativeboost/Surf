@@ -196,6 +196,51 @@ async function main() {
           .sweepState,
         'simulated',
       );
+      // Different browsers requesting this address must be able to use the same letter.
+      const tabsEmail = 'two-tabs@example.test';
+      const firstTab = await (
+        await auth('request', { email: tabsEmail })
+      ).json();
+      const sameCode = mail.get(tabsEmail);
+      const secondTab = await (
+        await auth('request', { email: tabsEmail })
+      ).json();
+      assert.equal(firstTab.sent, true);
+      assert.equal(secondTab.sent, false);
+      assert.equal(secondTab.challenge, firstTab.challenge);
+      assert.equal(secondTab.expiresAt, firstTab.expiresAt);
+      const whereTab = { challengeKey: 'v2:' + firstTab.challenge };
+      const store = app.db.query('api::email-challenge.email-challenge');
+      const guess = sameCode === '000000' ? '111111' : '000000';
+      const incorrect = await auth('verify', {
+        email: tabsEmail,
+        challenge: secondTab.challenge,
+        code: guess,
+      });
+      assert.equal((await incorrect.json()).code, 'incorrect_code');
+      await store.updateMany({
+        where: whereTab,
+        data: { issued: Date.now() - 61000 },
+      });
+      const resent = await (await auth('request', { email: tabsEmail })).json();
+      assert.equal(resent.sent, true);
+      assert.equal(resent.challenge, firstTab.challenge);
+      assert.equal(resent.expiresAt, firstTab.expiresAt);
+      assert.equal(sameCode, mail.get(tabsEmail));
+      assert.equal((await store.findOne({ where: whereTab })).attempts, 1);
+      const accepted = await auth('verify', {
+        email: tabsEmail,
+        challenge: firstTab.challenge,
+        code: sameCode,
+      });
+      assert.equal(accepted.status, 200);
+      const replay = await auth('verify', {
+        email: tabsEmail,
+        challenge: resent.challenge,
+        code: sameCode,
+      });
+      assert.equal(replay.status, 401);
+      assert.equal((await replay.json()).code, 'request_new_code');
       const other = 'verify-limits@example.test',
         request = await auth('request', { email: other }),
         { challenge } = await request.json();

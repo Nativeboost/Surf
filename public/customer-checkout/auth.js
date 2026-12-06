@@ -9,10 +9,27 @@ let challenge,
   available = false,
   timer;
 const next =
-  new URLSearchParams(location.search).get('next') === 'dashboard'
-    ? '/dashboard'
-    : '/dashboard/payment-lab';
+  new URLSearchParams(location.search).get('next') === 'lab'
+    ? '/dashboard/payment-lab'
+    : '/dashboard';
 const pendingKey = 'surf.email-code.pending.v1';
+function storePending(value) {
+  try {
+    if (value) sessionStorage.setItem(pendingKey, JSON.stringify(value));
+    else sessionStorage.removeItem(pendingKey);
+  } catch {
+    /* An open form can finish even when browser storage is disabled. */
+  }
+}
+function cooldown(retryAt) {
+  clearTimeout(timer);
+  const remaining = Math.max(0, retryAt - Date.now());
+  resend.disabled = remaining > 0;
+  if (remaining)
+    timer = setTimeout(() => {
+      resend.disabled = false;
+    }, remaining);
+}
 function codeForm() {
   requestForm.hidden = true;
   verifyForm.hidden = false;
@@ -31,6 +48,7 @@ function restoreCode() {
       challenge = saved.challenge;
       requestForm.elements.email.value = email;
       codeForm();
+      cooldown(Number(saved.retryAt) || 0);
     }
   } catch {}
 }
@@ -42,14 +60,27 @@ async function call(path, data) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-  if (!response.ok)
+  if (!response.ok) {
+    const reason = (await response.json().catch(() => ({})))?.code;
+    const messages = {
+      incorrect_code:
+        'These digits do not match. Check the code in your Surf Card email and try again.',
+      request_new_code:
+        'This sign-in code is no longer active. Request a new code below.',
+      registration_unavailable:
+        'Your email was verified. New account registration is currently unavailable.',
+      account_unavailable:
+        'Your email was verified. This account requires its original sign-in method or help from Surf support.',
+    };
     throw Error(
-      response.status === 429
-        ? 'Too many requests. Please wait before trying again.'
-        : response.status === 401
-          ? 'The code is incorrect or has expired.'
-          : 'Email sign-in is unavailable. Try again or use your existing login.',
+      messages[reason] ||
+        (response.status === 429
+          ? 'Too many requests. Please wait before trying again.'
+          : response.status === 401
+            ? 'Check the code in your latest Surf Card email or request a new code.'
+            : 'Email sign-in is unavailable. Try again or use your existing login.'),
     );
+  }
   return response.json();
 }
 async function send() {
@@ -60,18 +91,18 @@ async function send() {
     email = requestForm.elements.email.value.trim().toLowerCase();
     const result = await call('request', { email });
     challenge = result.challenge;
-    sessionStorage.setItem(
-      pendingKey,
-      JSON.stringify({ email, challenge, expires: Date.now() + 600000 }),
-    );
+    storePending({
+      email,
+      challenge,
+      expires: result.expiresAt || Date.now() + 600000,
+      retryAt: result.retryAt,
+    });
     codeForm();
     verifyForm.elements.code.value = '';
-    verifyForm.elements.code.focus();
-    message.textContent = 'Enter the code sent to ' + email + '.';
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      resend.disabled = false;
-    }, 60000);
+    if (result.sent === false)
+      message.textContent =
+        'A code was already sent to ' + email + '. Use that email to continue.';
+    cooldown(result.retryAt || Date.now() + 60000);
   } catch (e) {
     message.textContent = e.message;
     resend.disabled = false;
@@ -89,7 +120,7 @@ document.querySelector('#change').onclick = () => {
   verifyForm.hidden = true;
   requestForm.hidden = false;
   challenge = null;
-  sessionStorage.removeItem(pendingKey);
+  storePending(null);
   message.textContent = '';
   requestForm.elements.email.focus();
 };
@@ -103,7 +134,7 @@ verifyForm.onsubmit = async (e) => {
       challenge,
       code: verifyForm.elements.code.value,
     });
-    sessionStorage.removeItem(pendingKey);
+    storePending(null);
     const refreshed = await fetch('https://api.surf.cards/api/auth/refresh', {
       method: 'POST',
       credentials: 'include',
