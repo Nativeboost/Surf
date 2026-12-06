@@ -20,7 +20,7 @@ export function checkoutLink(strapi: Core.Strapi, reference: string, nile = fals
   return (nile ? nileDashboard : route) + '#' + reference + '.' + signature(key, reference);
 }
 
-export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQr: boolean) {
+export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQr: boolean, withSimulationReceipt = false) {
   const match = ticket.exec(bearer);
   if (!match) return null;
   const [, reference, sig] = match;
@@ -35,7 +35,7 @@ export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQ
       'totalCents',
       'network', 'checkoutMode', 'scanFinished',
       'testDestination',
-      'paidAt',
+      'paidAt', 'receiptRef',
       'expiresAt',
     ],
   });
@@ -74,6 +74,9 @@ export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQ
     network: nile ? 'TRON_NILE' : sale.network,
     address,
     state,
+    ...(withSimulationReceipt && sale.checkoutMode === 'simulation' && sale.paidAt && sale.receiptRef
+      ? { receipt: { reference: sale.receiptRef, receivedAt: sale.paidAt, amountCents: sale.totalCents } }
+      : {}),
     expiresAt: sale.expiresAt,
     serverTime: new Date(now).toISOString(),
     ...(svg ? { qr: 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64') } : {}),
