@@ -10,6 +10,7 @@
 import { Container } from "@cloudflare/containers";
 import { env } from "cloudflare:workers";
 import cardsEntry from "./cards-entry.txt";
+import accountView from "./account-view.txt";
 import storefront from "./storefront.txt";
 import catalogStyles from "./catalog.css";
 
@@ -202,13 +203,13 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
 async function accountInvoiceApi(request:Request, env:SurfEnv, action:string) {
   const headers={'Cache-Control':'private, no-store','Content-Type':'application/json'};
   const fail=(status:number)=>Response.json({status},{status,headers});
-  if (!['list','view','create','nile','simulate'].includes(action)) return fail(404);
+  if (!['list','view','create','nile','simulate','portfolio','fund'].includes(action)) return fail(404);
   if (request.method!=='POST') return fail(405);
   if (request.headers.get('Origin')!=='https://surf.cards') return fail(403);
   if (request.headers.get('Content-Type')?.split(';')[0]!=='application/json') return fail(415);
   const authorization=request.headers.get('Authorization') || '';
   if (!/^Bearer [A-Za-z0-9_.-]{16,4096}$/.test(authorization)) return fail(401);
-  const limiter=['create','nile','simulate'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
+  const limiter=['create','nile','simulate','fund'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
   const ip=request.headers.get('CF-Connecting-IP');
   if (!ip || !(await limiter.limit({key:'account-invoice:'+ip})).success) return fail(429);
   const body=await boundedText(request,1024);
@@ -220,6 +221,20 @@ async function accountInvoiceApi(request:Request, env:SurfEnv, action:string) {
     if (!response.ok) return fail([400,401,404,422,429].includes(response.status)?response.status:503);
     return new Response(response.body,{headers});
   } catch { return fail(503); }
+}
+
+// The production Pages project serves a compiled React storefront. Adapt only its two
+// account route elements, inside its existing auth guard and Router. Other routes
+// keep their original code. Check the production bundle anchors in the release test.
+function connectAccountRoutes(source: string) {
+  const bindings = 'React:_,Shell:Wr,Icon:j,H:F,C:I,Catalog:Yr,useIdentity:Vr,useLocation:vt';
+  const originalHome = 'path:`/dashboard`,element:(0,A.jsx)(Kr,{})';
+  const originalCards = 'path:`/dashboard/cards`,element:(0,A.jsx)(Yr,{})';
+  if (!source.includes(originalHome) || !source.includes(originalCards)) return source;
+  return source
+    .replace(originalHome, 'path:`/dashboard`,element:(0,A.jsx)(SurfDashboardRoute,{page:"home",'+bindings+'})')
+    .replace(originalCards, 'path:`/dashboard/cards`,element:(0,A.jsx)(SurfDashboardRoute,{page:"cards",'+bindings+'})')
+    + '\n;' + accountView;
 }
 
 export default {
@@ -256,10 +271,21 @@ export default {
           return new Response(null,{status:429,headers:{'Cache-Control':'no-store'}});
         return serveCheckout(request,env.SURF_STRAPI.getByName('cms'),'/internal-activation-receipt');
       }
+      if (url.pathname === '/dashboard/payment-lab' && ['GET','HEAD'].includes(request.method)) {
+        const id = url.searchParams.get('invoice'), slug = url.searchParams.get('product');
+        const target = new URL('/dashboard/email-code?next=dashboard',url);
+        if (id && /^[0-9a-f-]{36}$/.test(id)) {
+          target.pathname = '/dashboard/cards'; target.search = new URLSearchParams({invoice:id}).toString();
+        } else if (['virtual-card','apple-google-pay'].includes(slug ?? '')) {
+          target.pathname = '/dashboard/cards'; target.search = new URLSearchParams({buy:slug!,quantity:url.searchParams.get('quantity') || '1'}).toString();
+        }
+        return new Response(null,{status:302,headers:{Location:target.href,'Cache-Control':'no-store'}});
+      }
+      if (url.pathname.startsWith('/dashboard/account-api/'))
+        return accountInvoiceApi(request,env,url.pathname.slice('/dashboard/account-api/'.length));
       if (url.pathname.startsWith('/dashboard/payment-lab/api/'))
         return accountInvoiceApi(request,env,url.pathname.slice('/dashboard/payment-lab/api/'.length));
       const accountPages:Record<string,string>={
-        '/dashboard/payment-lab':'/customer-checkout/index.html',
         '/dashboard/email-code':'/customer-checkout/email.html',
         '/dashboard/email-code/auth.css':'/customer-checkout/auth/auth.css',
         '/dashboard/email-code/surf-logo.png':'/customer-checkout/auth/surf-logo.png',
@@ -293,7 +319,7 @@ export default {
         const headers = new Headers(origin.headers);
         for (const header of ['Content-Length','Content-Encoding','ETag','Last-Modified','Content-MD5','Content-Digest']) headers.delete(header);
         headers.set('Cache-Control','public, max-age=300, must-revalidate');
-        return new Response(await origin.text() + '\n;' + storefront + bootstrap, {headers});
+        return new Response(connectAccountRoutes(await origin.text()) + '\n;' + storefront + bootstrap, {headers});
       }
       if (url.pathname === checkoutPrefix + 'new') {
         try { return await issueVisitorInvoice(request, env); }

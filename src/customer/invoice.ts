@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { createHmac } from 'node:crypto';
 import { errors } from '@strapi/utils';
 import { customerInvoice, checkoutLink } from '../finance/customer-invoice';
+import { portfolio, simulateFunding } from './cards';
 import { openTestSale, settleTestSale } from '../finance/sales';
 
 export interface Buyer {
@@ -17,6 +18,8 @@ export async function accountInvoices(
   action: string,
   input: Record<string, unknown>,
 ) {
+  if (action === 'portfolio') return portfolio(app, buyer);
+  if (action === 'fund') return simulateFunding(app, buyer, input);
   const store = app.db.query(uid);
   if (action === 'list') {
     const [sales, catalog] = await Promise.all([

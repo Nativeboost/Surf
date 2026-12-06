@@ -223,3 +223,16 @@
     & [class*="hero__visual"] { width: min(820px, 52cqw); }
   }
 }
+
+[data-surf-account] .surf-funding-amount {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin: .5rem 0 1rem;
+  padding: .75rem 1rem;
+  border: 1px solid #d8d6e1;
+  border-radius: .625rem;
+  font: inherit;
+}
+[data-surf-account] code { overflow-wrap: anywhere; }
+[data-surf-account] [role="alert"] { color: #97292b; }

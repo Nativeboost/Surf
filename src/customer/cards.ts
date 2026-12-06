@@ -1,0 +1,69 @@
+import type { Core } from '@strapi/strapi';
+import { createHash } from 'node:crypto';
+import { errors } from '@strapi/utils';
+import { quoteTopUp, tariffs } from '../finance/top-up';
+import { listTopUpTariffs } from '../finance/top-up-settings';
+import type { Buyer } from './invoice';
+
+const sales = 'api::card-sale.card-sale';
+const topups = 'api::card-top-up.card-top-up';
+const invalid = () => new errors.ValidationError('Invalid card funding request');
+const receiptFields = ['reference', 'saleReference', 'cardNumber', 'grossCents', 'creditedCents',
+  'retailBps', 'createdAt'];
+
+export async function portfolio(app: Core.Strapi, buyer: Buyer) {
+  const owner = { accountSubject: buyer.subject };
+  const [orders, funding, rates, catalog] = await Promise.all([
+    app.db.query(sales).findMany({ where: { ...owner, paidAt: { $notNull: true } }, orderBy: { id: 'desc' },
+      select: ['reference','productName','quantity','totalCents','paidAt'], populate: { product: { select: ['slug'] } } }),
+    app.db.query(topups).findMany({ where: owner, orderBy: { id: 'desc' }, select: receiptFields }),
+    listTopUpTariffs(app, false),
+    app.db.query('api::card-product.card-product').findMany({where:{slug:{$in:['virtual-card','apple-google-pay']},availability:'available'},select:['slug','name','priceUsd']}),
+  ]);
+  const balances = new Map<string,number>();
+  for (const row of funding) {
+    const key = row.saleReference + '/' + row.cardNumber;
+    balances.set(key, (balances.get(key) ?? 0) + row.creditedCents);
+  }
+  const cards = orders.flatMap(order => {
+    const rate = rates.find(r => tariffs[r.purpose as keyof typeof tariffs].slug === order.product?.slug);
+    return Array.from({length: order.quantity}, (_, i) => ({
+      saleReference: order.reference, cardNumber: i + 1, productName: order.productName,
+      slug: order.product?.slug, activeSince: order.paidAt,
+      balanceCents: balances.get(order.reference + '/' + (i + 1)) ?? 0,
+      retailBps: rate?.retailBps ?? null,
+    }));
+  });
+  return { cards, catalog, lastFundingReference: funding[0]?.reference ?? null, balanceCents: cards.reduce((sum,c) => sum+c.balanceCents,0),
+    issuanceRevenueCents: orders.reduce((sum,o) => sum+o.totalCents,0) };
+}
+
+export async function simulateFunding(app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>) {
+  const { saleReference, cardNumber, grossCents, nonce, retailBps } = input;
+  if (typeof saleReference !== 'string' || !/^[0-9a-f-]{36}$/.test(saleReference) ||
+      typeof nonce !== 'string' || !/^[a-f0-9]{32}$/.test(nonce) ||
+      typeof cardNumber !== 'number' || !Number.isInteger(cardNumber) || cardNumber < 1 ||
+      typeof grossCents !== 'number' || !Number.isInteger(grossCents) || grossCents < 1 || grossCents > 2147483647) throw invalid();
+  const reference = 'TU-' + createHash('sha256').update(buyer.subject+'|'+nonce).digest('hex');
+  return app.db.transaction(async ({trx}) => {
+    if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082345, hashtext(?))',[reference]);
+    const sale = await app.db.query(sales).findOne({where:{reference:saleReference,accountSubject:buyer.subject,paidAt:{$notNull:true}},
+      populate:{product:{select:['slug']}}});
+    if (!sale || cardNumber > sale.quantity) return null;
+    const ledger = app.db.query(topups);
+    const prior = await ledger.findOne({where:{reference},select:receiptFields});
+    if (prior) {
+      if (prior.grossCents !== grossCents || prior.saleReference !== saleReference || prior.cardNumber !== cardNumber || prior.retailBps !== retailBps) throw invalid();
+      return prior;
+    }
+    const rates = await listTopUpTariffs(app,false);
+    const rate = rates.find(r => tariffs[r.purpose as keyof typeof tariffs].slug === sale.product?.slug);
+    if (!rate || rate.retailBps !== retailBps) throw invalid();
+    const split = quoteTopUp(BigInt(grossCents),rate.retailBps,rate.costBps);
+    if (split.card <= 0n) throw invalid();
+    const data = {reference,saleReference,cardNumber,grossCents,accountSubject:buyer.subject,productName:sale.productName,
+      retailBps:rate.retailBps,providerBps:rate.costBps,creditedCents:Number(split.card),surfRevenueCents:Number(split.margin),
+      issuerCents:Number(split.issuer),providerFeeCents:Number(split.cost)};
+    return ledger.create({data,select:receiptFields});
+  });
+}

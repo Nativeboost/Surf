@@ -1,0 +1,73 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_simulated_card_topups",
+  "info": {
+    "singularName": "card-top-up",
+    "pluralName": "card-top-ups",
+    "displayName": "Simulated Card Top-ups",
+    "description": "Simulated USDT card funding receipts. USD and USDT amounts are stored in cents."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "reference": {
+      "type": "string",
+      "unique": true,
+      "required": true
+    },
+    "accountSubject": {
+      "type": "string",
+      "private": true,
+      "required": true
+    },
+    "saleReference": {
+      "type": "string",
+      "required": true
+    },
+    "productName": {
+      "type": "string",
+      "required": true
+    },
+    "cardNumber": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "retailBps": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "providerBps": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "grossCents": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "creditedCents": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "surfRevenueCents": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "issuerCents": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    },
+    "providerFeeCents": {
+      "type": "integer",
+      "required": true,
+      "min": 0
+    }
+  }
+}

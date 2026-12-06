@@ -92,7 +92,7 @@ function present(strapi: Core.Strapi, sale: Record<string, unknown>) {
   };
 }
 export async function salesOverview(strapi: Core.Strapi, page = 1) {
-  const [products, live, test, recent, count, pools, nile] = await Promise.all([
+  const [products, live, test, recent, count, pools, nile, issuance, funding] = await Promise.all([
     strapi.db.query(productId).findMany({ orderBy: { sortOrder: 'asc' } }),
     paidCounts(strapi, orderId),
     paidCounts(strapi, saleId),
@@ -105,9 +105,14 @@ export async function salesOverview(strapi: Core.Strapi, page = 1) {
       select: ['network', 'publicAddress'],
     }),
     nilePool(strapi),
+    strapi.db.connection(strapi.db.metadata.get(saleId).tableName).whereNotNull('paid_at').sum({ revenue: 'total_cents' }).first(),
+    strapi.db.connection(strapi.db.metadata.get('api::card-top-up.card-top-up').tableName)
+      .sum({ gross: 'gross_cents', credited: 'credited_cents', surf: 'surf_revenue_cents', issuer: 'issuer_cents' }).first(),
   ]);
   return {
     nile,
+    simulatedTotals: { issuance: Number(issuance?.revenue ?? 0), gross: Number(funding?.gross ?? 0),
+      credited: Number(funding?.credited ?? 0), surf: Number(funding?.surf ?? 0), issuer: Number(funding?.issuer ?? 0) },
     products: products.map((p) => ({
       slug: p.slug,
       name: p.name,

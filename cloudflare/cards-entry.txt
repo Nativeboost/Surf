@@ -95,7 +95,7 @@
     (event) => {
       const button =
         event.target instanceof Element && event.target.closest('button');
-      if (!onCards() || !button || restoreClick) return;
+      if (!onCards() || !button || restoreClick || button.closest('[data-surf-account]')) return;
       const card = button.closest('article');
       const title = card?.querySelector('h2,h3')?.textContent.trim();
       if (products[title] && !button.hasAttribute('aria-label')) {
@@ -103,6 +103,12 @@
           card.querySelector('[aria-label="Decrease quantity"]')
             ?.nextElementSibling?.textContent,
         );
+        if (new URLSearchParams(location.search).get('step') === 'plans') {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          location.assign('/dashboard/cards?' + new URLSearchParams({buy:products[title],quantity:String(qty || 1)}));
+          return;
+        }
         remember(null);
         setStage(false);
         selected = {
@@ -358,43 +364,24 @@
     if (['/login','/register'].includes(path) && !new URL(location.href).searchParams.has('password')) {
       if (checkedAuthPath === path) return;
       checkedAuthPath = path;
-      let lab = false;
-      try {
-        lab = sessionStorage.getItem('surf.returnToLab') === '1';
-      } catch { /* A fresh account can always continue to the dashboard. */ }
       const fromCards = history.state?.usr?.from?.pathname === '/dashboard/cards' || new URL(location.href).searchParams.get('next') === 'cards';
-      const destination = lab ? 'lab' : fromCards ? 'cards' : 'dashboard';
-      const consumeReturn = () => { if (lab) sessionStorage.removeItem('surf.returnToLab'); };
+      const destination = fromCards ? 'cards' : 'dashboard';
       if (path === '/register') {
-        consumeReturn();
         location.replace('/dashboard/email-code?intent=signup&next=' + destination);
         return;
       }
       fetch('https://api.surf.cards/api/auth/email-code/status', {cache:'no-store'}).then(r=>r.ok?r.json():null).then(state=>{
         if (state?.enabled && location.pathname === path && !document.querySelector('input[type=password]')?.value) {
-          consumeReturn();
-          location.replace('/dashboard/email-code?next='+destination);
+            location.replace('/dashboard/email-code?next='+destination);
         }
       }).catch(()=>{});
       return;
     }
     checkedAuthPath = undefined;
-    if (!['/dashboard','/dashboard/cards'].includes(path)) return;
-    const main=document.querySelector('main');
-    if (!main || !main.querySelector('h1,h2')) return;
-    if (sessionStorage.getItem('surf.returnToLab')==='1') {
-      sessionStorage.removeItem('surf.returnToLab');
-      location.replace('/dashboard/payment-lab');return;
-    }
-    if (!main.querySelector('[data-surf-payment-lab]')) {
-      const link=document.createElement('a');
-      link.href='/dashboard/payment-lab';link.dataset.surfPaymentLab='';link.textContent='Test USDT checkout';
-      main.querySelector('h1,h2').insertAdjacentElement('afterend',link);
-    }
   }
   function mount() {
     accountEntry();
-    if (!onCards()) {
+    if (!onCards() || document.querySelector('[data-surf-account]')) {
       if (panel) unmount();
       selected = null;
       attempt = null;
