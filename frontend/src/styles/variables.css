@@ -1,0 +1,101 @@
+/**
+ * Design tokens — extracted 1:1 from Figma PDFs (Surf Card Landing, 1680px).
+ * Font sizes are in px as measured from the PDF (1pt = 1px at 72dpi).
+ */
+:root {
+  /* ---------- Colors ---------- */
+  --color-text: #181e2c;
+  --color-text-strong: #111317;
+  --color-black: #111114;
+  --color-text-muted: #6e707d;
+  --color-muted: #6e707d;
+  --color-text-soft: #7b7b85;
+  --color-text-faint: #6d6f7c;
+  --color-text-review: #494956;
+  --color-text-question: #0a142f;
+  --color-text-footer: #9ba3b4;
+  --color-border: #ebebef;
+  --color-border-strong: #eaeaef;
+  --color-border-soft: #e5e5eb;
+  --color-border-card: #e8e8ef;
+  --color-purple: #6c53f5;
+  --color-blue: #4b7ffc;
+  --color-green: #21bf6b;
+  --color-green-dark: #00b679;
+  --color-footer-bg: #060a16;
+  --color-footer-border: #252b39;
+  --color-footer-select: #131723;
+  --color-lavender: #f6f5ff;
+  --color-lavender-soft: #f8f8fb;
+  --color-lavender-bg: #f3f1ff;
+  --color-navbar-bg: #f5f7ff;
+  --color-phone: #101116;
+  --color-phone-soft: #15161c;
+  --color-wallet-btn: #434651;
+  --color-map: #d3cdfa;
+  --color-icon-bg: #f2f2f5;
+  --color-white: #ffffff;
+
+  /* ---------- Typography ---------- */
+  --font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --font-size-hero: 68px;
+  --font-size-price: 48px;
+  --font-size-h2-lg: 44px;
+  --font-size-h2: 40px;
+  --font-size-h2-sm: 38px;
+  --font-size-h3: 32px;
+  --font-size-logo: 22px;
+  --font-size-xl: 20px;
+  --font-size-lg: 19px;
+  --font-size-md: 18px;
+  --font-size-base: 16px;
+  --font-size-sm: 15px;
+  --font-size-xs: 14px;
+  --font-size-badge: 13px;
+  --font-size-caption: 12px;
+  --font-size-micro: 11px;
+
+  --line-height-hero: 1.05;
+  --line-height-heading: 1.1;
+  --line-height-body: 1.5;
+
+  /* ---------- Spacing ---------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  --space-24: 96px;
+  --space-30: 120px;
+
+  --container-max: 1440px;
+  --container-padding: 120px;
+
+  /* ---------- Radius ---------- */
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+
+  /* ---------- Shadows ---------- */
+  --shadow-card: 0 8px 30px rgba(24, 30, 44, 0.05);
+  --shadow-dropdown: 0 24px 60px rgba(24, 30, 44, 0.12);
+  --shadow-phone: 0 30px 60px rgba(16, 17, 22, 0.28);
+  --shadow-pill: 0 10px 30px rgba(24, 30, 44, 0.08);
+
+  /* ---------- Transitions ---------- */
+  --transition-fast: 0.2s ease;
+  --transition-base: 0.3s ease;
+}

@@ -1,0 +1,287 @@
+.page {
+  min-height: 100vh;
+}
+
+.background {
+  min-height: 100vh;
+}
+
+.overlay {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow-y: auto;
+  background: rgba(38, 42, 60, 0.68);
+}
+
+.modal {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 0.74fr) minmax(0, 1fr);
+  width: min(880px, calc(100vw - 40px));
+  min-height: 432px;
+  max-height: calc(100dvh - 48px);
+  padding: 8px;
+  overflow: hidden;
+  border-radius: 24px;
+  background: #ffffff;
+  box-shadow: 0 24px 80px rgba(8, 12, 28, 0.22);
+}
+
+.formSide {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 16px 24px 16px 24px;
+}
+
+.brand {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  align-self: center;
+  gap: 4px;
+  margin: 0 0 28px;
+  color: #151824;
+  font-family: 'Montserrat', sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.brand img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+.formContent {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+}
+
+.formContentCode {
+  padding-top: 14px;
+}
+
+.title {
+  margin: 0;
+  color: #11141d;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 1.18;
+}
+
+.description {
+  margin: 5px 0 20px;
+  color: #5d6271;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.label {
+  display: block;
+  margin: 0 0 6px;
+  color: #181e2c;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.input {
+  width: 100%;
+  height: 44px;
+  padding: 0 13px;
+  border: 1px solid #dedfe8;
+  border-radius: 8px;
+  outline: 0;
+  color: #181e2c;
+  background: #ffffff;
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.input::placeholder {
+  color: #898d9b;
+  opacity: 1;
+}
+
+.primaryButton,
+.googleButton {
+  display: inline-flex;
+  width: 100%;
+  height: 44px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.primaryButton {
+  margin-top: 12px;
+  color: #ffffff;
+  background: #5144e8;
+}
+
+.googleButton {
+  gap: 9px;
+  margin-top: 12px;
+  border: 1px solid #dfe1e9;
+  color: #181e2c;
+  background: #ffffff;
+}
+
+.primaryButton:disabled,
+.googleButton:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.googleMark {
+  color: #4285f4;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.terms {
+  margin: 15px 0 0;
+  color: #666a78;
+  font-size: 10px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.terms a,
+.changeEmail {
+  color: #5144d8;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.visual {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #f4f4ff;
+}
+
+.visual img {
+  width: 100%;
+  height: 100%;
+  min-height: 416px;
+  object-fit: cover;
+  object-position: center;
+}
+
+.closeMark {
+  position: absolute;
+  z-index: 3;
+  top: 16px;
+  right: 16px;
+  display: inline-flex;
+  width: 32px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #202331;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 2px 8px rgba(24, 30, 44, 0.08);
+}
+
+.codeFields {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.codeInput {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0;
+  border: 1px solid #dedfe8;
+  border-radius: 7px;
+  outline: 0;
+  color: #6e707d;
+  background: #ffffff;
+  font-family: inherit;
+  font-size: 18px;
+  text-align: center;
+}
+
+.codeInput:first-child {
+  border-color: #6c53f5;
+  box-shadow: 0 0 0 1px rgba(108, 83, 245, 0.12);
+}
+
+.changeEmail {
+  align-self: center;
+  margin-top: 13px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+@media (max-width: 767px) {
+  .overlay {
+    padding: 12px;
+  }
+
+  .modal {
+    display: block;
+    width: min(440px, calc(100vw - 24px));
+    min-height: 0;
+    max-height: calc(100dvh - 24px);
+    padding: 18px 8px 12px;
+    overflow-y: auto;
+    border-radius: 20px;
+  }
+
+  .formSide {
+    padding: 2px 22px 12px;
+  }
+
+  .brand {
+    margin-bottom: 24px;
+  }
+
+  .formContentCode {
+    padding-top: 0;
+  }
+
+  .visual {
+    display: none;
+  }
+
+  .closeMark {
+    top: 14px;
+    right: 14px;
+  }
+}
+
+@media (max-width: 360px) {
+  .formSide {
+    padding-right: 14px;
+    padding-left: 14px;
+  }
+
+  .title {
+    font-size: 22px;
+  }
+
+  .codeFields {
+    gap: 4px;
+  }
+}
