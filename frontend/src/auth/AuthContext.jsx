@@ -82,13 +82,18 @@ export function AuthProvider({ children }) {
   const requestEmailCode = useCallback(email =>
     strapiRequest('/api/auth/email-code/request', { method: 'POST', body: { email } }), [])
 
+  const verifiedAttempt = useRef(null)
   const confirmEmailCode = useCallback(async (email, challenge, code) => {
-    const verified = await strapiRequest('/api/auth/email-code/verify', {
-      method: 'POST', body: { email, challenge, code },
-    })
+    if (verifiedAttempt.current?.challenge !== challenge || verifiedAttempt.current?.email !== email) {
+      const verified = await strapiRequest('/api/auth/email-code/verify', {
+        method: 'POST', body: { email, challenge, code },
+      })
+      verifiedAttempt.current = { email, challenge, customerId: verified.customerId }
+    }
     const session = await restoreSessionFromCookie()
-    if (!session || verified.customerId !== 'surf-account-' + session.user.id)
-      throw new Error('Could not restore the verified session.')
+    if (!session || verifiedAttempt.current?.customerId !== 'surf-account-' + session.user.id)
+      throw new Error('Email verified. Allow cookies for Surf Card and try again to open your dashboard.')
+    verifiedAttempt.current = null
     saveSession(session.token, session.user)
   }, [saveSession])
 

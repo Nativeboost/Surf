@@ -68,7 +68,7 @@ try {
       await page.locator(name === 'account' ? 'section[aria-label="Total Balance"]' : 'h1').first().waitFor()
       await capture(name)
     }
-    await page.getByRole('button', {name:'Get Virtual Card',exact:true}).click()
+    await page.getByRole('button', {name:'Get a new card',exact:true}).first().click()
     await page.getByRole('button', {name:/USDT.*Tron/i}).first().click()
     await page.getByText('QR preview',{exact:true}).waitFor()
     await capture('invoice')

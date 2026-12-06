@@ -1,3 +1,4 @@
+import { highlightPlan } from './planHighlight.js'
 import { useState } from 'react'
 import Icon from './Icon.jsx'
 import styles from './HomeSections.module.css'
@@ -209,24 +210,19 @@ function FlowSection() {
   )
 }
 
-const currencies = ['USD', 'USDT', 'USDC', 'BTC', 'ETH', 'TRC-20', 'ERC-20', 'And more']
 
 function ExchangeSection() {
   return (
     <section className={styles.exchange} id="markets" aria-labelledby="exchange-title">
       <div className={styles.exchange__copy}>
-        <SectionLabel>Exchange</SectionLabel>
-        <h2 className={styles.exchange__title} id="exchange-title">Spend anywhere <span>in the world</span></h2>
-        <p className={styles.exchange__description}>Accepting 150+ countries, 40+ currencies<br />and both crypto and stablecoins.</p>
+        <SectionLabel>Cross-border payments</SectionLabel>
+        <h2 className={styles.exchange__title} id="exchange-title">Pay for business <span>across borders</span></h2>
+        <p className={styles.exchange__description}><span>Use a virtual crypto card where your merchant accepts it.</span>{' '}<span>Check your billing currency and supported funding network before you start.</span></p>
         <ul className={styles.exchange__currencies} aria-label="Supported currencies">
           {[
             { code: 'USD', icon: '/images/USD.png' },
             { code: 'USDT', icon: '/images/USDT.png' },
             { code: 'USDC', icon: '/images/USDC.png' },
-            { code: 'BTC', icon: '/images/BTC.png' },
-            { code: 'ETH', icon: '/images/ETH.png' },
-            { code: 'TRC-20', icon: '/images/TRC.png' },
-            { code: 'ERC-20', icon: '/images/ERC.png' },
             { code: 'And more', icon: null },
           ].map((c) => (
             <li className={styles.exchange__currency} key={c.code}>
@@ -286,7 +282,6 @@ const pricingCards = [
     description: 'For online payments',
     price: '$49.00',
     suffix: '/ one-time',
-    button: 'Get Virtual Card',
     variant: 'virtual',
     includes: ['No monthly fees', 'Accept local payments', 'Lifetime validity', 'Works online worldwide', 'Instant global activation', 'Unlimited products', 'One-time issuance fee'],
   },
@@ -297,7 +292,6 @@ const pricingCards = [
     price: '$59.00',
     compare: '$99.00',
     suffix: '/ one-time',
-    button: 'Apple & Google Pay',
     variant: 'wallet',
     includes: ['No monthly fees', 'Accept local payments', 'Apple Pay & Google Pay', 'Tap-to-Pay in stores', 'Lifetime validity', 'Unlimited products', 'One-time issuance fee'],
   },
@@ -305,8 +299,7 @@ const pricingCards = [
     title: 'Physical Crypto Card',
     description: 'Premium metal card for everyday spend',
     price: '$450.00',
-    suffix: 'Soon',
-    button: 'Order Physical Card',
+    suffix: 'Coming soon',
     variant: 'physical',
     includes: ['No commissions', 'Accept local payments', 'Worldwide delivery included', 'Global ATM cash withdrawals', 'Physical in-store payments', 'One-time issuance fee'],
   },
@@ -322,12 +315,12 @@ function PricingImage({ variant, title }) {
 
 function PricingCard({ card }) {
   return (
-    <article className={`${styles.pricingCard} ${styles[`pricingCard--${card.variant}`]}`}>
+    <article onPointerMove={highlightPlan} className={`${styles.pricingCard} ${styles[`pricingCard--${card.variant}`]}`}>
       <div className={styles.pricingCard__visual}>
         {card.variant !== 'physical' ? <img className={styles.pricingCard__orb} src="/images/pricing-gradient-orb.png" alt="" /> : null}
         <PricingImage variant={card.variant} title={card.title} />
       </div>
-      <h3 className={styles.pricingCard__title}>{card.title}</h3>
+      <h3 id={'plan-' + card.variant} className={styles.pricingCard__title}>{card.title}</h3>
       <p className={styles.pricingCard__description}>{card.description}</p>
       {card.badge ? (
         <span className={styles.pricingCard__badge}>{card.badge}</span>
@@ -339,7 +332,9 @@ function PricingCard({ card }) {
         {card.compare ? <del className={styles.pricingCard__compare}>{card.compare}</del> : null}
         <span className={styles.pricingCard__suffix}>{card.suffix}</span>
       </div>
-      <a className={styles.pricingCard__button} href="#fees">{card.button}</a>
+      <a className={styles.pricingCard__button} role="link" aria-describedby={'plan-' + card.variant}
+        aria-disabled={card.variant === 'physical' || undefined}
+        href={card.variant === 'physical' ? undefined : '/dashboard/cards'}>Get a new card</a>
       <p className={styles.pricingCard__includesTitle}>INCLUDES</p>
       <ul className={styles.pricingCard__includes}>
         {card.includes.map((item) => <li key={item}><CheckMark />{item}</li>)}

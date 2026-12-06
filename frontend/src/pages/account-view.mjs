@@ -1,6 +1,4 @@
-// Installed into the two authenticated routes of the Pages storefront. All UI classes
-// and the shell come from that storefront. React uses its existing identity provider.
-function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page }) {
+export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page }) {
   const h = React.createElement;
   const { accessToken, user } = useIdentity();
   const loc = useLocation();

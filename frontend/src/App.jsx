@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
+import AccountPage from './pages/AccountPage.jsx'
 import HomePage from './pages/HomePage.jsx'
 import CardsForIGamingPage from './pages/CardsForIGamingPage.jsx'
 import VirtualCardPage from './pages/VirtualCardPage.jsx'
@@ -14,9 +15,15 @@ import {
   EmailConfirmedPage,
   ForgotPasswordPage,
   LoginPage,
-  RegisterPage,
   ResetPasswordPage,
 } from './pages/AuthPages.jsx'
+
+function AccountEntry({ signup = false }) {
+  const [params] = useSearchParams()
+  if (!signup && params.get('password') === '1') return <LoginPage />
+  const intent = signup || params.get('intent') === 'signup' ? 'register' : 'login'
+  return <LoginModalPreviewPage key={intent} intent={intent} />
+}
 
 export default function App() {
   return (
@@ -29,8 +36,10 @@ export default function App() {
       <Route path="/aml-policy" element={<LegalDocumentPage documentKey="aml" />} />
       <Route path="/cookie-policy" element={<LegalDocumentPage documentKey="cookies" />} />
       <Route path="/privacy-policy" element={<LegalDocumentPage documentKey="privacy" />} />
+      {import.meta.env.VITE_DESIGN_PREVIEW === true && <>
       <Route path="/login-modal-preview/code" element={<LoginModalPreviewPage step="code" />} />
       <Route path="/login-modal-preview" element={<LoginModalPreviewPage step="email" />} />
+      </>}
       <Route
         path="/cards-for-ai-tools"
         element={
@@ -105,18 +114,17 @@ export default function App() {
       />
 
       <Route element={<GuestOnly />}>
-        <Route path="/login" element={import.meta.env.VITE_DESIGN_PREVIEW === true
-          ? <LoginModalPreviewPage key="login" intent="login" /> : <LoginPage />} />
-        <Route path="/register" element={import.meta.env.VITE_DESIGN_PREVIEW === true
-          ? <LoginModalPreviewPage key="register" intent="register" /> : <RegisterPage />} />
+        <Route path="/login" element={<AccountEntry />} />
+        <Route path="/register" element={<AccountEntry signup />} />
+        <Route path="/dashboard/email-code" element={<AccountEntry />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
       </Route>
       <Route path="/email-confirmed" element={<EmailConfirmedPage />} />
 
       <Route element={<RequireAuth />}>
-        <Route path="/dashboard" element={<DashboardHomePage />} />
-        <Route path="/dashboard/cards" element={<DashboardCardsPage />} />
+        <Route path="/dashboard" element={import.meta.env.VITE_DESIGN_PREVIEW === true ? <DashboardHomePage /> : <AccountPage page="home" />} />
+        <Route path="/dashboard/cards" element={import.meta.env.VITE_DESIGN_PREVIEW === true ? <DashboardCardsPage /> : <AccountPage page="cards" />} />
         <Route path="/dashboard/support" element={<DashboardSupportPage />} />
       </Route>
 

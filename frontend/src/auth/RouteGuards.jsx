@@ -27,7 +27,7 @@ export function GuestOnly() {
     const from = location.state?.from
     const to = from && /^\/dashboard(?:\/|$)/.test(from.pathname)
       ? { pathname: from.pathname, search: from.search, hash: from.hash }
-      : '/dashboard'
+      : new URLSearchParams(location.search).get('next') === 'cards' ? '/dashboard/cards' : '/dashboard'
     return <Navigate to={to} replace />
   }
   return <Outlet />

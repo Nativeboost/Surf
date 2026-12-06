@@ -3,90 +3,21 @@ import { Link } from 'react-router-dom'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import styles from './DashboardCardsPage.module.css'
 
-const networks = [
-  { id: 'usdt-trc20', asset: 'USDT', network: 'TRC20 · Tron', badge: 'Low fees', color: '#26a17b', symbol: '₮' },
-  { id: 'usdt-bep20', asset: 'USDT', network: 'BEP20 · BNB Smart Chain', color: '#26a17b', symbol: '₮' },
-  { id: 'usdc-trc20', asset: 'USDC', network: 'TRC20 · Tron', color: '#2775ca', symbol: '$' },
-  { id: 'usdc-bep20', asset: 'USDC', network: 'BEP20 · BNB Smart Chain', color: '#2775ca', symbol: '$' },
-  { id: 'usdt-erc20', asset: 'USDT', network: 'ERC20 · Ethereum', color: '#26a17b', symbol: '₮' },
-  { id: 'usdc-erc20', asset: 'USDC', network: 'ERC20 · Ethereum', color: '#2775ca', symbol: '$' },
-  { id: 'usdt-poly', asset: 'USDT', network: 'Polygon', color: '#26a17b', symbol: '₮' },
-  { id: 'usdc-poly', asset: 'USDC', network: 'Polygon', color: '#2775ca', symbol: '$' },
-  { id: 'usdt-sol', asset: 'USDT', network: 'Solana', color: '#26a17b', symbol: '₮' },
-  { id: 'usdc-sol', asset: 'USDC', network: 'Solana', color: '#2775ca', symbol: '$' },
-]
+import { networks } from './cardNetworks.js'
 
-const cardOptions = [
-  {
-    id: 'virtual',
-    title: 'Virtual Card',
-    subtitle: 'For online payments',
-    price: '$49.00',
-    priceNote: 'one-time',
-    cta: 'Get Virtual Card',
-    variant: 'light',
-    features: [
-      'No monthly fees',
-      'Accept local payments',
-      'Lifetime validity',
-      'Works online worldwide',
-      'Instant global activation',
-      'Unlimited products',
-      'One-time issuance fee',
-    ],
-  },
-  {
-    id: 'wallet',
-    title: 'Apple & Google Pay',
-    subtitle: 'For in-store and mobile payments',
-    badge: 'Most popular',
-    price: '$59.00',
-    priceNote: 'one-time',
-    cta: 'Apple & Google Pay',
-    variant: 'purple',
-    features: [
-      'No monthly fees',
-      'Accept local payments',
-      'Apple Pay & Google Pay',
-      'Tap-to-Pay in stores',
-      'Lifetime validity',
-      'Unlimited products',
-      'One-time issuance fee',
-    ],
-  },
-  {
-    id: 'physical',
-    title: 'Physical Crypto Card',
-    subtitle: 'Premium metal card for everyday spend',
-    price: '$450.00',
-    priceNote: 'Soon',
-    cta: 'Order Physical Card',
-    variant: 'dark',
-    features: [
-      'No commissions',
-      'Accept local payments',
-      'Worldwide delivery included',
-      'Global ATM cash withdrawals',
-      'Physical in-store payments',
-      'One-time issuance fee',
-    ],
-  },
-]
+import CardPlans from './CardPlans.jsx'
 
-export default function DashboardCardsPage() {
+export default function DashboardCardsPage({ accountFooter = null, ownedCount = 0 }) {
   const [step, setStep] = useState(1)
-  const [quantities, setQuantities] = useState({ virtual: 1, wallet: 1, physical: 1 })
   const [selected, setSelected] = useState(null)
   const [copied, setCopied] = useState(false)
+
+  const onPreviewBuy = import.meta.env.VITE_DESIGN_PREVIEW === true ? () => setStep(2) : undefined
 
   const handleCopy = () => {
     navigator.clipboard?.writeText('T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb')
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
-  }
-
-  const updateQty = (id, delta) => {
-    setQuantities((prev) => ({ ...prev, [id]: Math.max(1, prev[id] + delta) }))
   }
 
   return (
@@ -123,51 +54,10 @@ export default function DashboardCardsPage() {
           <p className={styles.summaryCard__note}>
             Your card activates automatically once payment is confirmed.
           </p>
-          <Link className={styles.backBtn} to="/dashboard">← Back to cards</Link>
+          <Link className={styles.backBtn} to={ownedCount ? "/dashboard/cards#owned-cards" : "/dashboard"}>{ownedCount ? `Your cards (${ownedCount}) ↓` : "← Back to cards"}</Link>
         </aside>
 
-        {step === 1 ? (
-        <div className={styles.cardsGrid}>
-          {cardOptions.map((card) => (
-            <article
-              key={card.id}
-              className={`${styles.cardOption} ${card.variant === 'purple' ? styles['cardOption--featured'] : ''}`}
-            >
-              <div className={`${styles.cardPreview} ${card.id === 'virtual' ? styles['cardPreview--blue'] : styles['cardPreview--dark']}`}>
-                <span className={styles.cardPreview__brand}>Surf Card</span>
-                <span className={styles.cardPreview__visa}>VISA</span>
-              </div>
-              <h2 className={styles.cardOption__title}>{card.title}</h2>
-              <p className={styles.cardOption__sub}>{card.subtitle}</p>
-              {card.badge ? <span className={styles.cardOption__badge}>{card.badge}</span> : <span className={styles.cardOption__badgeSpacer} />}
-              <div className={styles.cardOption__priceRow}>
-                <strong>{card.price}</strong>
-                <span>{card.priceNote}</span>
-              </div>
-              <ul className={styles.cardOption__features}>
-                {card.features.map((f) => (
-                  <li key={f}>✓ {f}</li>
-                ))}
-              </ul>
-              <div className={styles.cardOption__qtyRow}>
-                <span>Quantity</span>
-                <div className={styles.qtyControl}>
-                  <button type="button" onClick={() => updateQty(card.id, -1)} aria-label="Decrease quantity">−</button>
-                  <span>{quantities[card.id]}</span>
-                  <button type="button" onClick={() => updateQty(card.id, 1)} aria-label="Increase quantity">+</button>
-                </div>
-              </div>
-              <button
-                type="button"
-                className={`${styles.cardOption__btn} ${styles[`cardOption__btn--${card.variant}`]}`}
-                onClick={() => setStep(2)}
-              >
-                {card.cta}
-              </button>
-            </article>
-          ))}
-        </div>
-      ) : !selected ? (
+        {(import.meta.env.VITE_DESIGN_PREVIEW !== true || step === 1) ? <CardPlans onPreviewBuy={onPreviewBuy} /> : !selected ? (
           <section className={styles.methodCard} aria-label="Choose payment method">
             <h2 className={styles.methodCard__title}>Choose payment method</h2>
             <p className={styles.methodCard__sub}>Match the asset and network to your sending wallet.</p>
@@ -265,6 +155,7 @@ export default function DashboardCardsPage() {
           </div>
         )}
       </div>
+      {accountFooter}
     </DashboardLayout>
   )
 }

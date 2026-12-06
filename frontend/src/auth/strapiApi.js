@@ -1,6 +1,11 @@
 const API_ROOT = (import.meta.env.VITE_STRAPI_URL || 'https://api.surf.cards').replace(/\/+$/, '')
 
 const friendlyMessages = {
+  incorrect_code: 'These digits do not match. Check your email and try again.',
+  request_new_code: 'This code has expired or has already been used. Request a new code.',
+  registration_unavailable: 'Registration is temporarily paused. Please try again later.',
+  account_unavailable: 'Use your original sign-in method or contact Surf support.',
+  mail_unavailable: 'Email is temporarily unavailable. Please try again later.',
   'Invalid identifier or password': 'The email or password is incorrect.',
   'Your account email is not confirmed': 'Please confirm your email using the link we sent you.',
   'Register action is currently disabled': 'Sign-up is temporarily unavailable. Please try again later.',
@@ -47,7 +52,8 @@ export async function strapiRequest(path, { method = 'GET', body, token, headers
 
   if (!response.ok) {
     const rawMessage = payload?.error?.message || payload?.message
-    const message = friendlyMessages[rawMessage] || rawMessage || 'Something went wrong. Please try again.'
+    const message = friendlyMessages[payload?.code] || friendlyMessages[rawMessage] ||
+      (response.status === 429 && 'Too many requests. Please wait before trying again.') || rawMessage || 'Something went wrong. Please try again.'
     throw new StrapiApiError(message, response.status, payload)
   }
 

@@ -10,6 +10,7 @@ import '@fontsource/montserrat/700.css'
 import './styles/variables.css'
 import './index.css'
 import App from './App.jsx'
+import './styles/catalog.css'
 import { AuthProvider } from './auth/AuthContext.jsx'
 
 createRoot(document.getElementById('root')).render(

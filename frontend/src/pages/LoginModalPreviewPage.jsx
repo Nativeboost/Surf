@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth.js'
 import { HeroVisual } from '../components/HomeSections.jsx'
 import HomePage from './HomePage.jsx'
@@ -8,27 +8,64 @@ import styles from './LoginModalPreviewPage.module.css'
 export default function LoginModalPreviewPage({ step = 'email', intent }) {
   const navigate = useNavigate()
   const { requestEmailCode, confirmEmailCode } = useAuth()
-  const [email, setEmail] = useState('')
-  const [pending, setPending] = useState(null)
+  const location = useLocation()
+  const active = Boolean(intent)
+  const signup = intent === 'register'
+  const storageKey = signup ? 'surf.email-code.signup.v1' : 'surf.email-code.pending.v1'
+  const design = import.meta.env.VITE_DESIGN_PREVIEW === true
+  const [pending, setPending] = useState(() => {
+    if (!active || design) return null
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(storageKey))
+      if (saved?.expires > Date.now() && /^[a-f0-9]{48}$/.test(saved.challenge) && typeof saved.email === 'string') return saved
+    } catch { /* Storage is optional for sign-in. */ }
+    return null
+  })
+  const [email, setEmail] = useState(pending?.email || '')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const active = Boolean(intent)
-  const signup = intent === 'register'
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!pending) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [pending])
+  const expired = pending && Number(pending.expires) <= now
+  const cooldown = Math.max(0, Math.ceil(((pending?.retryAt || 0) - now) / 1000))
+  function remember(value) {
+    setPending(value)
+    if (design) return
+    try {
+      if (value) sessionStorage.setItem(storageKey, JSON.stringify(value))
+      else sessionStorage.removeItem(storageKey)
+    } catch { /* The in-memory challenge still works. */ }
+  }
+  async function sendCode(address) {
+    const result = await requestEmailCode(address)
+    if (!result?.challenge) throw new Error('Could not request an email code. Please try again.')
+    setNow(Date.now())
+    setCode('')
+    remember({ email: address, challenge: result.challenge, expires: result.expiresAt || Date.now() + 600000,
+      retryAt: result.retryAt || 0, ...(design ? { previewCode: result.previewCode } : {}) })
+  }
   const codeStep = Boolean(pending) || step === 'code'
   const title = codeStep ? 'Enter the code' : signup ? 'Create your Surf Card account' : 'Log in to Surf Card'
 
-  async function submit(event) {
+  async function submit(event, resend = false) {
     event.preventDefault()
     if (!active || busy) return
     setBusy(true)
     setError('')
     try {
       const address = email.trim().toLowerCase()
-      if (codeStep) await confirmEmailCode(address, pending.challenge, code)
-      else setPending(await requestEmailCode(address))
+      if (codeStep && !resend) {
+        await confirmEmailCode(address, pending.challenge, code)
+        remember(null)
+      } else await sendCode(address)
     } catch (err) {
       setError(err.message)
+      if (err.payload?.code === 'request_new_code' && pending) remember({ ...pending, expires: Date.now(), retryAt: 0 })
     } finally {
       setBusy(false)
     }
@@ -46,7 +83,7 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
             <Link className={styles.brand} to="/" aria-label="Surf Card home">
               <img src="/images/surf-card-mark.png" alt="" width="30" height="30" /><span><strong>Surf</strong> Card</span>
             </Link>
-            <form key={codeStep ? 'code' : 'email'} onSubmit={submit}
+            <form key={codeStep ? 'code' : 'email'} onSubmit={event => submit(event)}
               className={[styles.formContent, codeStep && styles.formContentCode].filter(Boolean).join(' ')}>
               <h1 className={styles.title} id="modal-auth-title">{title}</h1>
               <p className={styles.description}>{codeStep ? 'Enter the 6-digit code from your email.' : 'We’ll send a one-time code to your email.'}</p>
@@ -65,13 +102,16 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
                   required placeholder="you@example.com" value={email} readOnly={!active}
                   onChange={event => setEmail(event.target.value)} />
               </>}
+              {expired && !error && <p role="status" className={styles.description}>This code has expired. Request a new code.</p>}
               {error && <p role="alert" className={styles.description}>{error}</p>}
-              <button type="submit" className={styles.primaryButton} disabled={!active || busy || (codeStep && code.length !== 6)}>
+              <button type="submit" className={styles.primaryButton} disabled={!active || busy || (codeStep && (code.length !== 6 || expired))}>
                 {codeStep ? (signup ? 'Create account' : 'Log in') : 'Continue'}
               </button>
+              {active && codeStep && <button className={styles.changeEmail} type="button" disabled={busy || cooldown > 0}
+                onClick={event => submit(event, true)}>{cooldown ? `Resend in ${cooldown}s` : 'Resend code'}</button>}
               {codeStep ? (active
                 ? <button className={styles.changeEmail} type="button" disabled={busy}
-                    onClick={() => {setPending(null); setCode(''); setError('')}}>Change email</button>
+                    onClick={() => {remember(null); setCode(''); setError('')}}>Change email</button>
                 : <Link className={styles.changeEmail} to="/login-modal-preview">Change email</Link>)
                 : <>
                   <button className={styles.googleButton} type="button" disabled>
@@ -80,6 +120,11 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
                   <p className={styles.terms}>By continuing, you agree to our <Link to="/terms-and-conditions">Terms of Service</Link> and{' '}
                     <Link to="/privacy-policy">Privacy Policy</Link>.</p>
                 </>}
+              {active && !codeStep && !design && <p className={styles.terms}>
+                <Link to={{pathname: signup ? '/login' : '/register', search: new URLSearchParams(location.search).get('next') === 'cards' ? '?next=cards' : ''}} state={location.state}>
+                  {signup ? 'Already have an account? Log in' : 'New here? Sign up'}
+                </Link>{!signup && <> · <Link to="/login?password=1" state={location.state}>Use existing password</Link></>}
+              </p>}
               {active && import.meta.env.VITE_DESIGN_PREVIEW === true && (
                 <small className={styles.previewNote}>{codeStep ? 'Preview code: ' + pending.previewCode : 'Design preview · No email will be sent.'}</small>
               )}

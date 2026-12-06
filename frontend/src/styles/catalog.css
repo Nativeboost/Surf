@@ -109,12 +109,12 @@
 /* The public homepage has a desktop canvas. Scale the whole canvas on laptops
    so navigation, illustrations and type keep the same proportions as browser zoom. */
 @media screen and (min-width: 64.0625em) and (max-width: 105em) {
-  #root:has(#markets) {
+  #root:has(#markets):not(:has([role="dialog"])) {
     container-type: inline-size;
     zoom: .8;
   }
   @supports (zoom: calc(100vw / 1px)) {
-    #root:has(#markets) {
+    #root:has(#markets):not(:has([role="dialog"])) {
       zoom: clamp(.8, calc(.8 + (100vw - 90rem) / 75rem), 1);
     }
   }
@@ -122,7 +122,7 @@
 
 /* Fit the desktop composition to a laptop, growing to the full 1440px grid on large displays. */
 @media (min-width: 64.0625em) {
-  #root:has(#markets) {
+  #root:has(#markets):not(:has([role="dialog"])) {
     --layout-unit: clamp(.8rem, calc(.2rem + .666667 * var(--canvas-vw)), 1rem);
     --canvas-vw: 1vw;
     --page-width: min(calc(90 * var(--layout-unit)), calc(100% - 3rem));
@@ -218,7 +218,7 @@
 }
 
 @media screen and (min-width: 64.0625em) and (max-width: 105em) {
-  #root:has(#markets) {
+  #root:has(#markets):not(:has([role="dialog"])) {
     --canvas-vw: 1cqw;
     & [class*="hero__visual"] { width: min(820px, 52cqw); }
   }
