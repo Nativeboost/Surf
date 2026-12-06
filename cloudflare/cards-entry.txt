@@ -114,6 +114,18 @@
         button.closest('section[aria-label="Choose payment method"]') &&
         tron(button)
       ) {
+        if (!attempt) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          const query = new URLSearchParams({ mode:'tron_nile' });
+          if (selected) {
+            query.set('product',selected.slug);
+            query.set('quantity',String(selected.quantity));
+            sessionStorage.setItem('surf.newCardInvoice',JSON.stringify({slug:selected.slug,quantity:selected.quantity,mode:'tron_nile',nonce:crypto.randomUUID().replaceAll('-','')}));
+          }
+          location.assign('/dashboard/payment-lab?' + query);
+          return;
+        }
         begin();
       } else if (/change payment method/i.test(button.textContent)) {
         remember(null);
@@ -340,7 +352,37 @@
     retry.onclick = () => emailForm.hidden ? load() : emailForm.requestSubmit();
     load();
   }
+  let checkedAuthPath;
+  function accountEntry() {
+    const path = location.pathname;
+    if (['/login','/register'].includes(path) && !new URL(location.href).searchParams.has('password')) {
+      if (checkedAuthPath === path) return;
+      checkedAuthPath = path;
+      fetch('https://api.surf.cards/api/auth/email-code/status', {cache:'no-store'}).then(r=>r.ok?r.json():null).then(state=>{
+        if (state?.enabled && location.pathname === path && !document.querySelector('input[type=password]')?.value) {
+          const lab=sessionStorage.getItem('surf.returnToLab')==='1';
+          sessionStorage.removeItem('surf.returnToLab');
+          location.replace('/dashboard/email-code?next='+(lab?'lab':'dashboard'));
+        }
+      }).catch(()=>{});
+      return;
+    }
+    checkedAuthPath = undefined;
+    if (!['/dashboard','/dashboard/cards'].includes(path)) return;
+    const main=document.querySelector('main');
+    if (!main || !main.querySelector('h1,h2')) return;
+    if (sessionStorage.getItem('surf.returnToLab')==='1') {
+      sessionStorage.removeItem('surf.returnToLab');
+      location.replace('/dashboard/payment-lab');return;
+    }
+    if (!main.querySelector('[data-surf-payment-lab]')) {
+      const link=document.createElement('a');
+      link.href='/dashboard/payment-lab';link.dataset.surfPaymentLab='';link.textContent='Test USDT checkout';
+      main.querySelector('h1,h2').insertAdjacentElement('afterend',link);
+    }
+  }
   function mount() {
+    accountEntry();
     if (!onCards()) {
       if (panel) unmount();
       selected = null;

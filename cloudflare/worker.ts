@@ -36,7 +36,7 @@ export class SurfStrapi extends Container {
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path === "/internal-nile-scan") return new Response(null,{status:404});
-    const nileOrder = path === "/surf-nile-guest-invoice" || path === "/surf-finance/sales/nile" || path === "/surf-finance/sales/nile-first-invoice";
+    const nileOrder = path === "/surf-account-invoices/nile" || path === "/surf-nile-guest-invoice" || path === "/surf-finance/sales/nile" || path === "/surf-finance/sales/nile-first-invoice";
     if (!nileOrder || request.method !== "POST") return this.forwardReady(request);
     const stamp = () => Date.now() + "/" + crypto.randomUUID();
     await this.ctx.storage.put("nile-watch",stamp());
@@ -192,6 +192,29 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
   return Response.json({checkoutUrl:result.checkoutUrl}, {headers});
 }
 
+async function accountInvoiceApi(request:Request, env:SurfEnv, action:string) {
+  const headers={'Cache-Control':'private, no-store','Content-Type':'application/json'};
+  const fail=(status:number)=>Response.json({status},{status,headers});
+  if (!['list','view','create','nile','simulate'].includes(action)) return fail(404);
+  if (request.method!=='POST') return fail(405);
+  if (request.headers.get('Origin')!=='https://surf.cards') return fail(403);
+  if (request.headers.get('Content-Type')?.split(';')[0]!=='application/json') return fail(415);
+  const authorization=request.headers.get('Authorization') || '';
+  if (!/^Bearer [A-Za-z0-9_.-]{16,4096}$/.test(authorization)) return fail(401);
+  const limiter=['create','nile','simulate'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
+  const ip=request.headers.get('CF-Connecting-IP');
+  if (!ip || !(await limiter.limit({key:'account-invoice:'+ip})).success) return fail(429);
+  const body=await boundedText(request,1024);
+  if (!body) return fail(400);
+  try {
+    const response=await env.SURF_STRAPI.getByName('cms').fetch(new Request('https://cms.surf.cards/surf-account-invoices/'+action,{
+      method:'POST',headers:{'Content-Type':'application/json',authorization},body,
+    }));
+    if (!response.ok) return fail([400,401,404,422,429].includes(response.status)?response.status:503);
+    return new Response(response.body,{headers});
+  } catch { return fail(503); }
+}
+
 export default {
   async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
     ctx.waitUntil(env.SURF_STRAPI.getByName("cms").scanNileIfPending());
@@ -202,6 +225,21 @@ export default {
     const url = new URL(request.url);
     const host = url.hostname;
     if (host === "surf.cards") {
+      if (url.pathname.startsWith('/dashboard/payment-lab/api/'))
+        return accountInvoiceApi(request,env,url.pathname.slice('/dashboard/payment-lab/api/'.length));
+      const accountPages:Record<string,string>={
+        '/dashboard/payment-lab':'/customer-checkout/index.html',
+        '/dashboard/email-code':'/customer-checkout/email.html',
+        '/dashboard/payment-lab/ui.js':'/customer-checkout/ui.js',
+        '/dashboard/payment-lab/auth.js':'/customer-checkout/auth.js',
+        '/dashboard/payment-lab/ui.css':'/customer-checkout/ui.css',
+      };
+      if (Object.hasOwn(accountPages,url.pathname)) {
+        const page=await serveCheckout(request,env.SURF_STRAPI.getByName('cms'),accountPages[url.pathname]);
+        const headers=new Headers(page.headers);
+        headers.set('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.surf.cards; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        return new Response(page.body,{status:page.status,headers});
+      }
       if (url.pathname==='/dashboard/issuer-demo/run') return demoAction(request,env);
       const demoPage=url.pathname==='/dashboard' && url.searchParams.get('issuer')==='demo';
       if (demoPage || ['/dashboard/issuer-demo/ui.js','/dashboard/issuer-demo/ui.css'].includes(url.pathname)){
@@ -215,7 +253,7 @@ export default {
             !/javascript/.test(origin.headers.get('Content-Type') || '')) return origin;
         // A client-side link from the landing page does not request fresh dashboard HTML.
         // Load the optional Cards feature on that navigation; ordinary pages keep their existing UI.
-        const bootstrap = "\n;(()=>{function cards(){if(location.pathname==='/dashboard/cards')import('/dashboard/cards/pay-test/cards-entry.js').catch(()=>{});}cards();window.navigation?.addEventListener('currententrychange',cards);window.addEventListener('popstate',cards);document.addEventListener('click',e=>{const a=e.target?.closest?.('a');if(a?.pathname==='/dashboard/cards')import('/dashboard/cards/pay-test/cards-entry.js').catch(()=>{});},true);})();\n";
+        const bootstrap = "\n;(()=>{function cards(){if(['/dashboard','/dashboard/cards','/login','/register'].includes(location.pathname))import('/dashboard/cards/pay-test/cards-entry.js').catch(()=>{});}cards();window.navigation?.addEventListener('currententrychange',cards);window.addEventListener('popstate',cards);document.addEventListener('click',e=>{const a=e.target?.closest?.('a');if(['/dashboard','/dashboard/cards','/login','/register'].includes(a?.pathname))import('/dashboard/cards/pay-test/cards-entry.js').catch(()=>{});},true);})();\n";
         const headers = new Headers(origin.headers);
         for (const header of ['Content-Length','Content-Encoding','ETag','Last-Modified','Content-MD5','Content-Digest']) headers.delete(header);
         headers.set('Cache-Control','public, max-age=300, must-revalidate');
@@ -253,7 +291,7 @@ export default {
     // The visitor endpoint is available only through the public route with its origin and rate checks.
     // Normalize the path before forwarding to Koa, which also accepts optional trailing slashes.
     const cmsPath = url.pathname.replace(/\/+$/, '');
-    if (cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest' || cmsPath === '/surf-dashboard-issuer-demo') return new Response(null, {status:404});
+    if (cmsPath.startsWith('/surf-account-invoices/') || cmsPath.startsWith('/api/auth/email-code/') || cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest' || cmsPath === '/surf-dashboard-issuer-demo') return new Response(null, {status:404});
     if (request.method === "TRACE") {
       return new Response("Method not allowed", { status: 405 });
     }

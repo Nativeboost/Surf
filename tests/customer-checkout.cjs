@@ -1,0 +1,198 @@
+// Full Strapi session, SQLite persistence and checkout. Mail and identity HTTP stay in process.
+const assert = require('node:assert/strict');
+const { randomBytes, randomUUID } = require('node:crypto');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
+const tmp = mkdtempSync(path.join(tmpdir(), 'surf-customer-'));
+const secret = () => randomBytes(32).toString('hex');
+Object.assign(process.env, {
+  NODE_ENV: 'test',
+  DATABASE_CLIENT: 'sqlite',
+  DATABASE_FILENAME: path.relative(
+    process.cwd(),
+    path.join(tmp, 'customer.db'),
+  ),
+  APP_KEYS: secret() + ',' + secret(),
+  ADMIN_JWT_SECRET: secret(),
+  API_TOKEN_SALT: secret(),
+  TRANSFER_TOKEN_SALT: secret(),
+  JWT_SECRET: secret(),
+  ENCRYPTION_KEY: secret(),
+  HOST: '127.0.0.1',
+  PORT: '0',
+  PUBLIC_URL: 'http://localhost:1337',
+  SURF_EMAIL_OTP_ENABLED: 'true',
+  SURF_ENVIRONMENT: 'staging',
+  SURF_SEED_PRODUCTS: 'true',
+  STRAPI_TELEMETRY_DISABLED: 'true',
+});
+async function main() {
+  const app = await require('@strapi/core')
+    .createStrapi({ appDir: process.cwd(), distDir: path.resolve('dist') })
+    .load();
+  const original = global.fetch,
+    mail = new Map();
+  try {
+    app.plugin('email').service('email').send = async (data) => {
+      mail.set(data.to, data.text.match(/\b\d{6}\b/)[0]);
+    };
+    await app.server.mount();
+    const handler = app.server.app.callback();
+    const server = require('node:http').createServer(handler);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const base = 'http://127.0.0.1:' + server.address().port;
+    try {
+      global.fetch = async (url, options) => {
+        if (url !== 'https://api.surf.cards/api/users/me')
+          return original(url, options);
+        return original(base + '/api/users/me', { headers: options.headers });
+      };
+      async function post(route, body, headers = {}) {
+        return original(base + route, {
+          method: 'POST',
+          headers: {
+            origin: 'https://surf.cards',
+            'content-type': 'application/json',
+            ...headers,
+          },
+          body: JSON.stringify(body),
+        });
+      }
+      const auth = (action, data) =>
+        post('/api/auth/email-code/' + action, data);
+      const alice = 'buyer-a@example.test',
+        bob = 'buyer-b@example.test';
+      async function login(email) {
+        const issued = await auth('request', { email });
+        assert.equal(issued.status, 200);
+        const { challenge } = await issued.json(),
+          code = mail.get(email);
+        assert.match(code, /^\d{6}$/);
+        const wrong = (Number(code) + 1).toString().padStart(6, '0').slice(-6);
+        assert.equal(
+          (await auth('verify', { email, challenge, code: wrong })).status,
+          401,
+        );
+        const response = await auth('verify', { email, challenge, code });
+        assert.equal(response.status, 200);
+        const cookie = response.headers.get('set-cookie');
+        assert.match(cookie, /httponly/i);
+        assert.equal(
+          (await auth('verify', { email, challenge, code })).status,
+          401,
+        );
+        const refreshed = await post(
+          '/api/auth/refresh',
+          {},
+          { cookie: cookie.split(';')[0] },
+        );
+        assert.equal(refreshed.status, 200);
+        return (await refreshed.json()).jwt;
+      }
+      const a = await login(alice),
+        b = await login(bob);
+      assert.equal((await auth('request', { email: alice })).status, 429);
+      const api = (jwt, action, data = {}) =>
+        post(
+          '/surf-account-invoices/' + action,
+          data,
+          jwt ? { authorization: 'Bearer ' + jwt } : {},
+        );
+      const receipt = async (jwt, action, data) => {
+        const res = await api(jwt, action, data);
+        assert.equal(res.status, 200, action);
+        return res.json();
+      };
+      assert.equal((await api(null, 'list')).status, 401);
+      const nonce = randomUUID().replaceAll('-', ''),
+        input = {
+          nonce,
+          slug: 'virtual-card',
+          quantity: 1,
+          totalCents: 1,
+          cardholderEmail: bob,
+        };
+      const first = await receipt(a, 'create', input),
+        second = await receipt(b, 'create', input);
+      assert.equal(first.totalCents, 4900);
+      assert.equal(first.state, 'awaiting');
+      assert.match(first.qr, /^data:image\/svg\+xml/);
+      assert.notEqual(first.address, second.address);
+      assert.match(first.address, /^TEST-TRON-/);
+      assert.equal(
+        (await receipt(a, 'create', input)).reference,
+        first.reference,
+      );
+      assert.equal(
+        (await api(b, 'view', { reference: first.reference })).status,
+        404,
+      );
+      assert.equal(
+        (await api(b, 'simulate', { reference: first.reference })).status,
+        404,
+      );
+      assert.equal(
+        (await receipt(a, 'simulate', { reference: first.reference })).state,
+        'paid',
+      );
+      assert.equal(
+        (await receipt(a, 'simulate', { reference: first.reference })).state,
+        'paid',
+      );
+      const history = await receipt(b, 'list');
+      assert.equal(history.sales.length, 1);
+      assert.equal(history.sales[0].paidAt, null);
+      const db = app.db.query('api::card-sale.card-sale');
+      assert.equal(
+        (await db.findOne({ where: { reference: first.reference } }))
+          .cardholderEmail,
+        alice,
+      );
+      await db.update({
+        where: { reference: second.reference },
+        data: { expiresAt: new Date(Date.now() - 10000).toISOString() },
+      });
+      assert.equal(
+        (await api(b, 'simulate', { reference: second.reference })).status,
+        422,
+      );
+      await db.update({
+        where: { reference: second.reference },
+        data: { checkoutMode: 'tron_nile' },
+      });
+      assert.equal(
+        (await api(b, 'simulate', { reference: second.reference })).status,
+        422,
+      );
+      const other = 'verify-limits@example.test',
+        request = await auth('request', { email: other }),
+        { challenge } = await request.json();
+      const correct = mail.get(other),
+        bad = correct === '000000' ? '111111' : '000000';
+      for (let i = 0; i < 5; i++)
+        assert.equal(
+          (await auth('verify', { email: other, challenge, code: bad })).status,
+          401,
+        );
+      assert.equal(
+        (await auth('verify', { email: other, challenge, code: correct }))
+          .status,
+        401,
+      );
+      console.log(
+        'PASS: one-time mail codes, sessions, attempts, identity isolation, QR, idempotent receipts, expiry and Nile separation',
+      );
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  } finally {
+    global.fetch = original;
+    await app.destroy();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

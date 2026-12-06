@@ -119,7 +119,7 @@ export async function salesOverview(strapi: Core.Strapi, page = 1) {
     page,
   };
 }
-export async function openTestSale(strapi: Core.Strapi, input: Record<string, unknown> = {}, checkoutMode: 'simulation' | 'tron_nile' = 'simulation', automaticWallet = false, requireEmail = false) {
+export async function openTestSale(strapi: Core.Strapi, input: Record<string, unknown> = {}, checkoutMode: 'simulation' | 'tron_nile' = 'simulation', automaticWallet = false, requireEmail = false, accountSubject?: string) {
   const nile = checkoutMode === 'tron_nile';
   const { reference, slug, network, quantity } = input;
   const email = normalizeCardholderEmail(input.cardholderEmail);
@@ -153,6 +153,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
     if (prior) {
       if (
         (prior.checkoutMode ?? 'simulation') !== checkoutMode ||
+        (prior.accountSubject ?? null) !== (accountSubject ?? null) ||
         prior.customerRef !== customerRef ||
         (email && prior.cardholderEmail !== email) ||
         prior.product?.slug !== slug ||
@@ -166,7 +167,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
     const product = await strapi.db.query(productId).findOne({ where: { slug } });
     if (!product || product.availability !== 'available')
       throw new errors.ValidationError('Этот продукт недоступен для заказа.');
-    const treasury = nile ? null : await strapi.db.query(walletId).findOne({
+    const treasury = nile || accountSubject ? null : await strapi.db.query(walletId).findOne({
       where: {
         network,
         active: true,
@@ -176,7 +177,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
       },
       orderBy: { poolRef: 'asc' },
     });
-    if (!nile && !treasury)
+    if (!nile && !accountSubject && !treasury)
       throw new errors.ValidationError('Сохраните адрес казначейства для выбранной сети.');
     const price = String(product.priceUsd);
     if (!/^\d+(?:\.\d{1,2})?$/.test(price))
@@ -195,6 +196,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
       data: {
         reference,
         customerRef,
+        ...(accountSubject ? {accountSubject} : {}),
         ...(email ? {cardholderEmail: email} : {}),
         product: product.documentId,
         productName: product.name,
