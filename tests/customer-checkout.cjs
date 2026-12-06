@@ -229,6 +229,16 @@ async function main() {
         creditedCents:97000, createdAt:funded.createdAt
       }]);
       assert.deepEqual((await wallet(b)).fundingHistory,[]);
+      const summary = await receipt(a,'portfolio',{view:'summary'});
+      assert.equal(summary.balanceCents,after.balanceCents);
+      assert.equal(summary.lastFundingReference,funded.reference);
+      assert.deepEqual(summary.cards,after.cards);
+      assert.equal(summary.fundingHistory,undefined);
+      const fundingPage = await receipt(a,'portfolio',{view:'history',saleReference:first.reference,cardNumber:1});
+      assert.deepEqual(fundingPage,{items:after.fundingHistory,nextBefore:null});
+      assert.deepEqual(await receipt(b,'portfolio',{view:'history',saleReference:first.reference,cardNumber:1}),{items:[],nextBefore:null});
+      assert.equal((await receipt(a,'portfolio',{view:'fund-status',nonce:topUp.nonce})).receipt.reference,funded.reference);
+      assert.equal((await receipt(b,'portfolio',{view:'fund-status',nonce:topUp.nonce})).receipt,null);
       assert.equal(after.issuanceRevenueCents,4900);
       assert.equal((await wallet(b)).balanceCents,0);
       const { relayPaidActivations, inspectActivationReceipt } = require('../dist/src/finance/activation-receipt');
@@ -361,6 +371,14 @@ async function main() {
           .status,
         401,
       );
+      for (let i=0; i<20; i++) await receipt(a, 'fund', {...topUp, nonce:randomUUID().replaceAll('-','')});
+      const newest = await receipt(a,'portfolio',{view:'history'});
+      assert.equal(newest.items.length,20);
+      assert.ok(Number.isInteger(newest.nextBefore));
+      const oldest = await receipt(a,'portfolio',{view:'history',before:newest.nextBefore});
+      assert.equal(oldest.nextBefore,null);
+      assert.deepEqual(oldest.items,after.fundingHistory);
+      assert.equal((await receipt(a,'portfolio',{view:'summary'})).balanceCents,21*97000);
       await require('./nile-sweep.cjs')(app);
       console.log(
         'PASS: one-time mail codes, sessions, attempts, identity isolation, QR, idempotent receipts, expiry and Nile separation',

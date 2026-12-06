@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthContext } from './authContext.js'
+import { listenToTabs, notifyTabs } from '../account/accountEvents.js'
 import { strapiRequest } from './strapiApi.js'
 let sessionRestorePromise = null
 
@@ -23,6 +24,8 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [ready, setReady] = useState(false)
   const current = useRef(null)
+  const epoch = useRef(0)
+  const verifiedAttempt = useRef(null)
   const user = session?.user ?? null
   const accessToken = session?.token ?? null
 
@@ -31,10 +34,30 @@ export function AuthProvider({ children }) {
     setSession(current.current)
   }, [])
 
+  const endSession = useCallback((broadcast = true) => {
+    epoch.current++
+    verifiedAttempt.current = null
+    saveSession(null, null)
+    if (broadcast) notifyTabs('session-changed')
+  }, [saveSession])
+
   useEffect(() => {
+    const unsubscribe = listenToTabs(type => {
+      if (type === 'session-changed') endSession(false)
+    })
+    const onPageShow = event => { if (event.persisted) window.location.reload() }
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('pageshow', onPageShow)
+    }
+  }, [endSession])
+
+  useEffect(() => {
+    const started = epoch.current
     let mounted = true
     getSessionRestorePromise().then((session) => {
-      if (mounted && session) saveSession(session.token, session.user)
+      if (mounted && started === epoch.current && session) saveSession(session.token, session.user)
     }).catch(() => { /* An unauthenticated visitor can use the sign-in form. */ }).finally(() => {
       if (mounted) setReady(true)
     })
@@ -42,6 +65,7 @@ export function AuthProvider({ children }) {
   }, [saveSession])
 
   const login = useCallback(async (email, password) => {
+    const started = epoch.current
     const result = await strapiRequest('/api/auth/local', {
       method: 'POST',
       body: { identifier: email.trim().toLowerCase(), password },
@@ -49,12 +73,15 @@ export function AuthProvider({ children }) {
     if (!result?.jwt || !result?.user) {
       throw new Error('Sign-in could not be completed. Please try again.')
     }
+    if (started !== epoch.current) throw new Error('Your session has changed.')
     saveSession(result.jwt, result.user)
+    notifyTabs('session-changed')
     return result.user
   }, [saveSession])
 
   const register = useCallback(async (email, password) => {
     const normalizedEmail = email.trim().toLowerCase()
+    const started = epoch.current
     const result = await strapiRequest('/api/auth/local/register', {
       method: 'POST',
       body: {
@@ -65,6 +92,8 @@ export function AuthProvider({ children }) {
     })
 
     if (result?.jwt && result?.user) {
+      if (started !== epoch.current) throw new Error('Your session has changed.')
+      notifyTabs('session-changed')
       saveSession(result.jwt, result.user)
       return { requiresEmailConfirmation: false, user: result.user }
     }
@@ -74,19 +103,21 @@ export function AuthProvider({ children }) {
   const requestEmailCode = useCallback(email =>
     strapiRequest('/api/auth/email-code/request', { method: 'POST', body: { email } }), [])
 
-  const verifiedAttempt = useRef(null)
   const confirmEmailCode = useCallback(async (email, challenge, code) => {
+    const started = epoch.current
     if (verifiedAttempt.current?.challenge !== challenge || verifiedAttempt.current?.email !== email) {
       const verified = await strapiRequest('/api/auth/email-code/verify', {
         method: 'POST', body: { email, challenge, code },
       })
+      if (started !== epoch.current) throw new Error('Your session has changed.')
       verifiedAttempt.current = { email, challenge, customerId: verified.customerId }
     }
     const session = await restoreSessionFromCookie().catch(() => null)
-    if (!session || verifiedAttempt.current?.customerId !== 'surf-account-' + session.user.id)
+    if (started !== epoch.current || !session || verifiedAttempt.current?.customerId !== 'surf-account-' + session.user.id)
       throw new Error('Email verified. Check your connection, allow cookies for Surf Card and try again.')
     verifiedAttempt.current = null
     saveSession(session.token, session.user)
+    notifyTabs('session-changed')
   }, [saveSession])
 
   const forgotPassword = useCallback(async (email) => {
@@ -97,11 +128,16 @@ export function AuthProvider({ children }) {
   }, [])
 
   const resetPassword = useCallback(async (code, password) => {
+    const started = epoch.current
     const result = await strapiRequest('/api/auth/reset-password', {
       method: 'POST',
       body: { code, password, passwordConfirmation: password },
     })
-    if (result?.jwt && result?.user) saveSession(result.jwt, result.user)
+    if (result?.jwt && result?.user) {
+      if (started !== epoch.current) throw new Error('Your session has changed.')
+      saveSession(result.jwt, result.user)
+      notifyTabs('session-changed')
+    }
     return result
   }, [saveSession])
 
@@ -109,9 +145,12 @@ export function AuthProvider({ children }) {
   // must never trigger a second submission. Concurrent 401s share one rotation.
   const withAccessToken = useCallback(async (send) => {
     const initial = current.current
+    const started = epoch.current
     if (!initial) throw new Error('Please sign in to continue.')
     try {
-      return await send(initial.token)
+      const result = await send(initial.token)
+      if (epoch.current !== started || current.current?.user.id !== initial.user.id) throw new Error('Your session has changed.')
+      return result
     } catch (error) {
       if (error.status !== 401) throw error
     }
@@ -121,34 +160,36 @@ export function AuthProvider({ children }) {
       try {
         refreshed = await getSessionRestorePromise()
       } catch (error) {
-        if (current.current === initial && [400, 401, 403].includes(error.status)) saveSession(null, null)
+        if (current.current === initial && [400, 401, 403].includes(error.status)) endSession()
         throw error
       }
       if (current.current === initial) {
         if (!refreshed || refreshed.user.id !== initial.user.id) {
-          saveSession(null, null)
+          endSession()
           throw new Error('Your session has changed. Please sign in again.')
         }
         saveSession(refreshed.token, refreshed.user)
       }
     }
     const latest = current.current
-    if (!latest || latest.user.id !== initial.user.id) throw new Error('Your session has changed.')
+    if (epoch.current !== started || !latest || latest.user.id !== initial.user.id) throw new Error('Your session has changed.')
     try {
-      return await send(latest.token)
+      const result = await send(latest.token)
+      if (epoch.current !== started || current.current?.user.id !== initial.user.id) throw new Error('Your session has changed.')
+      return result
     } catch (error) {
-      if (error.status === 401 && current.current === latest) saveSession(null, null)
+      if (error.status === 401 && current.current === latest) endSession()
       throw error
     }
-  }, [saveSession])
+  }, [saveSession, endSession])
 
   const authenticatedRequest = useCallback((path, options = {}) =>
     withAccessToken(token => strapiRequest(path, { ...options, token })), [withAccessToken])
 
   const logout = useCallback(async () => {
     await authenticatedRequest('/api/auth/logout', { method: 'POST', body: {} })
-    saveSession(null, null)
-  }, [authenticatedRequest, saveSession])
+    endSession()
+  }, [authenticatedRequest, endSession])
 
   const value = useMemo(() => ({
     user,

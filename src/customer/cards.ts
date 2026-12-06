@@ -11,19 +11,43 @@ const invalid = () => new errors.ValidationError('Invalid card funding request')
 const receiptFields = ['reference', 'saleReference', 'cardNumber', 'grossCents', 'creditedCents',
   'retailBps', 'createdAt'];
 
-export async function portfolio(app: Core.Strapi, buyer: Buyer) {
+const historyFields = ['reference','saleReference','cardNumber','creditedCents','createdAt'];
+
+export async function fundingHistory(app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>) {
+  const { before, saleReference, cardNumber } = input;
+  if (before !== undefined && (typeof before !== 'number' || !Number.isSafeInteger(before) || before < 1)) throw invalid();
+  const byCard = saleReference !== undefined || cardNumber !== undefined;
+  if (byCard && (typeof saleReference !== 'string' || !/^[0-9a-f-]{36}$/.test(saleReference) ||
+      typeof cardNumber !== 'number' || !Number.isSafeInteger(cardNumber) || cardNumber < 1)) throw invalid();
+  const rows = await app.db.query(topups).findMany({
+    where: { accountSubject: buyer.subject, ...(before ? {id: {$lt: before}} : {}),
+      ...(byCard ? { saleReference, cardNumber } : {}) },
+    orderBy: { id: 'desc' }, select: ['id', ...historyFields], limit: 21,
+  });
+  const items = rows.slice(0,20);
+  return { items: items.map(({id,...receipt}) => receipt), nextBefore: rows.length > 20 ? items[19].id : null };
+}
+
+export async function portfolio(app: Core.Strapi, buyer: Buyer, summary = false) {
   const owner = { accountSubject: buyer.subject };
   const [orders, funding, rates, catalog] = await Promise.all([
     app.db.query(sales).findMany({ where: { ...owner, paidAt: { $notNull: true } }, orderBy: { id: 'desc' },
       select: ['reference','productName','quantity','totalCents','paidAt'], populate: { product: { select: ['slug'] } } }),
-    app.db.query(topups).findMany({ where: owner, orderBy: { id: 'desc' }, select: receiptFields }),
+    summary
+      ? app.db.connection.from(app.db.connection(app.db.metadata.get(topups).tableName)
+          .where('account_subject', buyer.subject)
+          .select('id', 'reference', {saleReference: 'sale_reference', cardNumber: 'card_number'})
+          .select(app.db.connection.raw('SUM(credited_cents) OVER (PARTITION BY sale_reference, card_number) AS ??', ['creditedCents']))
+          .rowNumber('position', function () { this.partitionBy(['sale_reference','card_number']).orderBy('id','desc'); })
+          .as('balances')).where('position',1).orderBy('id','desc')
+      : app.db.query(topups).findMany({ where: owner, orderBy: { id: 'desc' }, select: receiptFields }),
     listTopUpTariffs(app, false),
     app.db.query('api::card-product.card-product').findMany({where:{slug:{$in:['virtual-card','apple-google-pay']},availability:'available'},select:['slug','name','priceUsd']}),
   ]);
   const balances = new Map<string,number>();
   for (const row of funding) {
     const key = row.saleReference + '/' + row.cardNumber;
-    balances.set(key, (balances.get(key) ?? 0) + row.creditedCents);
+    balances.set(key, (balances.get(key) ?? 0) + Number(row.creditedCents));
   }
   const cards = orders.flatMap(order => {
     const rate = rates.find(r => tariffs[r.purpose as keyof typeof tariffs].slug === order.product?.slug);
@@ -34,10 +58,24 @@ export async function portfolio(app: Core.Strapi, buyer: Buyer) {
       retailBps: rate?.retailBps ?? null,
     }));
   });
+  const snapshot = { cards, catalog, lastFundingReference: funding[0]?.reference ?? null,
+    balanceCents: cards.reduce((sum,c) => sum+c.balanceCents,0) };
+  if (summary) return snapshot;
   const fundingHistory = funding.map(({reference,saleReference,cardNumber,creditedCents,createdAt}) =>
     ({reference,saleReference,cardNumber,creditedCents,createdAt}));
-  return { cards, catalog, fundingHistory, lastFundingReference: funding[0]?.reference ?? null, balanceCents: cards.reduce((sum,c) => sum+c.balanceCents,0),
+  return { ...snapshot, fundingHistory,
     issuanceRevenueCents: orders.reduce((sum,o) => sum+o.totalCents,0) };
+}
+
+const fundingReference = (buyer: Buyer, nonce: string) =>
+  'TU-' + createHash('sha256').update(buyer.subject+'|'+nonce).digest('hex');
+
+export async function fundingStatus(app: Core.Strapi, buyer: Buyer, nonce: unknown) {
+  if (typeof nonce !== 'string' || !/^[a-f0-9]{32}$/.test(nonce)) throw invalid();
+  const receipt = await app.db.query(topups).findOne({
+    where: { accountSubject: buyer.subject, reference: fundingReference(buyer,nonce) }, select: ['reference'],
+  });
+  return { receipt: receipt ?? null };
 }
 
 export async function simulateFunding(app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>) {
@@ -46,7 +84,7 @@ export async function simulateFunding(app: Core.Strapi, buyer: Buyer, input: Rec
       typeof nonce !== 'string' || !/^[a-f0-9]{32}$/.test(nonce) ||
       typeof cardNumber !== 'number' || !Number.isInteger(cardNumber) || cardNumber < 1 ||
       typeof grossCents !== 'number' || !Number.isInteger(grossCents) || grossCents < 1 || grossCents > 2147483647) throw invalid();
-  const reference = 'TU-' + createHash('sha256').update(buyer.subject+'|'+nonce).digest('hex');
+  const reference = fundingReference(buyer,nonce);
   return app.db.transaction(async ({trx}) => {
     if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082345, hashtext(?))',[reference]);
     const sale = await app.db.query(sales).findOne({where:{reference:saleReference,accountSubject:buyer.subject,paidAt:{$notNull:true}},

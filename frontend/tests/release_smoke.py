@@ -75,6 +75,12 @@ def check(browser, width, height):
             data = request.post_data_json
             calls.append(action)
             if action == 'portfolio':
+                if data.get('view') == 'history':
+                    calls.append('history')
+                    return reply(dict(items=[], nextBefore=None))
+                if data.get('view') == 'fund-status':
+                    calls.append('fund-status')
+                    return reply(dict(receipt={'reference':'funding-1'} if funded else None))
                 if expire_account:
                     expire_account = False
                     return reply({}, 401)
@@ -92,7 +98,8 @@ def check(browser, width, height):
             if action == 'fund':
                 assert paid and data['saleReference'] == reference and data['grossCents'] == 100000 and data['retailBps'] == 300
                 funded = True
-                return reply(dict(reference='funding-1'))
+                # Server recorded the top-up but the response was lost.
+                return route.abort()
             return reply({}, 404)
         path = dist / url.path.lstrip('/')
         if not path.is_file() and request.is_navigation_request():
@@ -191,6 +198,10 @@ def check(browser, width, height):
     expect(page.get_by_text('Payment confirmed · Active · Sandbox')).to_be_visible()
     page.get_by_role('link', name='Open my cards').click()
     expect(page.locator('#owned-cards')).to_contain_text('Active')
+    assert 'history' not in calls
+    page.locator('#owned-cards').get_by_role('button',name='Activity').click()
+    expect(page.get_by_text('Card activated',exact=True)).to_be_visible()
+    assert calls.count('history') == 1
     page.goto(origin + '/dashboard/cards?step=network')
     amount = page.get_by_label('Amount in USDT')
     confirm = page.get_by_role('button', name='Confirm simulated top up')
@@ -220,14 +231,17 @@ def check(browser, width, height):
     page.goto(origin + '/dashboard')
     expect(dialog.get_by_label('Email', exact=True)).to_be_visible()
     assert not signed_in
+    assert calls.count('fund') == 1 and calls.count('fund-status') == 1
     assert not errors, errors
     assert {'portfolio','create','view','simulate','fund'}.issubset(calls)
     context.close()
     print(f'{width}×{height}: OTP, retry after expiry or interruption, account refresh, logout, cards and simulated funding passed')
 
 if __name__ == '__main__':
+    from portfolio_cache import check_cache
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or '/usr/bin/chromium')
         for viewport in [(1366, 768), (390, 844)]:
             check(browser, *viewport)
+            check_cache(browser, dist, origin, viewport[0])
         browser.close()
