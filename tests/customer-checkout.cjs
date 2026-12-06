@@ -43,6 +43,7 @@ async function main() {
     mail = new Map(),
     welcomes = new Map();
   try {
+    assert.equal(app.cron.jobs.filter((job) => job.name === 'customerWelcomeDelivery').length, 1);
     app.plugin('email').service('email').send = async (data) => {
       if (data.subject === 'Welcome to Surf Card') {
         welcomes.set(data.to, (welcomes.get(data.to) || 0) + 1);

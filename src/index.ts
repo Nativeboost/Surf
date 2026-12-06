@@ -1,3 +1,4 @@
+import { scheduleWelcomeDelivery } from './customer/welcome';
 import { registerFinance } from './finance/routes';
 import type { Core } from '@strapi/strapi';
 
@@ -35,6 +36,7 @@ export default {
   register({ strapi }: { strapi: Core.Strapi }) { registerFinance(strapi); },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    scheduleWelcomeDelivery(strapi);
     // Explicitly opt in to *catalog only* initialization on staging.
     // This never creates financial transactions, customers, keys, or wallets.
     if (
