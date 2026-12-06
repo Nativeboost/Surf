@@ -29,6 +29,7 @@ async function run() {
   }
   try {
     intercept();
+    assert.ok(app.config.get('middlewares').includes('global::card-activation-mail'));
     process.env.SURF_WELCOME_PREVIEW_TO = 'preview@example.test';
     assert.equal(app.cron.jobs.filter(job => job.name === 'customerWelcomeDelivery').length, 1);
     const account = await app.db.query('plugin::users-permissions.user').create({

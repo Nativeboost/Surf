@@ -45,7 +45,17 @@ async function deliverConfiguredPreview(app: Core.Strapi, reportPrevious = false
   const store = app.db.query(welcome);
   const past = await store.findOne({ where: { previewKey }, select: ['state','sentAt'] });
   if (past) {
-    if (reportPrevious) app.log.info('Welcome email preview receipt: ' + past.state + (past.sentAt ? ' at ' + new Date(past.sentAt).toISOString() : ''));
+    if (reportPrevious) {
+      app.log.info('Welcome email preview receipt: ' + past.state + (past.sentAt ? ' at ' + new Date(past.sentAt).toISOString() : ''));
+      if (past.state === 'review') {
+        try {
+          await readFile(join(app.dirs.static.public, 'email', 'welcome.html'), 'utf8');
+          app.log.info('Welcome email preview template is readable.');
+        } catch (error) {
+          app.log.error('Welcome email preview template read failed (' + mailFailure(error) + ')');
+        }
+      }
+    }
     return;
   }
   let row;
