@@ -1,0 +1,34 @@
+name: Frontend design preview
+on:
+  pull_request:
+    branches: [frontend/import]
+    paths: ['frontend/**', '.github/workflows/frontend-design.yml']
+permissions:
+  contents: read
+jobs:
+  viewport-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci && npm run build -- --config vite.design.config.js
+      - name: Check desktop, mobile and invoice
+        run: |
+          npm install --prefix "$RUNNER_TEMP/surf-qa" --no-save playwright@1.56.1
+          cp preview/check-viewports.mjs "$RUNNER_TEMP/surf-qa/"
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/surf-preview.log" 2>&1 &
+          for attempt in {1..30}; do curl -fsS http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
+          node "$RUNNER_TEMP/surf-qa/check-viewports.mjs"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: surf-design-viewports
+          path: frontend/screenshots/

@@ -1,0 +1,108 @@
+import { useState } from 'react'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth/useAuth.js'
+import Icon from './Icon.jsx'
+import styles from './DashboardLayout.module.css'
+
+const navItems = [
+  { label: 'Home', to: '/dashboard', icon: 'list', end: true },
+  { label: 'Cards', to: '/dashboard/cards', icon: 'card' },
+  { label: 'Add money', to: '/dashboard/cards?step=network', icon: 'wallet' },
+  { label: 'Invite friends', to: '/dashboard/support', icon: 'sparkle' },
+  { label: 'Support', to: '/dashboard/support', icon: 'shield' },
+]
+
+export default function DashboardLayout({ children }) {
+  const [show2FA, setShow2FA] = useState(true)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const { logout } = useAuth()
+  const navigate = useNavigate()
+
+  const handleLogout = async () => {
+    try {
+      await logout()
+    } catch {
+      // Clear the local session and return to sign-in even if the API is unavailable.
+    }
+    navigate('/login', { replace: true })
+  }
+
+  return (
+    <div className={styles.layout}>
+      <aside className={`${styles.sidebar} ${mobileOpen ? styles['sidebar--open'] : ''}`}>
+        <div className={styles.sidebar__top}>
+          <Link className={styles.sidebar__brand} to="/">
+            <img src="/images/surf-card-mark.png" alt="" width="34" height="34" />
+            <span>Surf Card</span>
+          </Link>
+          <nav className={styles.sidebar__nav} aria-label="Dashboard navigation">
+            {navItems.map((item) => (
+              <NavLink
+                key={item.label}
+                to={item.to}
+                end={item.end}
+                onClick={() => setMobileOpen(false)}
+                className={({ isActive }) =>
+                  `${styles.sidebar__link} ${isActive ? styles['sidebar__link--active'] : ''}`
+                }
+              >
+                <Icon name={item.icon} size={18} />
+                <span>{item.label}</span>
+              </NavLink>
+            ))}
+          </nav>
+        </div>
+
+        <div className={styles.sidebar__bottom}>
+          {show2FA ? (
+            <div className={styles.twoFa}>
+              <div className={styles.twoFa__head}>
+                <span className={styles.twoFa__title}>
+                  <Icon name="shield" size={16} /> Enable 2FA
+                </span>
+                <button
+                  type="button"
+                  className={styles.twoFa__close}
+                  aria-label="Dismiss 2FA prompt"
+                  onClick={() => setShow2FA(false)}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              </div>
+              <p className={styles.twoFa__text}>
+                Protect your Surf Card account with two-factor authentication.
+              </p>
+              <button type="button" className={styles.twoFa__button}>
+                Enable 2FA
+              </button>
+            </div>
+          ) : null}
+
+          <button className={styles.sidebar__logout} type="button" onClick={handleLogout}>
+            <Icon name="arrow" size={16} />
+            <span>Log out</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className={styles.mainWrap}>
+        <header className={styles.mobileBar}>
+          <Link className={styles.sidebar__brand} to="/">
+            <img src="/images/surf-card-mark.png" alt="" width="30" height="30" />
+            <span>Surf Card</span>
+          </Link>
+          <button
+            type="button"
+            className={styles.mobileBar__toggle}
+            aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileOpen}
+            onClick={() => setMobileOpen((v) => !v)}
+          >
+            <Icon name={mobileOpen ? 'close' : 'menu'} size={22} />
+          </button>
+        </header>
+        <main className={styles.content}>{children}</main>
+      </div>
+    </div>
+  )
+}

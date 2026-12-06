@@ -16,5 +16,6 @@ coverage
 npm-debug.log*
 .DS_Store
 
+frontend/
 cloudflare/node_modules
 .wrangler

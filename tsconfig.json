@@ -26,6 +26,7 @@
     "src/admin/",
     "**/*.test.*",
     "src/plugins/**",
-    "cloudflare/**"
+    "cloudflare/**",
+    "frontend/**"
   ]
 }

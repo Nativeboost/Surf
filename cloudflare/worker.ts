@@ -10,9 +10,10 @@
 import { Container } from "@cloudflare/containers";
 import { env } from "cloudflare:workers";
 import cardsEntry from "./cards-entry.txt";
-import accountView from "./account-view.txt";
+import accountModule from "../frontend/src/pages/account-view.mjs";
+const accountView = accountModule.replace("export default function SurfDashboardRoute", "function SurfDashboardRoute");
 import storefront from "./storefront.txt";
-import catalogStyles from "./catalog.css";
+import catalogStyles from "../frontend/src/styles/catalog.css";
 
 export class SurfStrapi extends Container {
   defaultPort = 1337;
@@ -257,6 +258,11 @@ export default {
     const url = new URL(request.url);
     const host = url.hostname;
     if (host === "surf.cards") {
+      if (['/register', '/register/', '/dashboard/email-code', '/dashboard/email-code/'].includes(url.pathname) &&
+          ['GET', 'HEAD'].includes(request.method)) {
+        const origin = await fetch(request);
+        if (origin.ok && origin.headers.get('X-Surf-UI') === 'source-v1') return origin;
+      }
       if (/^\/register\/?$/.test(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
         const signup = new URL('/dashboard/email-code', url);
         signup.searchParams.set('intent', 'signup');
@@ -336,7 +342,7 @@ export default {
       const invoicePage = url.pathname === '/dashboard/cards' && url.searchParams.get('step') === 'payment' && url.searchParams.get('test') === 'nile';
       if (!invoicePage && !url.pathname.startsWith(checkoutPrefix)) {
         const origin = await fetch(request);
-        if (!(url.pathname === '/dashboard' || url.pathname.startsWith('/dashboard/')) || request.method !== 'GET' || origin.status !== 200 ||
+        if (origin.headers.get('X-Surf-UI') === 'source-v1' || !(url.pathname === '/dashboard' || url.pathname.startsWith('/dashboard/')) || request.method !== 'GET' || origin.status !== 200 ||
             !origin.headers.get('Content-Type')?.includes('text/html')) return origin;
         return new HTMLRewriter().on('body', { element(body) {
           body.append('<script defer src="/dashboard/cards/pay-test/cards-entry.js"></script>', { html: true });
