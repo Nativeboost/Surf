@@ -109,6 +109,10 @@ async function main() {
         assert.equal(refreshed.status, 200);
         return (await refreshed.json()).jwt;
       }
+      // Production disables password-based signups. A verified email must still create a customer.
+      const permissionsStore = app.store({ type: 'plugin', name: 'users-permissions' });
+      const advance = await permissionsStore.get({ key: 'advanced' });
+      await permissionsStore.set({ key: 'advanced', value: { ...advance, allow_register: false } });
       const a = await login(alice),
         b = await login(bob);
       assert.equal((await auth('request', { email: alice })).status, 429);
@@ -117,6 +121,23 @@ async function main() {
         data: { issued: Date.now() - 61000 },
       });
       await login(alice);
+      const localSignup = await post('/api/auth/local/register', {
+        username: 'password-fixture', email: 'password-fixture@example.test', password: secret(),
+      });
+      assert.equal(localSignup.ok, false);
+      const customer = await app.db.query('plugin::users-permissions.user').findOne({
+        where: { email: alice }, populate: ['role'],
+      });
+      assert.equal(customer.role.type, 'authenticated');
+      assert.equal(customer.confirmed, true);
+      process.env.SURF_EMAIL_OTP_SIGNUP_ENABLED = 'false';
+      const pausedEmail = 'paused@example.test';
+      const paused = await (await auth('request', { email: pausedEmail })).json();
+      const denied = await auth('verify', { email: pausedEmail, challenge: paused.challenge, code: mail.get(pausedEmail) });
+      assert.equal(denied.status, 403);
+      assert.equal((await denied.json()).code, 'registration_unavailable');
+      assert.equal(await app.db.query('plugin::users-permissions.user').count({ where: { email: pausedEmail } }), 0);
+      delete process.env.SURF_EMAIL_OTP_SIGNUP_ENABLED;
       assert.equal(welcomes.get(alice), 1);
       assert.equal(welcomes.get(bob), 1);
       const api = (jwt, action, data = {}) =>

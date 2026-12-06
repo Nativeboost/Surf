@@ -230,6 +230,11 @@ export default {
       const accountPages:Record<string,string>={
         '/dashboard/payment-lab':'/customer-checkout/index.html',
         '/dashboard/email-code':'/customer-checkout/email.html',
+        '/dashboard/email-code/auth.css':'/customer-checkout/auth/auth.css',
+        '/dashboard/email-code/surf-logo.png':'/customer-checkout/auth/surf-logo.png',
+        '/dashboard/email-code/close.png':'/customer-checkout/auth/close.png',
+        '/dashboard/email-code/wallet-desktop.webp':'/customer-checkout/auth/wallet-desktop.webp',
+        '/dashboard/email-code/hero-desktop.webp':'/customer-checkout/auth/hero-desktop.webp',
         '/dashboard/payment-lab/ui.js':'/customer-checkout/ui.js',
         '/dashboard/payment-lab/auth.js':'/customer-checkout/auth.js',
         '/dashboard/payment-lab/ui.css':'/customer-checkout/ui.css',
@@ -237,7 +242,7 @@ export default {
       if (Object.hasOwn(accountPages,url.pathname)) {
         const page=await serveCheckout(request,env.SURF_STRAPI.getByName('cms'),accountPages[url.pathname]);
         const headers=new Headers(page.headers);
-        headers.set('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.surf.cards; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        headers.set('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.surf.cards; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
         return new Response(page.body,{status:page.status,headers});
       }
       if (url.pathname==='/dashboard/issuer-demo/run') return demoAction(request,env);

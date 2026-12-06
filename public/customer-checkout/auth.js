@@ -1,184 +1,200 @@
 'use strict';
 const api = 'https://api.surf.cards/api/auth/email-code/';
-const requestForm = document.querySelector('#request'),
-  verifyForm = document.querySelector('#verify');
-const message = document.querySelector('#message'),
-  resend = document.querySelector('#resend');
-let challenge,
-  email,
-  available = false,
-  timer;
-const next =
-  new URLSearchParams(location.search).get('next') === 'lab'
-    ? '/dashboard/payment-lab'
-    : '/dashboard';
+const requestForm = document.getElementById('request');
+const verifyForm = document.getElementById('verify');
+const dialog = document.querySelector('.dialog');
+const emailInput = document.getElementById('email');
+const codeInput = document.getElementById('code');
+const codeActions = document.getElementById('code-actions');
+const emailOptions = document.getElementById('email-options');
+const sendButton = requestForm.querySelector('button');
+const loginButton = verifyForm.querySelector('button');
+const change = document.getElementById('change');
+const resend = document.getElementById('resend');
+const message = document.getElementById('message');
+const slots = [...document.querySelectorAll('.slots span')];
 const pendingKey = 'surf.email-code.pending.v1';
-function storePending(value) {
+const next = new URLSearchParams(location.search).get('next') === 'lab'
+  ? '/dashboard/payment-lab' : '/dashboard';
+let pending;
+let busy = false;
+let enabled = false;
+let timer;
+
+function notice(text = '', error = false) {
+  message.textContent = text;
+  message.classList.toggle('error', error);
+}
+function remember(value) {
+  pending = value;
   try {
     if (value) sessionStorage.setItem(pendingKey, JSON.stringify(value));
     else sessionStorage.removeItem(pendingKey);
-  } catch {
-    /* An open form can finish even when browser storage is disabled. */
+  } catch { /* The current tab can complete sign-in without storage. */ }
+}
+function controls() {
+  clearTimeout(timer);
+  sendButton.disabled = !enabled || busy;
+  loginButton.disabled = busy || !pending || pending.expires <= Date.now();
+  change.disabled = busy;
+  const delay = (pending?.retryAt || 0) - Date.now();
+  resend.disabled = busy || delay > 0;
+  resend.hidden = delay > 0;
+  const untilExpiry = (pending?.expires || 0) - Date.now();
+  const wake = [delay, untilExpiry].filter(ms => ms > 0);
+  if (wake.length) timer = setTimeout(controls, Math.min(...wake) + 25);
+  if (!busy && pending && untilExpiry <= 0 && !verifyForm.hidden) {
+    notice('This code has expired. Select Resend code to get a new one.', true);
   }
 }
-function cooldown(retryAt) {
-  clearTimeout(timer);
-  const remaining = Math.max(0, retryAt - Date.now());
-  resend.disabled = remaining > 0;
-  if (remaining)
-    timer = setTimeout(() => {
-      resend.disabled = false;
-    }, remaining);
+function setBusy(value, form) {
+  busy = value;
+  requestForm.setAttribute('aria-busy', String(value && form === requestForm));
+  verifyForm.setAttribute('aria-busy', String(value && form === verifyForm));
+  sendButton.textContent = value && form === requestForm ? 'Sending…' : 'Continue';
+  loginButton.textContent = value && form === verifyForm ? 'Logging in…' : 'Log in';
+  controls();
 }
-function codeForm() {
-  requestForm.hidden = true;
-  verifyForm.hidden = false;
-  verifyForm.elements.code.focus();
-  message.textContent = 'Enter the code sent to ' + email + '.';
-}
-function restoreCode() {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(pendingKey) || 'null');
-    if (
-      saved &&
-      /^[a-f0-9]{48}$/.test(saved.challenge) &&
-      Number(saved.expires) > Date.now()
-    ) {
-      email = saved.email;
-      challenge = saved.challenge;
-      requestForm.elements.email.value = email;
-      codeForm();
-      cooldown(Number(saved.retryAt) || 0);
-    }
-  } catch {}
-}
-async function call(path, data) {
-  const response = await fetch(api + path, {
-    method: 'POST',
-    credentials: 'include',
-    cache: 'no-store',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data),
+function paintCode() {
+  const digits = codeInput.value;
+  const active = Math.min(codeInput.selectionStart ?? digits.length, 5);
+  slots.forEach((slot, i) => {
+    slot.textContent = digits[i] || '';
+    slot.classList.toggle('current', active === i);
   });
-  if (!response.ok) {
-    const reason = (await response.json().catch(() => ({})))?.code;
-    const messages = {
-      incorrect_code:
-        'These digits do not match. Check the code in your Surf Card email and try again.',
-      request_new_code:
-        'This sign-in code is no longer active. Request a new code below.',
-      registration_unavailable:
-        'Your email was verified. New account registration is currently unavailable.',
-      account_unavailable:
-        'Your email was verified. This account requires its original sign-in method or help from Surf support.',
-    };
-    throw Error(
-      messages[reason] ||
-        (response.status === 429
-          ? 'Too many requests. Please wait before trying again.'
-          : response.status === 401
-            ? 'Check the code in your latest Surf Card email or request a new code.'
-            : 'Email sign-in is unavailable. Try again or use your existing login.'),
-    );
-  }
-  return response.json();
 }
+codeInput.addEventListener('input', () => {
+  const clean = codeInput.value.replace(/\D/g, '').slice(0, 6);
+  if (codeInput.value !== clean) codeInput.value = clean;
+  codeInput.removeAttribute('aria-invalid');
+  notice();
+  paintCode();
+});
+for (const event of ['focus', 'select', 'keyup']) codeInput.addEventListener(event, paintCode);
+codeInput.addEventListener('click', (e) => {
+  if (!e.detail || !codeInput.value.length) return;
+  const index = slots.findIndex(s => e.clientX <= s.getBoundingClientRect().right);
+  const caret = Math.min(index < 0 ? 6 : index, codeInput.value.length);
+  codeInput.setSelectionRange(caret, caret);
+  paintCode();
+});
+codeInput.addEventListener('paste', (e) => {
+  const text = e.clipboardData?.getData('text') || '';
+  const digits = text.replace(/[\s-]+/g, '');
+  if (!/^\d{6}$/.test(digits)) return;
+  e.preventDefault();
+  codeInput.value = digits;
+  codeInput.dispatchEvent(new Event('input'));
+});
+function step(verify) {
+  requestForm.hidden = verify;
+  emailOptions.hidden = verify;
+  verifyForm.hidden = !verify;
+  codeActions.hidden = !verify;
+  dialog.classList.toggle('code-step', verify);
+  document.getElementById('heading').textContent = verify ? 'Enter the code' : 'Log in to Surf Card';
+  document.getElementById('hint').textContent = verify
+    ? 'Enter the 6-digit code from your email.' : 'We’ll send a one-time code to your email.';
+  notice();
+  codeInput.value = '';
+  codeInput.removeAttribute('aria-invalid');
+  (verify ? codeInput : emailInput).focus({ preventScroll: true });
+  paintCode();
+  controls();
+}
+async function call(action, data) {
+  const response = await fetch(api + action, {
+    method: 'POST', credentials: 'include', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (response.ok) return result;
+  const reasons = {
+    incorrect_code: 'These digits do not match. Check your email and try again.',
+    request_new_code: 'This code has expired or has already been used. Select Resend code.',
+    registration_unavailable: 'Your email was verified. Registration is temporarily paused.',
+    account_unavailable: 'Your email was verified. Use your original sign-in method or contact Surf support.',
+  };
+  const err = new Error(reasons[result.code] || (response.status === 429
+    ? 'Too many requests. Please wait before trying again.'
+    : 'Sign-in is temporarily unavailable. Please try again.'));
+  err.reason = result.code;
+  throw err;
+}
+
 async function send() {
-  const button = requestForm.querySelector('button');
-  button.disabled = true;
-  resend.disabled = true;
+  if (busy || !enabled) return;
+  const form = requestForm.hidden ? verifyForm : requestForm;
+  const email = emailInput.value.trim().toLowerCase();
+  setBusy(true, requestForm);
+  notice('Sending your sign-in code…');
   try {
-    email = requestForm.elements.email.value.trim().toLowerCase();
     const result = await call('request', { email });
-    challenge = result.challenge;
-    storePending({
-      email,
-      challenge,
-      expires: result.expiresAt || Date.now() + 600000,
-      retryAt: result.retryAt,
-    });
-    codeForm();
-    verifyForm.elements.code.value = '';
-    if (result.sent === false)
-      message.textContent =
-        'A code was already sent to ' + email + '. Use that email to continue.';
-    cooldown(result.retryAt || Date.now() + 60000);
-  } catch (e) {
-    message.textContent = e.message;
-    resend.disabled = false;
-  } finally {
-    button.disabled = !available;
-  }
+    remember({ email, challenge: result.challenge, expires: result.expiresAt, retryAt: result.retryAt });
+    step(true);
+    if (result.sent === false) notice('Use the code already sent to ' + email + '.');
+  } catch (err) {
+    notice(err.message || 'Email is unavailable. Please try again.', true);
+    if (form === requestForm) emailInput.focus();
+  } finally { setBusy(false); }
 }
-requestForm.onsubmit = (e) => {
+requestForm.addEventListener('submit', e => { e.preventDefault(); send(); });
+resend.addEventListener('click', send);
+change.addEventListener('click', () => { if (!busy) { remember(null); step(false); } });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !busy) location.assign('/');
+});
+
+verifyForm.addEventListener('submit', async (e) => {
   e.preventDefault();
-  if (available) send();
-};
-resend.onclick = send;
-document.querySelector('#change').onclick = () => {
-  clearTimeout(timer);
-  verifyForm.hidden = true;
-  requestForm.hidden = false;
-  challenge = null;
-  storePending(null);
-  message.textContent = '';
-  requestForm.elements.email.focus();
-};
-verifyForm.onsubmit = async (e) => {
-  e.preventDefault();
-  const button = verifyForm.querySelector('button');
-  button.disabled = true;
+  if (busy || !pending || !verifyForm.reportValidity()) return;
+  setBusy(true, verifyForm);
+  notice('Verifying your code…');
   try {
-    const verified = await call('verify', {
-      email,
-      challenge,
-      code: verifyForm.elements.code.value,
-    });
-    storePending(null);
+    const verified = await call('verify', { email: pending.email, challenge: pending.challenge, code: codeInput.value });
+    notice('Opening your dashboard…');
     const refreshed = await fetch('https://api.surf.cards/api/auth/refresh', {
-      method: 'POST',
-      credentials: 'include',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
+      method: 'POST', credentials: 'include', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' }, body: '{}',
     });
-    if (!refreshed.ok)
-      throw Error(
-        'Your email was verified, but the browser could not restore your session. Allow cookies for Surf Card and request a new code.',
-      );
+    if (!refreshed.ok) throw Error('Your email was verified, but your session could not be restored. Allow cookies for Surf Card and request a new code.');
     const session = await refreshed.json();
     const profile = await fetch('https://api.surf.cards/api/users/me', {
-      credentials: 'include',
-      cache: 'no-store',
-      headers: { Authorization: 'Bearer ' + session.jwt },
+      credentials: 'include', cache: 'no-store', headers: { Authorization: 'Bearer ' + session.jwt },
     });
-    if (
-      !profile.ok ||
-      'surf-account-' + (await profile.json()).id !== verified.customerId
-    )
-      throw Error(
-        'Your account session could not be verified. Please request a new code.',
-      );
+    if (!profile.ok || 'surf-account-' + (await profile.json()).id !== verified.customerId) {
+      throw Error('Your account session could not be verified. Request a new code.');
+    }
+    remember(null);
     location.replace(next);
   } catch (err) {
-    message.textContent = err.message;
-    button.disabled = false;
+    setBusy(false);
+    notice(err.message, true);
+    if (err.reason === 'incorrect_code') {
+      codeInput.setAttribute('aria-invalid', 'true');
+      codeInput.focus();
+      codeInput.select();
+    }
+    if (err.reason === 'request_new_code') {
+      pending.retryAt = 0;
+      resend.disabled = false;
+      resend.hidden = false;
+      resend.focus();
+    }
   }
-};
+});
+try {
+  const saved = JSON.parse(sessionStorage.getItem(pendingKey) || 'null');
+  if (saved && /^[a-f0-9]{48}$/.test(saved.challenge) && saved.expires > Date.now()) {
+    pending = saved;
+    emailInput.value = saved.email;
+  }
+} catch {}
+step(Boolean(pending));
 fetch(api + 'status', { cache: 'no-store' })
-  .then((r) => (r.ok ? r.json() : null))
-  .then((data) => {
-    available = data?.enabled === true;
-    requestForm.querySelector('button').disabled = !available;
-    message.textContent = available
-      ? challenge
-        ? 'Enter the code sent to ' + email + '.'
-        : ''
-      : 'Email codes are not available yet. Use your existing login below.';
-  })
-  .catch(() => {
-    message.textContent =
-      'Could not reach the sign-in service. Try again or use your existing login.';
-  });
-
-restoreCode();
+  .then(r => r.ok ? r.json() : Promise.reject())
+  .then(data => {
+    enabled = data.enabled === true;
+    controls();
+    if (!enabled) notice('Email sign-in is unavailable. Use your existing password or try again later.', true);
+  }).catch(() => notice('Could not reach Surf Card. Reload this page to try again.', true));
