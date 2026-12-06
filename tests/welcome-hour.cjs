@@ -63,6 +63,16 @@ async function run() {
     assert.deepEqual([...sent.html.matchAll(/class="service"[\s\S]*?<img[^>]*alt="([^"]+)"/g)].map(m => m[1]), ['Spotify','Netflix','Amazon','App Store','USDT']);
     assert.ok(sent.html.includes('href="https://surf.cards/dashboard/cards"'));
     assert.equal(await outbox().count({ where: { state: 'sent' } }), 2);
+    const sample = await outbox().findOne({ where: { previewKey: { $notNull: true } } });
+    await outbox().update({ where: { id: sample.id }, data: { state: 'review', attempts: 1, sentAt: null } });
+    await deliverPendingWelcomes({ strapi: app });
+    assert.equal(messages.length, 2);
+    process.env.SURF_WELCOME_PREVIEW_RETRY_ONCE = 'true';
+    await Promise.all([deliverPendingWelcomes({ strapi: app }), deliverPendingWelcomes({ strapi: app })]);
+    await deliverPendingWelcomes({ strapi: app });
+    assert.equal(messages.length, 3);
+    assert.equal((await outbox().findOne({ where: { id: sample.id } })).attempts, 2);
+    delete process.env.SURF_WELCOME_PREVIEW_RETRY_ONCE;
     console.log('PASS: private preview once, no customer email at 59:59, one after 60:00 across restart, original five tiles and checkout link.');
   } finally {
     Date.now = realClock;
