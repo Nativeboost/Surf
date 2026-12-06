@@ -1,13 +1,27 @@
-// BroadcastChannel delivers to other channel objects. One per document keeps
-// a tab from handling its own sign-in or invalidation signal.
-const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('surf.dashboard.events.v1')
+// A single channel per document prevents the sender from handling its own signal.
+const name = 'surf.dashboard.events.v1'
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(name)
 
 export function notifyTabs(type) {
-  channel?.postMessage(type)
+  if (channel) {
+    channel.postMessage(type)
+    return
+  }
+  try {
+    localStorage.setItem(name, type)
+    localStorage.removeItem(name)
+  } catch { /* Storage can be disabled. Authenticated requests still check the session. */ }
 }
 
 export function listenToTabs(listener) {
-  const receive = event => listener(event.data)
-  channel?.addEventListener('message', receive)
-  return () => channel?.removeEventListener('message', receive)
+  if (channel) {
+    const receive = event => listener(event.data)
+    channel.addEventListener('message', receive)
+    return () => channel.removeEventListener('message', receive)
+  }
+  const receive = event => {
+    if (event.key === name && event.newValue) listener(event.newValue)
+  }
+  window.addEventListener('storage', receive)
+  return () => window.removeEventListener('storage', receive)
 }

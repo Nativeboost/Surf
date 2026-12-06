@@ -7,6 +7,8 @@ from playwright.sync_api import expect
 
 def check_cache(browser, dist, origin, width):
     context = browser.new_context(viewport={'width': width, 'height': 768 if width == 1366 else 844})
+    if width < 768:
+        context.add_init_script("Object.defineProperty(window, 'BroadcastChannel', {value: undefined})")
     active = 1
     counts = dict(html=0, refresh=0, me=0, portfolio=0, history=0)
     held = []
