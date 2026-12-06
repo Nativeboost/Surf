@@ -15,16 +15,22 @@ const navItems = [
 export default function DashboardLayout({ children }) {
   const [show2FA, setShow2FA] = useState(true)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
   const { logout } = useAuth()
   const navigate = useNavigate()
 
   const handleLogout = async () => {
+    if (leaving) return
+    setLeaving(true)
+    setLogoutError('')
     try {
       await logout()
+      navigate('/login', { replace: true })
     } catch {
-      // Clear the local session and return to sign-in even if the API is unavailable.
+      setLogoutError('Could not confirm sign-out. Please try again.')
+      setLeaving(false)
     }
-    navigate('/login', { replace: true })
   }
 
   return (
@@ -78,7 +84,8 @@ export default function DashboardLayout({ children }) {
             </div>
           ) : null}
 
-          <button className={styles.sidebar__logout} type="button" onClick={handleLogout}>
+          {logoutError && <p role="alert">{logoutError}</p>}
+          <button className={styles.sidebar__logout} type="button" disabled={leaving} onClick={handleLogout}>
             <Icon name="arrow" size={16} />
             <span>Log out</span>
           </button>

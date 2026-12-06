@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth.js'
 import { HeroVisual } from '../components/HomeSections.jsx'
@@ -24,6 +24,7 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
   const [email, setEmail] = useState(pending?.email || '')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
+  const submitting = useRef(false)
   const [busy, setBusy] = useState(false)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -54,7 +55,9 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
 
   async function submit(event, resend = false) {
     event.preventDefault()
-    if (!active || busy) return
+    if (!active || submitting.current || (resend && cooldown > 0)) return
+    if (codeStep && !resend && (pending?.expires <= Date.now() || code.length !== 6)) return
+    submitting.current = true
     setBusy(true)
     setError('')
     try {
@@ -67,6 +70,7 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
       setError(err.message)
       if (err.payload?.code === 'request_new_code' && pending) remember({ ...pending, expires: Date.now(), retryAt: 0 })
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
@@ -104,7 +108,7 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
               </>}
               {expired && !error && <p role="status" className={styles.description}>This code has expired. Request a new code.</p>}
               {error && <p role="alert" className={styles.description}>{error}</p>}
-              <button type="submit" className={styles.primaryButton} disabled={!active || busy || (codeStep && (code.length !== 6 || expired))}>
+              <button type="submit" className={styles.primaryButton} aria-busy={busy} disabled={!active || busy || (codeStep && (code.length !== 6 || expired))}>
                 {codeStep ? (signup ? 'Create account' : 'Log in') : 'Continue'}
               </button>
               {active && codeStep && <button className={styles.changeEmail} type="button" disabled={busy || cooldown > 0}
