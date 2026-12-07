@@ -436,40 +436,35 @@ const steps = [
 
 function StepIllustration({ step }) {
   const video = useRef(null)
-  const [enabled, setEnabled] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [reduceMotion, setReduceMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [useGif, setUseGif] = useState(false)
   const asset = `/images/how-it-works/${step.illustration}`
-  const action = enabled ? 'Pause' : 'Play'
 
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const onChange = event => setEnabled(!event.matches)
+    const onChange = event => setReduceMotion(event.matches)
     preference.addEventListener('change', onChange)
     return () => preference.removeEventListener('change', onChange)
   }, [])
 
   useEffect(() => {
-    if (!enabled || useGif) return
+    if (reduceMotion || useGif) return
     let current = true
     video.current.play().catch(() => {
       if (current) setUseGif(true)
     })
     return () => { current = false }
-  }, [enabled, useGif])
+  }, [reduceMotion, useGif])
 
   return (
-    <button type="button" className={styles.stepCard__widget}
-      aria-label={`${action} animation: ${step.title}`} onClick={() => setEnabled(!enabled)}>
-      {enabled && !useGif ? (
-        <video ref={video} src={asset + '.mp4'} poster={asset + '.webp'} width="320" height="108"
-          muted loop playsInline aria-hidden="true" onError={() => setUseGif(true)} />
+    <div className={styles.stepCard__widget} aria-hidden="true">
+      {reduceMotion || useGif ? (
+        <img src={asset + (reduceMotion ? '.webp' : '.gif')} width="320" height="108" loading="lazy" alt="" />
       ) : (
-        <img src={asset + (enabled ? '.gif' : '.webp')} width="320" height="108" loading="lazy" alt="" />
+        <video ref={video} src={asset + '.mp4'} poster={asset + '.webp'} width="320" height="108"
+          autoPlay muted loop playsInline disablePictureInPicture onError={() => setUseGif(true)} />
       )}
-      <span className={styles.stepCard__playback} data-paused={!enabled} aria-hidden="true">
-        {enabled ? 'Ⅱ' : '▶'}
-      </span>
-    </button>
+    </div>
   )
 }
 
