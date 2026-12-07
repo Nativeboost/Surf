@@ -16,6 +16,24 @@ invoice = dict(reference=reference, productName='Virtual Card', quantity=1, tota
                mode='simulation', address='SIM-56dccb55', qr='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
                expiresAt='2099-12-01T10:00:00Z')
 
+def check_step_animations(page, reduced_motion):
+    page.emulate_media(reduced_motion=reduced_motion)
+    section = page.locator('#how-it-works')
+    expect(section.locator('button, [role="button"], video[controls]')).to_have_count(0)
+    for slug in ('create-account', 'top-up-crypto', 'pay-anytime'):
+        image = section.locator(f'img[src="/images/how-it-works/{slug}.gif"]')
+        image.scroll_into_view_if_needed()
+        image.evaluate('image => image.decode()')
+        first = image.screenshot()
+        for _ in range(8):
+            page.wait_for_timeout(250)
+            if image.screenshot() != first:
+                break
+        else:
+            raise AssertionError(f'{slug} stayed on one frame ({reduced_motion})')
+    page.emulate_media(reduced_motion='no-preference')
+
+
 def check(browser, width, height):
     context = browser.new_context(viewport=dict(width=width, height=height), device_scale_factor=1)
     page = context.new_page()
@@ -111,6 +129,7 @@ def check(browser, width, height):
 
     context.route('**/*', serve)
     page.goto(origin)
+    check_step_animations(page, 'reduce' if width < 768 else 'no-preference')
     expect(page.locator('#markets #exchange-title')).to_have_text('Pay for business across borders')
     expect(page.locator('#markets li')).to_have_count(4)
     expect(page.locator('#pricing a', has_text='Get a new card')).to_have_count(3)
