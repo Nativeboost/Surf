@@ -371,7 +371,59 @@
 }
 
 .flow__intro {
+  position: relative;
+  isolation: isolate;
   text-align: center;
+}
+
+.flow__aurora {
+  position: absolute;
+  z-index: -1;
+  inset: -26px 0;
+  max-width: 1080px;
+  margin-inline: auto;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: radial-gradient(ellipse closest-side,
+    rgb(0 0 0 / 8%) 18%, rgb(0 0 0 / 22%) 35%, black 61%,
+    rgb(0 0 0 / 78%) 74%, transparent 100%);
+}
+
+.flow__aurora::before,
+.flow__aurora::after {
+  content: "";
+  position: absolute;
+  inset: -26% -28%;
+  background-repeat: repeat;
+}
+
+.flow__aurora::before {
+  background-image: repeating-linear-gradient(110deg,
+    transparent 0 3%, rgb(139 212 252 / 45%) 5%, rgb(96 151 250 / 55%) 7%,
+    rgb(170 151 250 / 48%) 10%, rgb(213 204 255 / 32%) 12%, transparent 16% 21%);
+  filter: blur(8px);
+}
+
+.flow__aurora::after {
+  background-image: repeating-linear-gradient(101deg,
+    transparent 0 8%, rgb(255 255 255 / 90%) 10% 12%,
+    rgb(165 222 255 / 46%) 14%, transparent 17% 26%);
+  filter: blur(4px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .flow__aurora::before {
+    animation: flow-aurora-drift 14s ease-in-out -4s infinite alternate;
+  }
+
+  .flow__aurora::after {
+    animation: flow-aurora-drift 19s ease-in-out -11s infinite alternate-reverse;
+  }
+}
+
+@keyframes flow-aurora-drift {
+  from { transform: translate(-7%, 2%) skewX(-5deg); }
+  to { transform: translate(7%, -2%) skewX(5deg); }
 }
 
 .flow__title {
@@ -383,7 +435,7 @@
 
 .flow__description {
   margin: 16px 0 0;
-  color: var(--color-muted);
+  color: #505666;
   font-size: 17px;
   line-height: 1.55;
 }
