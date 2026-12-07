@@ -1080,36 +1080,8 @@
 }
 
 .stepCard__widget {
-  position: relative;
-  display: block;
   width: 148px;
   max-width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  cursor: pointer;
-}
-
-.stepCard__playback {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  color: white;
-  background: #242332;
-  font: 12px/1 sans-serif;
-  opacity: 0;
-}
-
-.stepCard__widget:hover .stepCard__playback,
-.stepCard__widget:focus-visible .stepCard__playback,
-.stepCard__playback[data-paused='true'] {
-  opacity: 1;
 }
 
 .stepCard__widget video,
