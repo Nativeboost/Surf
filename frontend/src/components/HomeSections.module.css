@@ -1080,14 +1080,9 @@
 }
 
 .stepCard__widget {
+  display: block;
   width: 148px;
   max-width: 100%;
-}
-
-.stepCard__widget video,
-.stepCard__widget img {
-  display: block;
-  width: 100%;
   height: auto;
 }
 
