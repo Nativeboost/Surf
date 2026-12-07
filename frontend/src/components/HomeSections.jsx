@@ -1,5 +1,5 @@
 import { highlightPlan } from './planHighlight.js'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import Icon from './Icon.jsx'
 import styles from './HomeSections.module.css'
 
@@ -434,40 +434,6 @@ const steps = [
   },
 ]
 
-function StepIllustration({ step }) {
-  const video = useRef(null)
-  const [reduceMotion, setReduceMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const [useGif, setUseGif] = useState(false)
-  const asset = `/images/how-it-works/${step.illustration}`
-
-  useEffect(() => {
-    const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const onChange = event => setReduceMotion(event.matches)
-    preference.addEventListener('change', onChange)
-    return () => preference.removeEventListener('change', onChange)
-  }, [])
-
-  useEffect(() => {
-    if (reduceMotion || useGif) return
-    let current = true
-    video.current.play().catch(() => {
-      if (current) setUseGif(true)
-    })
-    return () => { current = false }
-  }, [reduceMotion, useGif])
-
-  return (
-    <div className={styles.stepCard__widget} aria-hidden="true">
-      {reduceMotion || useGif ? (
-        <img src={asset + (reduceMotion ? '.webp' : '.gif')} width="320" height="108" loading="lazy" alt="" />
-      ) : (
-        <video ref={video} src={asset + '.mp4'} poster={asset + '.webp'} width="320" height="108"
-          autoPlay muted loop playsInline disablePictureInPicture onError={() => setUseGif(true)} />
-      )}
-    </div>
-  )
-}
-
 function StepCard({ step, showArrow }) {
   return (
     <>
@@ -478,7 +444,13 @@ function StepCard({ step, showArrow }) {
           <p>{step.description}</p>
         </div>
         <div className={styles.stepCard__right}>
-          <StepIllustration step={step} />
+          <img
+            className={styles.stepCard__widget}
+            src={`/images/how-it-works/${step.illustration}.gif`}
+            width="320"
+            height="108"
+            alt=""
+          />
           <span className={styles.stepCard__number}>{step.number}</span>
         </div>
       </article>
