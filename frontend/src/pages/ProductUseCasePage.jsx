@@ -45,7 +45,7 @@ export default function ProductUseCasePage({ label, title, description, secondar
           <BrandStrip src={arcSrc} />
         </div>
         <ReviewsSection />
-        <FAQSection />
+        <FAQSection key={label} />
         <CTASection />
       </main>
       <Footer />

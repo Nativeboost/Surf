@@ -592,7 +592,7 @@ const faqItems = [
 ]
 
 function FAQItem({ question, answer }) {
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const answerId = `faq-${question.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
   return (
     <div className={styles.faqItem}>
