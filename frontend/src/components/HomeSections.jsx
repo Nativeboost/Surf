@@ -12,6 +12,15 @@ function SectionLabel({ children }) {
   )
 }
 
+function AuroraIntro({ children }) {
+  return (
+    <div className={styles.auroraIntro}>
+      <div className={styles.aurora} aria-hidden="true" />
+      {children}
+    </div>
+  )
+}
+
 function CheckMark({ circle = false }) {
   return (
     <span className={circle ? styles.checkCircle : styles.checkMark} aria-hidden="true">
@@ -168,36 +177,35 @@ const flowCards = [
   {
     iconSrc: '/images/corporate-icon-3.png',
     title: 'Anonymous',
-    description: <>Get a virtual card without paperwork. Sign up by email and start paying <strong>in minutes.</strong></>,
+    description: 'Get a virtual card without paperwork. Sign up by email and start paying in minutes.',
   },
   {
     iconSrc: '/images/corporate-icon-2.png',
     title: 'Hold Balance',
-    description: <>Keep funds in <strong>USDT, USDC or USD</strong> and <strong>spend only</strong> when you need to. Your balance stays in one place.</>,
+    description: 'Keep funds in USDT, USDC or USD and spend only when you need to. Your balance stays in one place.',
   },
   {
     iconSrc: '/images/corporate-icon-1.png',
     title: 'Convert Funds',
-    description: <><strong>Top up with crypto</strong> and pay in any currency. You can make <strong>small and large top-ups.</strong></>,
+    description: 'Top up with crypto and pay in any currency. You can make small and large top-ups.',
   },
 ]
 
 function FlowSection() {
   return (
     <section className={styles.flow} aria-labelledby="flow-title">
-      <div className={styles.flow__intro}>
-        <div className={styles.flow__aurora} aria-hidden="true" />
+      <AuroraIntro>
         <SectionLabel>All in one card</SectionLabel>
         <h2 className={styles.flow__title} id="flow-title">One money flow</h2>
         <p className={styles.flow__description}>
-          <strong>Top up with crypto</strong>, hold the balance and spend anywhere.<br />One card. One account. One wallet.
+          Top up with crypto, hold the balance and spend anywhere.<br />One card. One account. One wallet.
         </p>
         <ul className={styles.flow__benefits} aria-label="Card benefits">
           <li><Icon name="sparkle" size={15} />No KYC</li>
           <li><Icon name="shield" size={15} />No bans</li>
           <li><Icon name="check" size={15} />No monthly fees</li>
         </ul>
-      </div>
+      </AuroraIntro>
       <div className={styles.flow__cards}>
         {flowCards.map((card) => (
           <article className={styles.flowCard} key={card.title}>
@@ -467,15 +475,17 @@ function StepCard({ step, showArrow }) {
 function StepsSection() {
   return (
     <section className={styles.steps} id="how-it-works" aria-labelledby="steps-title">
-      <SectionLabel>How it works</SectionLabel>
-      <h2 className={styles.steps__title} id="steps-title">
-        Start paying in <span className={styles.steps__number}>3</span> steps
-      </h2>
-      <ul className={styles.steps__benefits}>
-        <li><Icon name="shield" size={15} />No KYC</li>
-        <li><Icon name="sparkle" size={15} />Ready in ~2 min</li>
-        <li><Icon name="globe" size={15} />Works Worldwide</li>
-      </ul>
+      <AuroraIntro>
+        <SectionLabel>How it works</SectionLabel>
+        <h2 className={styles.steps__title} id="steps-title">
+          Start paying in <span className={styles.steps__number}>3</span> steps
+        </h2>
+        <ul className={styles.steps__benefits}>
+          <li><Icon name="shield" size={15} />No KYC</li>
+          <li><Icon name="sparkle" size={15} />Ready in ~2 min</li>
+          <li><Icon name="globe" size={15} />Works Worldwide</li>
+        </ul>
+      </AuroraIntro>
       <div className={styles.steps__list}>
         {steps.map((step, index) => (
           <StepCard step={step} key={step.number} showArrow={index < steps.length - 1} />
