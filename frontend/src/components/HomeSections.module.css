@@ -377,6 +377,9 @@
 }
 
 .flow__aurora {
+  --edge-fade: radial-gradient(ellipse closest-side,
+    rgba(0, 0, 0, 0.08) 18%, rgba(0, 0, 0, 0.22) 35%, black 61%,
+    rgba(0, 0, 0, 0.78) 74%, transparent 100%);
   position: absolute;
   z-index: -1;
   inset: -26px 0;
@@ -384,46 +387,64 @@
   margin-inline: auto;
   overflow: hidden;
   pointer-events: none;
-  mask-image: radial-gradient(ellipse closest-side,
-    rgb(0 0 0 / 8%) 18%, rgb(0 0 0 / 22%) 35%, black 61%,
-    rgb(0 0 0 / 78%) 74%, transparent 100%);
+  -webkit-mask-image: var(--edge-fade);
+  mask-image: var(--edge-fade);
 }
 
 .flow__aurora::before,
 .flow__aurora::after {
   content: "";
   position: absolute;
-  inset: -26% -28%;
-  background-repeat: repeat;
+  inset: -26% calc(0px - var(--wave-width) - 16%);
+  background-size: var(--wave-width) 100%;
+  background-repeat: repeat-x;
+  transform: skewX(var(--wave-slant));
+  animation: flow-aurora-travel var(--wave-duration) linear infinite;
 }
 
 .flow__aurora::before {
-  background-image: repeating-linear-gradient(110deg,
-    transparent 0 3%, rgb(139 212 252 / 45%) 5%, rgb(96 151 250 / 55%) 7%,
-    rgb(170 151 250 / 48%) 10%, rgb(213 204 255 / 32%) 12%, transparent 16% 21%);
+  --wave-width: clamp(170px, 32vw, 380px);
+  --wave-duration: 7s;
+  --wave-slant: -19deg;
+  background-image: linear-gradient(90deg,
+    transparent 8%, rgba(139, 212, 252, 0.45) 24%, rgba(96, 151, 250, 0.55) 37%,
+    rgba(170, 151, 250, 0.48) 54%, rgba(213, 204, 255, 0.32) 65%, transparent 84%);
   filter: blur(8px);
 }
 
 .flow__aurora::after {
-  background-image: repeating-linear-gradient(101deg,
-    transparent 0 8%, rgb(255 255 255 / 90%) 10% 12%,
-    rgb(165 222 255 / 46%) 14%, transparent 17% 26%);
+  --wave-width: clamp(135px, 24vw, 290px);
+  --wave-duration: 9s;
+  --wave-slant: -10deg;
+  background-image: linear-gradient(90deg,
+    transparent 12%, rgba(255, 255, 255, 0.9) 35% 48%,
+    rgba(165, 222, 255, 0.46) 60%, transparent 85%);
   filter: blur(4px);
+  animation-direction: reverse;
+  animation-delay: -3s;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .flow__aurora::before {
-    animation: flow-aurora-drift 14s ease-in-out -4s infinite alternate;
-  }
+/* Travel one whole background tile so each loop joins without a jump. */
+@keyframes flow-aurora-travel {
+  from { transform: translateX(0) skewX(var(--wave-slant)); }
+  to { transform: translateX(var(--wave-width)) skewX(var(--wave-slant)); }
+}
 
+@media (prefers-reduced-motion: reduce) {
+  .flow__aurora::before,
   .flow__aurora::after {
-    animation: flow-aurora-drift 19s ease-in-out -11s infinite alternate-reverse;
+    /* Keep these decorative lights stationary and only vary their intensity. */
+    animation-name: flow-aurora-glow;
+    animation-duration: 8s !important;
+    animation-iteration-count: infinite !important;
+    animation-direction: alternate;
+    animation-timing-function: ease-in-out;
   }
 }
 
-@keyframes flow-aurora-drift {
-  from { transform: translate(-7%, 2%) skewX(-5deg); }
-  to { transform: translate(7%, -2%) skewX(5deg); }
+@keyframes flow-aurora-glow {
+  from { opacity: 0.48; }
+  to { opacity: 0.82; }
 }
 
 .flow__title {
@@ -435,7 +456,7 @@
 
 .flow__description {
   margin: 16px 0 0;
-  color: #505666;
+  color: #494f60;
   font-size: 17px;
   line-height: 1.55;
 }
