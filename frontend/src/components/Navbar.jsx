@@ -15,7 +15,7 @@ function Brand({ compact = false }) {
   return (
     <Link className={styles.navbar__brand} to="/" aria-label="Surf Card home">
       <img src="/images/surf-card-mark.png" alt="" width="36" height="36" />
-      <span>Surf Card</span>
+      <span><strong>Surf</strong> Card</span>
     </Link>
   )
 }
@@ -102,7 +102,6 @@ export default function Navbar({ variant = 'default' }) {
             Product <Icon name="chevron" size={14} />
           </button>
           <Link className={styles.navbar__link} to="/pricing">Pricing</Link>
-          <a className={styles.navbar__link} href="#markets">Markets</a>
           <a className={styles.navbar__link} href="#faq">FAQ</a>
           <a className={styles.navbar__link} href="#footer">Blog</a>
         </nav>
@@ -147,7 +146,6 @@ export default function Navbar({ variant = 'default' }) {
         <div className={styles.navbar__mobileMainLinks}>
           <Link to="/pricing" onClick={closeMenus}>Pricing</Link>
           <a href="#footer" onClick={closeMenus}>Blog</a>
-          <a href="#markets" onClick={closeMenus}>Markets</a>
           <a href="#faq" onClick={closeMenus}>FAQ</a>
         </div>
         <div className={styles.navbar__mobileProduct}>
