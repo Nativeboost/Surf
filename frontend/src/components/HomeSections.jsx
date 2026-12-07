@@ -1,5 +1,5 @@
 import { highlightPlan } from './planHighlight.js'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import styles from './HomeSections.module.css'
 
@@ -434,6 +434,53 @@ const steps = [
   },
 ]
 
+function StepIllustration({ step }) {
+  const frame = useRef(null)
+  const video = useRef(null)
+  const [visible, setVisible] = useState(false)
+  const [enabled, setEnabled] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [useGif, setUseGif] = useState(false)
+  const asset = `/images/how-it-works/${step.illustration}`
+  const animate = visible && enabled
+  const action = enabled ? 'Pause' : 'Play'
+
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = event => setEnabled(!event.matches)
+    preference.addEventListener('change', onChange)
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting))
+    observer.observe(frame.current)
+    return () => {
+      observer.disconnect()
+      preference.removeEventListener('change', onChange)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!animate || useGif) return
+    let current = true
+    video.current.play().catch(() => {
+      if (current) setUseGif(true)
+    })
+    return () => { current = false }
+  }, [animate, useGif])
+
+  return (
+    <button type="button" ref={frame} className={styles.stepCard__widget}
+      aria-label={`${action} animation: ${step.title}`} onClick={() => setEnabled(!enabled)}>
+      {animate && !useGif ? (
+        <video ref={video} src={asset + '.mp4'} poster={asset + '.webp'} width="320" height="108"
+          muted loop playsInline aria-hidden="true" onError={() => setUseGif(true)} />
+      ) : (
+        <img src={asset + (animate ? '.gif' : '.webp')} width="320" height="108" loading="lazy" alt="" />
+      )}
+      <span className={styles.stepCard__playback} data-paused={!enabled} aria-hidden="true">
+        {enabled ? 'Ⅱ' : '▶'}
+      </span>
+    </button>
+  )
+}
+
 function StepCard({ step, showArrow }) {
   return (
     <>
@@ -444,10 +491,7 @@ function StepCard({ step, showArrow }) {
           <p>{step.description}</p>
         </div>
         <div className={styles.stepCard__right}>
-          <picture className={styles.stepCard__widget}>
-            <source media="(prefers-reduced-motion: reduce)" srcSet={`/images/how-it-works/${step.illustration}.webp`} />
-            <img src={`/images/how-it-works/${step.illustration}.gif`} width="320" height="108" alt="" loading="lazy" />
-          </picture>
+          <StepIllustration step={step} />
           <span className={styles.stepCard__number}>{step.number}</span>
         </div>
       </article>
