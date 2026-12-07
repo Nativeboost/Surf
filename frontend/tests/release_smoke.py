@@ -34,6 +34,25 @@ def check_step_animations(page, reduced_motion):
     page.emulate_media(reduced_motion='no-preference')
 
 
+def check_public_waves(page):
+    paths = ('/', '/virtual-card', '/cards-for-igaming', '/cards-for-ai-tools',
+             '/cards-for-ads', '/cards-for-saas', '/cards-for-subscriptions')
+    for path in paths:
+        page.goto(origin + path)
+        for heading in ('#flow-title', '#steps-title'):
+            intro = page.locator(heading).locator('..')
+            intro.wait_for(state='visible')
+            page.evaluate('document.fonts.ready')
+            intro.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+            first = intro.screenshot()
+            for _ in range(4):
+                page.wait_for_timeout(250)
+                if first != intro.screenshot():
+                    break
+            else:
+                raise AssertionError(f'Wave stayed still at {path} {heading}')
+
+
 def check(browser, width, height):
     context = browser.new_context(viewport=dict(width=width, height=height), device_scale_factor=1)
     page = context.new_page()
@@ -128,6 +147,7 @@ def check(browser, width, height):
         return route.fulfill(path=path)
 
     context.route('**/*', serve)
+    check_public_waves(page)
     page.goto(origin)
     faq = page.locator('#faq')
     expect(faq.locator('[aria-expanded="true"]')).to_have_count(0)
