@@ -186,6 +186,7 @@ function FlowSection() {
   return (
     <section className={styles.flow} aria-labelledby="flow-title">
       <div className={styles.flow__intro}>
+        <div className={styles.flow__aurora} aria-hidden="true" />
         <SectionLabel>All in one card</SectionLabel>
         <h2 className={styles.flow__title} id="flow-title">One money flow</h2>
         <p className={styles.flow__description}>
