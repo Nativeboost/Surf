@@ -20,7 +20,9 @@ export default function VirtualCardPage() {
       <main>
         <Hero
           label="VIRTUAL CARD"
-          title={<>Virtual card for <span>global needs</span></>}
+          title="Virtual card"
+          joiner="for"
+          accent="global needs"
           description="Get a virtual card in minutes, top it up with USDT, USDC or BTC and pay online anywhere in the world."
           primaryText="Get Virtual Card"
           primaryHref="/register"
@@ -38,7 +40,7 @@ export default function VirtualCardPage() {
         <PricingSection />
         <FeesSection />
         <StepsSection />
-        <BrandStrip />
+        <BrandStrip mobileSrc="/images/services-mobile-virtual.webp" />
         <ReviewsSection />
         <FAQSection />
         <CTASection />

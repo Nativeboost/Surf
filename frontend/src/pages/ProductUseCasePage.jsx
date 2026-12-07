@@ -20,14 +20,16 @@ const defaultToasts = [
   { src: '/images/toast-meta-ads.png', alt: 'Meta Ads payment -$320.00', slot: 'br' },
 ]
 
-export default function ProductUseCasePage({ label, title, description, secondaryText, arcSrc, toasts = defaultToasts }) {
+export default function ProductUseCasePage({ label, accent, description, secondaryText, arcSrc, mobileArcSrc, toasts = defaultToasts }) {
   return (
     <>
       <Navbar />
       <main>
         <Hero
           label={label}
-          title={title}
+          title="Crypto card"
+          joiner="for"
+          accent={accent}
           description={description}
           primaryText="Get started"
           primaryHref="/register"
@@ -42,7 +44,7 @@ export default function ProductUseCasePage({ label, title, description, secondar
         <FeesSection />
         <StepsSection />
         <div id="supported-services">
-          <BrandStrip src={arcSrc} />
+          <BrandStrip src={arcSrc} mobileSrc={mobileArcSrc} alt={`Supported services for ${accent}`} />
         </div>
         <ReviewsSection />
         <FAQSection key={label} />

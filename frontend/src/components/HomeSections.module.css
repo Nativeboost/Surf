@@ -150,7 +150,9 @@
   line-height: 1.06;
 }
 
-.hero__title span {
+.hero__joiner { -webkit-text-fill-color: var(--color-text); }
+
+.hero__phrase {
   background: linear-gradient(90deg, #4b7ffc 0%, #6c53f5 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -1435,7 +1437,7 @@
   pointer-events: none;
 }
 
-.cta__desktopPanel {
+.cta__panel {
   position: relative;
   z-index: 2;
   display: flex;
@@ -1445,7 +1447,7 @@
   text-align: center;
 }
 
-.cta__desktopTitle {
+.cta__title {
   max-width: 100%;
   margin: 0;
   color: #ffffff;
@@ -1498,83 +1500,163 @@
   background: rgba(255, 255, 255, 0.15);
 }
 
-.cta__mobilePanel,
-.cta__cards,
-.cta__sphere {
-  display: none;
-}
-
 @media (max-width: 1024px) {
   .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: 'copy art' 'actions benefits';
+    align-items: center;
+    gap: 20px 24px;
     min-height: 0;
-    padding: 13px 0 14px;
+    padding: 48px 32px 72px;
   }
 
-  .hero__composite {
+  .hero__content { display: contents; }
+  .hero__copy { grid-area: copy; min-width: 0; }
+  .hero__title { margin-top: 20px; font-size: clamp(38px, 5.08vw, 52px); }
+  .hero:has(> .hero__visual) .hero__title { font-size: clamp(36px, 4.3vw, 44px); }
+  .hero__phrase { display: block; width: fit-content; }
+  .hero:has(> .hero__composite) .hero__joiner { -webkit-text-fill-color: transparent; }
+  .hero__description { margin-top: 18px; font-size: 18px; line-height: 1.5; }
+  .hero__actions { grid-area: actions; margin: 0; gap: 16px; }
+  .hero__promises { grid-area: benefits; justify-content: flex-end; gap: 12px; margin: 0; }
+  .hero__promises li { gap: 5px; font-size: 13px; }
+  .hero > .hero__visual, .hero > .hero__composite {
     position: relative;
-    top: auto;
-    right: auto;
+    grid-area: art;
+    inset: auto;
     width: 100%;
-    max-width: 560px;
-    margin: 10px auto 0;
+    max-width: 100%;
+    margin: 0;
   }
 
-  .exchange__art {
-    min-height: 360px;
+  .business, .flow, .exchange, .pricing__cards, .fees, .steps, .brandStrip, .cta {
+    width: calc(100% - 64px);
   }
 
-  .hero__visual {
-    position: static;
-    display: block;
-    width: min(560px, 100%);
-    margin: 0 auto 10px;
+  .business__grid { grid-template-columns: 1fr; }
+  .business__lead { min-height: 0; padding: 32px 40px; }
+  .business__title { margin-top: 16px; font-size: 38px; }
+  .business__description { max-width: none; margin-top: 8px; }
+  .featureCard { min-height: 180px; }
+  .featureCard__topRow { justify-content: flex-start; gap: 12px; }
+  .flow { padding-block: 48px; }
+  .flow__title, .comparison__title, .fees__title { font-size: 40px; }
+  .flow__cards { gap: 20px; margin-top: 20px; }
+  .flowCard { position: relative; }
+  .flowCard:not(:last-child)::after {
+    content: '→';
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    right: -25px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    transform: translateY(-50%);
+    border: 1px solid #ececf3;
+    border-radius: 50%;
+    color: #777987;
+    background: white;
+    font-size: 14px;
   }
+  .exchange { gap: 16px; }
+  .exchange__art { min-height: 0; }
+  .comparison { width: min(840px, calc(100% - 64px)); padding-block: 56px; }
+  .pricing { padding-block: 48px; }
+  .pricing__title { font-size: 36px; }
+  .pricing__cards { gap: 20px; margin-top: 32px; }
+  .pricingCard { min-width: 0; padding: clamp(15px, 2vw, 24px); border-radius: 22px; }
+  .pricingCard__visual { height: auto; aspect-ratio: 1.85; }
+  .pricingCard__phoneImage { max-height: 88%; }
+  .pricingCard__physicalImage { width: 84%; }
+  .pricingCard__title { font-size: 20px; }
+  .pricingCard__description { font-size: 16px; }
+  .pricingCard__priceRow { min-height: 76px; align-content: center; gap: 0 8px; line-height: 1.2; }
+  .pricingCard__price { width: 100%; text-align: center; font-size: 40px; }
+  .pricingCard__badge { min-height: 24px; }
+  .pricingCard__includes li { font-size: 15px; }
+  .fees, .steps, .faq { padding-block: 52px; }
+  .steps__title { font-size: 44px; }
+  .steps__list { margin-top: 22px; }
+  .brandStrip picture { display: block; }
+  .brandStrip__arc { transform: none; }
+  .reviews { width: 100%; padding-block: 48px; }
+  .reviews__title { font-size: 32px; }
+  .reviews__viewport { overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: 32px; mask-image: none; }
+  .reviews__track { width: max-content; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(300px, 80vw); padding: 4px 32px 12px; }
+  .reviewCard { scroll-snap-align: start; }
+  .faq__title { font-size: 38px; }
+  .cta__box { min-height: 264px; }
+  .cta__title { font-size: 44px; }
+}
 
-  .business__grid,
-  .exchange,
-  .flow__cards,
-  .pricing__cards,
-  .steps__list,
-  .reviews__track {
-    grid-template-columns: 1fr;
-  }
-
-  .brandStrip__grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-
+@media (min-width: 768px) and (max-width: 1024px) {
+  .pricingCard__description { min-height: 3em; }
+  .pricingCard__badge { padding-block: 4px; }
 }
 
 @media (max-width: 767px) {
   .hero {
-    padding-top: 10px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'copy' 'actions' 'benefits' 'art';
+    gap: 0;
+    padding: 18px 20px 28px;
   }
-
-  .hero__content {
-    width: calc(100% - 32px);
+  .hero__title, .hero:has(> .hero__visual) .hero__title {
+    margin-top: 16px;
+    font-size: clamp(30px, 9.24vw, 42px);
+    line-height: 1.05;
   }
+  .hero__description { margin-top: 16px; font-size: 16px; }
+  .hero__actions { gap: 10px 20px; margin-top: 18px; }
+  .hero__primaryButton { min-height: 48px; height: auto; padding: 12px 24px; }
+  .hero__promises { justify-content: flex-start; gap: 8px 6px; margin-top: 24px; }
+  .hero__promises li { font-size: 12px; }
+  .hero__promiseIcon { width: 16px; height: 16px; }
+  .hero > .hero__visual, .hero > .hero__composite { width: min(100%, 520px); margin: 28px auto 0; }
 
-  .hero__title {
-    font-size: 38px;
+  .business, .flow, .exchange, .pricing__cards, .fees, .steps, .comparison, .faq, .brandStrip, .cta {
+    width: calc(100% - 40px);
   }
-
-  .business__featureGrid,
-  .comparison__grid {
-    grid-template-columns: 1fr;
+  .business__grid, .business__featureGrid, .flow__cards, .exchange, .pricing__cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
   }
-
-  .brandStrip__grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .exchange__art {
-    min-height: 280px;
-  }
-
-  .comparison {
-    width: calc(100% - 32px);
-  }
-
+  .business__lead, .featureCard, .flowCard { padding: 24px 20px; border-radius: 20px; }
+  .business__title { font-size: 29px; }
+  .featureCard { min-height: 0; }
+  .featureCard__topRow { justify-content: space-between; margin-bottom: 12px; }
+  .featureCard__title, .flowCard__title { font-size: 19px; }
+  .flowCard:not(:last-child)::after { content: '↓'; top: auto; right: 50%; bottom: -23px; transform: translateX(50%); }
+  .flow, .fees, .steps, .comparison, .faq, .reviews { padding-block: 36px; }
+  .flow__title, .exchange__title, .faq__title { font-size: 30px; line-height: 1.12; }
+  .flow__benefits, .steps__benefits { gap: 6px 12px; }
+  .flow__benefits li { padding: 6px 8px; font-size: 12px; gap: 4px; }
+  .flow__description, .exchange__description { font-size: 16px; }
+  .exchange__currencies { gap: 6px; margin-top: 16px; }
+  .exchange__currency { font-size: 12px; padding-inline: 9px; }
+  .exchange__art { min-height: 0; margin-top: 20px; }
+  .comparison__title { font-size: 29px; }
+  .pricing__title, .cta__title { font-size: 32px; line-height: 1.1; }
+  .pricing__description { font-size: 16px; }
+  .pricingCard { padding: 24px; }
+  .pricingCard__badgeSpacer { display: none; }
+  .pricingCard__includes { gap: 12px; }
+  .fees__title { font-size: 31px; }
+  .steps__title { font-size: 27px; }
+  .steps__number { width: 1.55em; height: 1.55em; margin: 0 1px; }
+  .steps__benefits { margin-top: 12px; font-size: 12px; }
+  .steps__benefits li { gap: 4px; }
+  .steps__list { margin-top: 12px; }
+  .brandStrip picture:has(source) { max-width: 390px; margin: auto; }
+  .reviews__title { font-size: 27px; line-height: 1.15; }
+  .reviews__track { padding-inline: 20px; gap: 12px; }
+  .reviews__rating { gap: 8px; margin-inline: 16px; font-size: 12px; }
+  .cta__box { min-height: 232px; padding: 28px 16px; }
+  .cta__actions { gap: 8px; }
+  .cta__primaryButton, .cta__plansButton { padding: 0 15px; }
   .comparison__tableWrap {
     border: none;
     background: transparent;
@@ -1652,28 +1734,9 @@
     display: none;
   }
 
-  .steps {
-    width: calc(100% - 32px);
-    overflow: hidden;
-  }
 
-  .steps__title {
-    font-size: 30px;
-    line-height: 1.2;
-  }
 
-  .steps__meta {
-    flex-wrap: nowrap;
-    justify-content: center;
-    gap: 8px;
-    font-size: 11px;
-    white-space: nowrap;
-  }
 
-  .steps__meta svg {
-    width: 13px;
-    height: 13px;
-  }
 
   .steps__connector {
     display: none;
@@ -1712,10 +1775,7 @@
     order: 3;
   }
 
-  .fees {
-    width: calc(100% - 32px);
-    overflow: visible;
-  }
+
 
   .fees__tableWrap {
     width: 100%;
@@ -1770,88 +1830,6 @@
     font-size: 14px;
   }
 
-  .cta {
-    width: 100%;
-    margin: 28px auto 20px;
-  }
-
-  .cta__box {
-    display: block;
-    height: 242px;
-    min-height: 242px;
-    padding: 0;
-    border-radius: 20px;
-    background: #e9e8ff url('/images/cta-backdrop.png') center / cover no-repeat;
-  }
-
-  .cta__box::before {
-    background: linear-gradient(135deg, rgba(248, 247, 255, 0.18), rgba(190, 187, 255, 0.12));
-  }
-
-  .cta__desktopPanel {
-    display: none;
-  }
-
-  .cta__mobilePanel {
-    position: relative;
-    z-index: 2;
-    display: block;
-    width: 100%;
-    padding: 24px 20px 0;
-  }
-
-  .cta__mobileTitle {
-    margin: 0 0 14px;
-    color: #181e2c;
-    font-size: 24px;
-    font-weight: 700;
-    letter-spacing: -0.035em;
-    line-height: 1.25;
-    text-wrap: balance;
-  }
-
-  .cta__mobileButton {
-    display: inline-flex;
-    min-height: 50px;
-    align-items: center;
-    gap: 10px;
-    padding: 0 20px;
-    border-radius: 16px;
-    color: #ffffff;
-    background: #111114;
-    font-size: 17px;
-    font-weight: 500;
-  }
-
-  .cta__mobileButton:hover {
-    background: #282831;
-  }
-
-  .cta__cards {
-    position: absolute;
-    z-index: 1;
-    right: -25px;
-    bottom: -31px;
-    display: block;
-    width: 220px;
-    max-width: none;
-    height: auto;
-    opacity: 1;
-    mix-blend-mode: multiply;
-    transform: rotate(-22.62deg);
-    pointer-events: none;
-  }
-
-  .cta__sphere {
-    position: absolute;
-    z-index: 3;
-    bottom: 20px;
-    left: 95px;
-    display: block;
-    width: 44px;
-    height: 44px;
-    pointer-events: none;
-  }
 }
 
 /* Let headings wrap at natural word boundaries across viewport sizes. */

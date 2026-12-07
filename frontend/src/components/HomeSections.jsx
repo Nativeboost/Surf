@@ -55,7 +55,9 @@ export function HeroVisual({ toasts = defaultToasts, embedded = false }) {
 
 function Hero({
   label = 'Crypto cards',
-  title = <>Unlock a new level of <span>crypto payments</span></>,
+  title = 'Unlock a new level',
+  joiner = 'of',
+  accent = 'crypto payments',
   description = 'Surf Card is the perfect solution for Startups and Enterprise. Top up your virtual card with USDT or USDC and use it to pay for online services, AI tools, subscriptions, and advertising strategies.',
   primaryText = 'Get started',
   primaryHref = '/register',
@@ -78,13 +80,13 @@ function Hero({
         />
       )}
       <div className={styles.hero__content}>
-        <SectionLabel>{label}</SectionLabel>
-        <h1 className={styles.hero__title} id="hero-title">
-          {title}
-        </h1>
-        <p className={styles.hero__description}>
-          {description}
-        </p>
+        <div className={styles.hero__copy}>
+          <SectionLabel>{label}</SectionLabel>
+          <h1 className={styles.hero__title} id="hero-title">
+            {title}{' '}<span className={styles.hero__phrase}><span className={styles.hero__joiner}>{joiner} </span>{accent}</span>
+          </h1>
+          <p className={styles.hero__description}>{description}</p>
+        </div>
         <div className={styles.hero__actions}>
           <a className={styles.hero__primaryButton} href={primaryHref}>{primaryText}</a>
           {secondaryText ? (
@@ -352,13 +354,14 @@ function PricingCard({ card }) {
   )
 }
 
-function PricingSection() {
+function PricingSection({ standalone = false }) {
+  const Heading = standalone ? 'h1' : 'h2'
   return (
     <section className={styles.pricing} id="pricing" aria-labelledby="pricing-title">
       <img className={styles.pricing__backdrop} src="/images/pricing-backdrop.png" alt="" />
       <div className={styles.pricing__intro}>
         <SectionLabel>Pricing</SectionLabel>
-        <h2 className={styles.pricing__title} id="pricing-title">Choose Your Card</h2>
+        <Heading className={styles.pricing__title} id="pricing-title">Choose Your Card</Heading>
         <p className={styles.pricing__description}>One-time issuance fee. No hidden costs.</p>
       </div>
       <div className={styles.pricing__cards}>
@@ -517,16 +520,16 @@ const brands = [
 ]
 
 function BrandStrip({
+  mobileSrc,
   src = '/images/services-arc.png',
   alt = 'Supported services including Netflix, bet365, Gmail, Canva, Slack, Steam, Telegram, Figma, ChatGPT, Airbnb, AWS, Dropbox, Notion, Claude, and Atlassian',
 }) {
   return (
     <section className={styles.brandStrip} aria-label="Supported services">
-      <img
-        className={styles.brandStrip__arc}
-        src={src}
-        alt={alt}
-      />
+      <picture>
+        {mobileSrc && <source media="(max-width: 767px)" srcSet={mobileSrc} />}
+        <img className={styles.brandStrip__arc} src={src} alt={alt} loading="lazy" />
+      </picture>
     </section>
   )
 }
@@ -574,9 +577,9 @@ function ReviewCard({ review }) {
 
 function ReviewsSection() {
   return (
-    <section className={styles.reviews} aria-labelledby="reviews-title">
+    <section className={styles.reviews} id="reviews" aria-labelledby="reviews-title">
       <h2 className={styles.reviews__title} id="reviews-title">Trusted by businesses worldwide</h2>
-      <div className={styles.reviews__viewport}>
+      <div className={styles.reviews__viewport} role="region" aria-label="Customer reviews" tabIndex={0}>
         <div className={styles.reviews__track}>
           {reviews.slice(0, 5).map((review) => <ReviewCard review={review} key={review.name} />)}
         </div>
@@ -642,19 +645,14 @@ function CTASection() {
   return (
     <section className={styles.cta} aria-label="Get a Surf Card">
       <div className={styles.cta__box}>
-        <div className={styles.cta__desktopPanel}>
-          <h2 className={styles.cta__desktopTitle}>Ready to get your Surf Card?</h2>
+        <div className={styles.cta__panel}>
+          <h2 className={styles.cta__title}>Ready to get your Surf Card?</h2>
           <div className={styles.cta__actions}>
             <a className={styles.cta__primaryButton} href="/register">Get a Surf Card</a>
             <a className={styles.cta__plansButton} href="/pricing">See plans</a>
           </div>
         </div>
-        <div className={styles.cta__mobilePanel}>
-          <h2 className={styles.cta__mobileTitle}>Ready to simplify your business payments?</h2>
-          <a className={styles.cta__mobileButton} href="/register">Get Cards <Icon name="arrow" size={17} /></a>
-        </div>
-        <img className={styles.cta__sphere} src="/images/cta-sphere.png" alt="" aria-hidden="true" />
-        <img className={styles.cta__cards} src="/images/cta-cards-overlay.png" alt="Surf Card black and blue business cards" />
+
       </div>
     </section>
   )

@@ -28,7 +28,7 @@ export default function HomePage() {
         <PricingSection />
         <FeesSection />
         <StepsSection />
-        <BrandStrip />
+        <BrandStrip mobileSrc="/images/services-mobile-home.webp" />
         <ReviewsSection />
         <FAQSection />
         <CTASection />
