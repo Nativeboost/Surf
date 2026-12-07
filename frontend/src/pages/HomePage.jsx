@@ -20,7 +20,7 @@ export default function HomePage() {
     <>
       <Navbar />
       <main>
-        <Hero />
+        <Hero secondaryText={null} />
         <BusinessSection />
         <FlowSection />
         <ExchangeSection />
