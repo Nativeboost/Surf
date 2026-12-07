@@ -129,6 +129,15 @@ def check(browser, width, height):
 
     context.route('**/*', serve)
     page.goto(origin)
+    faq = page.locator('#faq')
+    expect(faq.locator('[aria-expanded="true"]')).to_have_count(0)
+    question = faq.get_by_role('button').first
+    answer = faq.locator('#' + question.get_attribute('aria-controls'))
+    expect(answer).to_be_hidden()
+    question.press('Enter')
+    expect(answer).to_be_visible()
+    question.press('Space')
+    expect(answer).to_be_hidden()
     check_step_animations(page, 'reduce' if width < 768 else 'no-preference')
     expect(page.locator('#markets #exchange-title')).to_have_text('Pay for business across borders')
     expect(page.locator('#markets li')).to_have_count(4)
