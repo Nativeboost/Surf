@@ -373,6 +373,11 @@
 .auroraIntro {
   position: relative;
   isolation: isolate;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: clamp(218px, 21vw, 284px);
+  padding: 18px 0;
   text-align: center;
 }
 
@@ -382,7 +387,7 @@
     rgba(0, 0, 0, 0.78) 74%, transparent 100%);
   position: absolute;
   z-index: -1;
-  inset: -26px 0;
+  inset: 0;
   max-width: 1080px;
   margin-inline: auto;
   overflow: hidden;
@@ -395,39 +400,30 @@
 .aurora::after {
   content: "";
   position: absolute;
-  inset: -26% calc(0px - var(--wave-width) - 16%);
-  background-size: var(--wave-width) 100%;
-  background-repeat: repeat-x;
-  transform: skewX(var(--wave-slant));
-  animation: aurora-travel var(--wave-duration) linear infinite;
+  inset: -26% -28%;
+  animation: aurora-drift 4.8s ease-in-out -1.4s infinite alternate;
 }
 
 .aurora::before {
-  --wave-width: clamp(170px, 32vw, 380px);
-  --wave-duration: 7s;
-  --wave-slant: -19deg;
-  background-image: linear-gradient(90deg,
-    transparent 8%, rgba(139, 212, 252, 0.45) 24%, rgba(96, 151, 250, 0.55) 37%,
-    rgba(170, 151, 250, 0.48) 54%, rgba(213, 204, 255, 0.32) 65%, transparent 84%);
+  background-image: repeating-linear-gradient(110deg,
+    transparent 0 3%, rgba(139, 212, 252, 0.45) 5%, rgba(96, 151, 250, 0.55) 7%,
+    rgba(170, 151, 250, 0.48) 10%, rgba(213, 204, 255, 0.32) 12%, transparent 16% 21%);
   filter: blur(8px);
 }
 
 .aurora::after {
-  --wave-width: clamp(135px, 24vw, 290px);
-  --wave-duration: 9s;
-  --wave-slant: -10deg;
-  background-image: linear-gradient(90deg,
-    transparent 12%, rgba(255, 255, 255, 0.9) 35% 48%,
-    rgba(165, 222, 255, 0.46) 60%, transparent 85%);
+  background-image: repeating-linear-gradient(101deg,
+    transparent 0 8%, rgba(255, 255, 255, 0.9) 10% 12%,
+    rgba(165, 222, 255, 0.46) 14%, transparent 17% 26%);
   filter: blur(4px);
-  animation-direction: reverse;
-  animation-delay: -3s;
+  animation-duration: 6.7s;
+  animation-delay: -4s;
+  animation-direction: alternate-reverse;
 }
 
-/* Travel one whole background tile so each loop joins without a jump. */
-@keyframes aurora-travel {
-  from { transform: translateX(0) skewX(var(--wave-slant)); }
-  to { transform: translateX(var(--wave-width)) skewX(var(--wave-slant)); }
+@keyframes aurora-drift {
+  from { transform: translate3d(-9%, 5%, 0) skewX(-7deg); }
+  to { transform: translate3d(9%, -5%, 0) skewX(7deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1057,11 +1053,6 @@
   margin: 0 auto;
   padding: 29px 0;
   text-align: center;
-}
-
-.steps .aurora {
-  inset: -16px 0;
-  max-width: 760px;
 }
 
 .steps__title {
