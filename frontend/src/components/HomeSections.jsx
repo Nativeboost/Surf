@@ -1,5 +1,5 @@
 import { highlightPlan } from './planHighlight.js'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from './Icon.jsx'
 import styles from './HomeSections.module.css'
 
@@ -420,19 +420,58 @@ const steps = [
   {
     number: '01', title: 'Create Account',
     description: 'Sign up with just an email. Quick online registration in under 2 minutes.',
-    badge: 'No KYC', icon: 'card',
+    icon: 'card', illustration: 'create-account',
   },
   {
     number: '02', title: 'Top Up Crypto',
     description: 'Send USDT, ETH, BTC to your secure wallet address generated in the dashboard.',
-    badge: 'Ready in ~2 min', icon: 'wallet',
+    icon: 'wallet', illustration: 'top-up-crypto',
   },
   {
     number: '03', title: 'Pay Anytime & Anywhere',
     description: 'Your crypto is converted to fiat instantly at checkout. Add to Apple Pay and tap.',
-    badge: 'Works Worldwide', icon: 'globe',
+    icon: 'globe', illustration: 'pay-anytime',
   },
 ]
+
+function StepIllustration({ step }) {
+  const video = useRef(null)
+  const [enabled, setEnabled] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [useGif, setUseGif] = useState(false)
+  const asset = `/images/how-it-works/${step.illustration}`
+  const action = enabled ? 'Pause' : 'Play'
+
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = event => setEnabled(!event.matches)
+    preference.addEventListener('change', onChange)
+    return () => preference.removeEventListener('change', onChange)
+  }, [])
+
+  useEffect(() => {
+    if (!enabled || useGif) return
+    let current = true
+    video.current.play().catch(() => {
+      if (current) setUseGif(true)
+    })
+    return () => { current = false }
+  }, [enabled, useGif])
+
+  return (
+    <button type="button" className={styles.stepCard__widget}
+      aria-label={`${action} animation: ${step.title}`} onClick={() => setEnabled(!enabled)}>
+      {enabled && !useGif ? (
+        <video ref={video} src={asset + '.mp4'} poster={asset + '.webp'} width="320" height="108"
+          muted loop playsInline aria-hidden="true" onError={() => setUseGif(true)} />
+      ) : (
+        <img src={asset + (enabled ? '.gif' : '.webp')} width="320" height="108" loading="lazy" alt="" />
+      )}
+      <span className={styles.stepCard__playback} data-paused={!enabled} aria-hidden="true">
+        {enabled ? 'Ⅱ' : '▶'}
+      </span>
+    </button>
+  )
+}
 
 function StepCard({ step, showArrow }) {
   return (
@@ -444,26 +483,7 @@ function StepCard({ step, showArrow }) {
           <p>{step.description}</p>
         </div>
         <div className={styles.stepCard__right}>
-          <div className={styles.stepCard__widget} aria-hidden="true">
-            {step.number === '01' ? (
-              <span className={styles.stepWidget__toggle}>
-                <span className={styles.stepWidget__bar} />
-                <span className={styles.stepWidget__knob} />
-              </span>
-            ) : null}
-            {step.number === '02' ? (
-              <span className={styles.stepWidget__qr}>
-                <span className={styles.stepWidget__qrBox}>⊞</span>
-                <span className={styles.stepWidget__qrLines} />
-              </span>
-            ) : null}
-            {step.number === '03' ? (
-              <span className={styles.stepWidget__pay}>
-                <span className={styles.stepWidget__usdt}>₮</span>
-                <span className={styles.stepWidget__cardIcon} />
-              </span>
-            ) : null}
-          </div>
+          <StepIllustration step={step} />
           <span className={styles.stepCard__number}>{step.number}</span>
         </div>
       </article>

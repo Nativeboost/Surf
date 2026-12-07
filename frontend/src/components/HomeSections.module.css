@@ -1080,89 +1080,43 @@
 }
 
 .stepCard__widget {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  position: relative;
+  display: block;
   width: 148px;
-  height: 52px;
-  border-radius: 14px;
-  background: #f4f2ff;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
 }
 
-.stepWidget__toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 112px;
-  height: 30px;
-  padding: 0 4px 0 12px;
-  border-radius: 999px;
-  background: #ffffff;
-  box-shadow: 0 4px 12px rgba(24, 30, 44, 0.06);
-}
-
-.stepWidget__bar {
-  width: 48px;
-  height: 4px;
-  border-radius: 999px;
-  background: #cfd2de;
-}
-
-.stepWidget__knob {
-  width: 22px;
-  height: 22px;
+.stepCard__playback {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  background: var(--color-black);
+  color: white;
+  background: #242332;
+  font: 12px/1 sans-serif;
+  opacity: 0;
 }
 
-.stepWidget__qr {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.stepCard__widget:hover .stepCard__playback,
+.stepCard__widget:focus-visible .stepCard__playback,
+.stepCard__playback[data-paused='true'] {
+  opacity: 1;
 }
 
-.stepWidget__qrBox {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  background: #ffffff;
-  font-size: 16px;
-}
-
-.stepWidget__qrLines {
-  width: 48px;
-  height: 10px;
-  border-top: 3px solid #cfd2de;
-  border-bottom: 3px solid #e4e6ef;
-}
-
-.stepWidget__pay {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.stepWidget__usdt {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  color: #ffffff;
-  background: #26a17b;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.stepWidget__cardIcon {
-  width: 34px;
-  height: 22px;
-  border-radius: 5px;
-  background: #181e2c;
+.stepCard__widget video,
+.stepCard__widget img {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .stepCard__number {
