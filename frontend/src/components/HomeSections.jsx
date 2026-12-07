@@ -420,17 +420,17 @@ const steps = [
   {
     number: '01', title: 'Create Account',
     description: 'Sign up with just an email. Quick online registration in under 2 minutes.',
-    badge: 'No KYC', icon: 'card',
+    icon: 'card', illustration: 'create-account',
   },
   {
     number: '02', title: 'Top Up Crypto',
     description: 'Send USDT, ETH, BTC to your secure wallet address generated in the dashboard.',
-    badge: 'Ready in ~2 min', icon: 'wallet',
+    icon: 'wallet', illustration: 'top-up-crypto',
   },
   {
     number: '03', title: 'Pay Anytime & Anywhere',
     description: 'Your crypto is converted to fiat instantly at checkout. Add to Apple Pay and tap.',
-    badge: 'Works Worldwide', icon: 'globe',
+    icon: 'globe', illustration: 'pay-anytime',
   },
 ]
 
@@ -444,26 +444,10 @@ function StepCard({ step, showArrow }) {
           <p>{step.description}</p>
         </div>
         <div className={styles.stepCard__right}>
-          <div className={styles.stepCard__widget} aria-hidden="true">
-            {step.number === '01' ? (
-              <span className={styles.stepWidget__toggle}>
-                <span className={styles.stepWidget__bar} />
-                <span className={styles.stepWidget__knob} />
-              </span>
-            ) : null}
-            {step.number === '02' ? (
-              <span className={styles.stepWidget__qr}>
-                <span className={styles.stepWidget__qrBox}>⊞</span>
-                <span className={styles.stepWidget__qrLines} />
-              </span>
-            ) : null}
-            {step.number === '03' ? (
-              <span className={styles.stepWidget__pay}>
-                <span className={styles.stepWidget__usdt}>₮</span>
-                <span className={styles.stepWidget__cardIcon} />
-              </span>
-            ) : null}
-          </div>
+          <picture className={styles.stepCard__widget}>
+            <source media="(prefers-reduced-motion: reduce)" srcSet={`/images/how-it-works/${step.illustration}.webp`} />
+            <img src={`/images/how-it-works/${step.illustration}.gif`} width="320" height="108" alt="" loading="lazy" />
+          </picture>
           <span className={styles.stepCard__number}>{step.number}</span>
         </div>
       </article>
