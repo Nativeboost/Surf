@@ -39,7 +39,14 @@
 }
 
 @media (max-width: 1024px) {
-  .thingsToKnow__grid {
-    grid-template-columns: 1fr;
-  }
+  .thingsToKnow { width: calc(100% - 64px); }
+  .thingsToKnow__title { text-align: left; font-size: 36px; }
+  .thingsToKnow__card { border: 0; background: #f7f7fb; }
+}
+
+@media (max-width: 767px) {
+  .thingsToKnow { width: calc(100% - 40px); padding: 48px 0; }
+  .thingsToKnow__title { font-size: 28px; }
+  .thingsToKnow__grid { grid-template-columns: 1fr; gap: 16px; }
+  .thingsToKnow__card { padding: 24px; }
 }

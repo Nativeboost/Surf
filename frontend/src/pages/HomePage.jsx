@@ -20,7 +20,7 @@ export default function HomePage() {
     <>
       <Navbar />
       <main>
-        <Hero secondaryText={null} />
+        <Hero secondaryText={null} mobilePromise="Bank-grade security" />
         <BusinessSection />
         <FlowSection />
         <ExchangeSection />
@@ -28,7 +28,7 @@ export default function HomePage() {
         <PricingSection />
         <FeesSection />
         <StepsSection />
-        <BrandStrip />
+        <BrandStrip mobileSrc="/images/services-mobile-home.webp" />
         <ReviewsSection />
         <FAQSection />
         <CTASection />

@@ -55,13 +55,16 @@ export function HeroVisual({ toasts = defaultToasts, embedded = false }) {
 
 function Hero({
   label = 'Crypto cards',
-  title = <>Unlock a new level of <span>crypto payments</span></>,
+  title = 'Unlock a new level',
+  joiner = 'of',
+  accent = 'crypto payments',
   description = 'Surf Card is the perfect solution for Startups and Enterprise. Top up your virtual card with USDT or USDC and use it to pay for online services, AI tools, subscriptions, and advertising strategies.',
   primaryText = 'Get started',
   primaryHref = '/register',
   secondaryText = 'See how it works',
   secondaryHref = '#how-it-works',
   promises = ['No monthly fees', 'Global acceptance', 'Crypto & Fiat'],
+  mobilePromise,
   imageSrc = '/images/hero-composition.png',
   imageAlt = 'Surf Card black payment card next to a phone showing a five thousand dollar account balance',
   toasts = null,
@@ -78,13 +81,13 @@ function Hero({
         />
       )}
       <div className={styles.hero__content}>
-        <SectionLabel>{label}</SectionLabel>
-        <h1 className={styles.hero__title} id="hero-title">
-          {title}
-        </h1>
-        <p className={styles.hero__description}>
-          {description}
-        </p>
+        <div className={styles.hero__copy}>
+          <SectionLabel>{label}</SectionLabel>
+          <h1 className={styles.hero__title} id="hero-title">
+            {title}{' '}<span className={styles.hero__phrase}><span className={styles.hero__joiner}>{joiner} </span>{accent}</span>
+          </h1>
+          <p className={styles.hero__description}>{description}</p>
+        </div>
         <div className={styles.hero__actions}>
           <a className={styles.hero__primaryButton} href={primaryHref}>{primaryText}</a>
           {secondaryText ? (
@@ -94,8 +97,8 @@ function Hero({
           ) : null}
         </div>
         <ul className={styles.hero__promises} aria-label="Surf Card benefits">
-          {promises.map((promise) => (
-            <li key={promise}>
+          {(mobilePromise ? [...promises, mobilePromise] : promises).map((promise) => (
+            <li key={promise} className={promise === mobilePromise ? styles.hero__mobilePromise : undefined}>
               <span className={styles.hero__promiseIcon}><Icon name="check" size={12} strokeWidth={3} /></span>
               {promise}
             </li>
@@ -226,13 +229,12 @@ function ExchangeSection() {
       <div className={styles.exchange__copy}>
         <SectionLabel>Cross-border payments</SectionLabel>
         <h2 className={styles.exchange__title} id="exchange-title">Pay for business <span>across borders</span></h2>
-        <p className={styles.exchange__description}><span>Use a virtual crypto card where your merchant accepts it.</span>{' '}<span>Check your billing currency and supported funding network before you start.</span></p>
+        <p className={styles.exchange__description}><span>Check your billing currency and supported funding network before you start.</span>{' '}<span>Use a virtual crypto card where your merchant accepts it.</span></p>
         <ul className={styles.exchange__currencies} aria-label="Supported currencies">
           {[
             { code: 'USD', icon: '/images/USD.png' },
             { code: 'USDT', icon: '/images/USDT.png' },
             { code: 'USDC', icon: '/images/USDC.png' },
-            { code: 'And more', icon: null },
           ].map((c) => (
             <li className={styles.exchange__currency} key={c.code}>
               {c.icon ? <img className={styles.exchange__currencyIcon} src={c.icon} alt="" aria-hidden="true" /> : null}
@@ -249,7 +251,7 @@ function ExchangeSection() {
 }
 
 const comparisonRows = [
-  ['Identity verification', 'No KYC required (instant)', 'Passport and utility bill'],
+  ['Identity verification', 'No paperwork', 'Passport and utility bill'],
   ['Monthly maintenance', '$0 (free)', '$2 – $5 monthly'],
   ['Daily spending limit', 'Up to $50,000 / day', '$1,000 – $5,000 / day'],
   ['Digital wallets supported', 'Apple Pay & Google Pay', 'Limited geographically'],
@@ -352,13 +354,14 @@ function PricingCard({ card }) {
   )
 }
 
-function PricingSection() {
+function PricingSection({ standalone = false }) {
+  const Heading = standalone ? 'h1' : 'h2'
   return (
     <section className={styles.pricing} id="pricing" aria-labelledby="pricing-title">
       <img className={styles.pricing__backdrop} src="/images/pricing-backdrop.png" alt="" />
       <div className={styles.pricing__intro}>
         <SectionLabel>Pricing</SectionLabel>
-        <h2 className={styles.pricing__title} id="pricing-title">Choose Your Card</h2>
+        <Heading className={styles.pricing__title} id="pricing-title">Choose Your Card</Heading>
         <p className={styles.pricing__description}>One-time issuance fee. No hidden costs.</p>
       </div>
       <div className={styles.pricing__cards}>
@@ -517,16 +520,16 @@ const brands = [
 ]
 
 function BrandStrip({
+  mobileSrc,
   src = '/images/services-arc.png',
   alt = 'Supported services including Netflix, bet365, Gmail, Canva, Slack, Steam, Telegram, Figma, ChatGPT, Airbnb, AWS, Dropbox, Notion, Claude, and Atlassian',
 }) {
   return (
     <section className={styles.brandStrip} aria-label="Supported services">
-      <img
-        className={styles.brandStrip__arc}
-        src={src}
-        alt={alt}
-      />
+      <picture>
+        {mobileSrc && <source media="(max-width: 767px)" srcSet={mobileSrc} />}
+        <img className={styles.brandStrip__arc} src={src} alt={alt} loading="lazy" />
+      </picture>
     </section>
   )
 }
@@ -574,9 +577,9 @@ function ReviewCard({ review }) {
 
 function ReviewsSection() {
   return (
-    <section className={styles.reviews} aria-labelledby="reviews-title">
+    <section className={styles.reviews} id="reviews" aria-labelledby="reviews-title">
       <h2 className={styles.reviews__title} id="reviews-title">Trusted by businesses worldwide</h2>
-      <div className={styles.reviews__viewport}>
+      <div className={styles.reviews__viewport} role="region" aria-label="Customer reviews" tabIndex={0}>
         <div className={styles.reviews__track}>
           {reviews.slice(0, 5).map((review) => <ReviewCard review={review} key={review.name} />)}
         </div>
@@ -642,19 +645,14 @@ function CTASection() {
   return (
     <section className={styles.cta} aria-label="Get a Surf Card">
       <div className={styles.cta__box}>
-        <div className={styles.cta__desktopPanel}>
-          <h2 className={styles.cta__desktopTitle}>Ready to get your Surf Card?</h2>
+        <div className={styles.cta__panel}>
+          <h2 className={styles.cta__title}>Ready to get your Surf Card?</h2>
           <div className={styles.cta__actions}>
             <a className={styles.cta__primaryButton} href="/register">Get a Surf Card</a>
             <a className={styles.cta__plansButton} href="/pricing">See plans</a>
           </div>
         </div>
-        <div className={styles.cta__mobilePanel}>
-          <h2 className={styles.cta__mobileTitle}>Ready to simplify your business payments?</h2>
-          <a className={styles.cta__mobileButton} href="/register">Get Cards <Icon name="arrow" size={17} /></a>
-        </div>
-        <img className={styles.cta__sphere} src="/images/cta-sphere.png" alt="" aria-hidden="true" />
-        <img className={styles.cta__cards} src="/images/cta-cards-overlay.png" alt="Surf Card black and blue business cards" />
+
       </div>
     </section>
   )
