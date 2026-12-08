@@ -185,7 +185,7 @@ def check(browser, width, height):
         check_responsive_storefront(page)
         page.goto(origin)
     expect(page.locator('#markets #exchange-title')).to_have_text('Pay for business across borders')
-    expect(page.locator('#markets li')).to_have_count(4)
+    expect(page.locator('#markets li')).to_have_text(['USD', 'USDT', 'USDC'])
     expect(page.locator('#pricing a', has_text='Get a new card')).to_have_count(3)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
     page.get_by_role('link', name='Sign up', exact=True).click()
