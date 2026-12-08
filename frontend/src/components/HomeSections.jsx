@@ -160,7 +160,7 @@ function BusinessSection() {
     <section className={styles.business} id="built-for-business" aria-labelledby="business-title">
       <div className={styles.business__grid}>
         <article className={styles.business__lead}>
-          <SectionLabel>Globale infrastructure</SectionLabel>
+          <SectionLabel>Global infrastructure</SectionLabel>
           <h2 className={styles.business__title} id="business-title">
             Payment for all corporate <span>services</span> <span>and bills.</span>
           </h2>
