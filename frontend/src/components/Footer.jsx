@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import styles from './Footer.module.css'
 
-export default function Footer() {
+export default function Footer({ reviewsHref = '#reviews' }) {
   return (
     <footer className={styles.footer} id="footer">
       <div className={styles.footer__inner}>
@@ -32,8 +32,8 @@ export default function Footer() {
           <div>
             <h3 className={styles.footer__heading}>Support</h3>
             <ul className={styles.footer__list}>
-              <li><a href="#built-for-business">About Us</a></li>
-              <li><a href="#reviews">Reviews</a></li>
+              <li><Link to="/about-us">About Us</Link></li>
+              <li><a href={reviewsHref}>Reviews</a></li>
               <li><a href="#footer">Blog</a></li>
               <li><Link to="/dashboard/support">Contact us</Link></li>
               <li><a href="#faq">FAQs</a></li>

@@ -20,7 +20,9 @@ export default function CardsForIGamingPage() {
       <main>
         <Hero
           label="CARDS FOR IGAMING"
-          title={<>Crypto card for <span>iGaming</span></>}
+          title="Crypto card"
+          joiner="for"
+          accent="iGaming"
           description="Fund sportsbooks, poker rooms and gaming platforms with USDT, BTC or ETH. Your crypto turns into fiat at checkout, with no bank in between."
           primaryText="Get started"
           primaryHref="/register"

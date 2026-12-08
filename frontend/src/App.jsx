@@ -3,6 +3,7 @@ import { lazy } from 'react'
 import HomePage from './pages/HomePage.jsx'
 import CardsForIGamingPage from './pages/CardsForIGamingPage.jsx'
 import VirtualCardPage from './pages/VirtualCardPage.jsx'
+import AboutPage from './pages/AboutPage.jsx'
 import PricingPage from './pages/PricingPage.jsx'
 import ProductUseCasePage from './pages/ProductUseCasePage.jsx'
 import DashboardHomePage from './pages/DashboardHomePage.jsx'
@@ -33,6 +34,7 @@ export default function App() {
       <Route path="/" element={<HomePage />} />
       <Route path="/cards-for-igaming" element={<CardsForIGamingPage />} />
       <Route path="/virtual-card" element={<VirtualCardPage />} />
+      <Route path="/about-us" element={<AboutPage />} />
       <Route path="/pricing" element={<PricingPage />} />
       <Route path="/terms-and-conditions" element={<LegalDocumentPage documentKey="terms" />} />
       <Route path="/aml-policy" element={<LegalDocumentPage documentKey="aml" />} />
@@ -47,10 +49,11 @@ export default function App() {
         element={
           <ProductUseCasePage
             label="CARD FOR AI TOOLS"
-            title={<>Crypto card for <span>AI tools</span></>}
+            accent="AI tools"
             description="Pay for ChatGPT, Claude, Midjourney and any AI service with crypto. One card for every subscription and API bill, ready in 2 minutes."
             secondaryText="See supported tools"
             arcSrc="/images/services-arc-ai.png"
+            mobileArcSrc="/images/services-mobile-ai.webp"
             toasts={[
               { src: '/images/toast-openai.png', alt: 'OpenAI API credits -$25.00', slot: 'tl' },
               { src: '/images/toast-midjourney.png', alt: 'Midjourney Monthly plan -$30.00', slot: 'tr' },
@@ -65,10 +68,11 @@ export default function App() {
         element={
           <ProductUseCasePage
             label="CARDS FOR ADS"
-            title={<>Crypto card for <span>ads</span></>}
+            accent="ads"
             description="Run campaigns on Google, Meta and TikTok with crypto. A separate card for each ad account keeps budgets clear and payments stable."
             secondaryText="See ad platforms"
             arcSrc="/images/services-arc-ads.png"
+            mobileArcSrc="/images/services-mobile-ads.webp"
             toasts={[
               { src: '/images/toast-ads-google.png', alt: 'Google Ads Campaign payment -$450.00', slot: 'tl' },
               { src: '/images/toast-ads-meta.png', alt: 'Meta Ads Ad account top-up -$320.00', slot: 'tr' },
@@ -83,7 +87,7 @@ export default function App() {
         element={
           <ProductUseCasePage
             label="CARDS FOR SAAS"
-            title={<>Crypto card for <span>SaaS</span></>}
+            accent="SaaS"
             description="Pay for Notion, Slack, AWS and every tool your team runs on. Crypto in, fiat out, with a clear limit for each service."
             secondaryText="See supported services"
             arcSrc="/images/services-arc-saas.png"
@@ -101,10 +105,11 @@ export default function App() {
         element={
           <ProductUseCasePage
             label="CARDS FOR SUBSCRIPTIONS"
-            title={<>Crypto card for <span>subscriptions</span></>}
+            accent="subscriptions"
             description="Keep Netflix, Spotify, YouTube Premium and every recurring payment running on crypto. Set a limit and never get a surprise charge."
             secondaryText="See supported services"
             arcSrc="/images/services-arc-subscriptions.png"
+            mobileArcSrc="/images/services-mobile-subscriptions.webp"
             toasts={[
               { src: '/images/toast-sub-spotify.png', alt: 'Spotify Monthly plan -$11.99', slot: 'tl' },
               { src: '/images/toast-sub-netflix.png', alt: 'Netflix Subscription -$15.49', slot: 'tr' },

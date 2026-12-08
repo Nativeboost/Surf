@@ -163,9 +163,12 @@
 
 @media (max-width: 1024px) {
   .footer__top {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 32px;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(150px, .9fr);
+    gap: 24px;
   }
+
+  .footer__inner { width: calc(100% - 64px); }
+  .footer__rightCol { min-width: 0; }
 }
 
 @media (max-width: 767px) {
@@ -174,21 +177,28 @@
   }
 
   .footer__inner {
-    width: calc(100% - 32px);
+    width: calc(100% - 40px);
   }
 
   .footer__top {
-    grid-template-columns: 1fr;
-    gap: 28px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 16px;
   }
 
   .footer__bottom {
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    text-align: center;
   }
 
   .footer__legal {
     flex-wrap: wrap;
-    gap: 16px;
+    gap: 8px 16px;
+    justify-content: center;
   }
+}
+
+@media (max-width: 400px) {
+  .footer__langBtn, .footer__trustpilot { padding-inline: 9px; }
+  .footer__tpStars { gap: 1px; }
 }

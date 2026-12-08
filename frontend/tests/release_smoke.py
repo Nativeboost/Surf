@@ -16,6 +16,36 @@ invoice = dict(reference=reference, productName='Virtual Card', quantity=1, tota
                mode='simulation', address='SIM-56dccb55', qr='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
                expiresAt='2099-12-01T10:00:00Z')
 
+def check_responsive_storefront(page):
+    original = page.viewport_size
+    for width in (320, 390, 768, 1024):
+        page.set_viewport_size({'width': width, 'height': 844})
+        page.goto(origin)
+        mobile = width < 768
+        plans = page.locator('#pricing article')
+        expect(plans).to_have_count(3)
+        page.evaluate('document.fonts.ready')
+        boxes = plans.evaluate_all("""
+            cards => cards.map(card => {
+                const { x, y, bottom } = card.getBoundingClientRect()
+                return { x, y, bottom }
+            })
+        """)
+        for first, second in zip(boxes, boxes[1:]):
+            if mobile:
+                assert second['y'] >= first['bottom'], (width, boxes)
+            else:
+                assert abs(second['y'] - first['y']) < 1 and second['x'] > first['x'], (width, boxes)
+        assert page.get_by_role('button', name='Open navigation menu').is_visible() == mobile
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.get_by_role('link', name='About Us', exact=True).click()
+        expect(page).to_have_url(origin + '/about-us')
+        expect(page.get_by_role('heading', level=1)).to_contain_text('cryptocurrency payments')
+        page.get_by_role('link', name='See plans', exact=True).click()
+        expect(page.get_by_role('heading', level=1)).to_have_text('Choose Your Card')
+    page.set_viewport_size(original)
+
+
 def check_step_animations(page, reduced_motion):
     page.emulate_media(reduced_motion=reduced_motion)
     section = page.locator('#how-it-works')
@@ -159,8 +189,11 @@ def check(browser, width, height):
     question.press('Space')
     expect(answer).to_be_hidden()
     check_step_animations(page, 'reduce' if width < 768 else 'no-preference')
+    if width == 390:
+        check_responsive_storefront(page)
+        page.goto(origin)
     expect(page.locator('#markets #exchange-title')).to_have_text('Pay for business across borders')
-    expect(page.locator('#markets li')).to_have_count(4)
+    expect(page.locator('#markets li')).to_have_text(['USD', 'USDT', 'USDC'])
     expect(page.locator('#pricing a', has_text='Get a new card')).to_have_count(3)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
     page.get_by_role('link', name='Sign up', exact=True).click()

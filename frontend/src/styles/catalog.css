@@ -70,17 +70,6 @@
   :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):hover::before { opacity: 1; }
 }
 
-#markets p[class*="_sectionLabel_"] {
-  color: #31599b;
-  background: #edf3ff;
-  border-color: transparent;
-  text-transform: none;
-}
-
-#markets [class*="sectionLabel__dot"] {
-  display: none;
-}
-
 #markets #exchange-title > span {
   display: block;
   color: #405bd8;

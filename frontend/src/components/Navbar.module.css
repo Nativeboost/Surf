@@ -240,7 +240,7 @@
   display: none;
 }
 
-@media (max-width: 1280px) and (min-width: 1025px) {
+@media (max-width: 1280px) and (min-width: 768px) {
   .navbar__inner {
     width: calc(100% - 64px);
   }
@@ -255,17 +255,23 @@
   }
 }
 
-@media (max-width: 1024px) {
+@media (min-width: 768px) and (max-width: 1024px) {
+  .navbar { height: 100px; }
+  .navbar__desktopNav { gap: clamp(14px, 2.4vw, 26px); }
+  .navbar__login, .navbar__signup { width: auto; padding-inline: 18px; }
+}
+
+@media (max-width: 767px) {
   .navbar {
     position: relative;
-    height: 82px;
+    height: 68px;
   }
 
   .navbar__inner {
     display: flex;
     justify-content: space-between;
     width: 100%;
-    height: 82px;
+    height: 68px;
     margin: 0;
     padding: 0 32px;
   }
@@ -428,7 +434,7 @@
 
 @media (max-width: 767px) {
   .navbar__inner {
-    padding-inline: 16px;
+    padding-inline: 20px;
   }
 
   .navbar__brand {
@@ -459,8 +465,9 @@
   }
 
   .navbar__toggle {
-    width: 36px;
-    height: 36px;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
     flex-shrink: 0;
   }
 }
@@ -478,4 +485,10 @@
   .navbar__mobileMainLinks a {
     font-size: 25px;
   }
+}
+
+@media (max-width: 359px) {
+  .navbar__inner { padding-inline: 12px; }
+  .navbar__brand { gap: 5px; font-size: 15px; }
+  .navbar__login, .navbar__signup { padding-inline: 9px; }
 }
