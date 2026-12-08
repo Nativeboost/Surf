@@ -64,6 +64,7 @@ function Hero({
   secondaryText = 'See how it works',
   secondaryHref = '#how-it-works',
   promises = ['No monthly fees', 'Global acceptance', 'Crypto & Fiat'],
+  mobilePromise,
   imageSrc = '/images/hero-composition.png',
   imageAlt = 'Surf Card black payment card next to a phone showing a five thousand dollar account balance',
   toasts = null,
@@ -96,8 +97,8 @@ function Hero({
           ) : null}
         </div>
         <ul className={styles.hero__promises} aria-label="Surf Card benefits">
-          {promises.map((promise) => (
-            <li key={promise}>
+          {(mobilePromise ? [...promises, mobilePromise] : promises).map((promise) => (
+            <li key={promise} className={promise === mobilePromise ? styles.hero__mobilePromise : undefined}>
               <span className={styles.hero__promiseIcon}><Icon name="check" size={12} strokeWidth={3} /></span>
               {promise}
             </li>
