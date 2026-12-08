@@ -463,6 +463,10 @@
   line-height: 1.55;
 }
 
+.flow__mobileBreak {
+  display: none;
+}
+
 .flow__benefits {
   display: flex;
   flex-wrap: wrap;
@@ -1642,6 +1646,7 @@
   .flow__benefits, .steps__benefits { gap: 6px 12px; }
   .flow__benefits li { padding: 6px 8px; font-size: 12px; gap: 4px; }
   .flow__description, .exchange__description { font-size: 16px; }
+  .flow__mobileBreak { display: inline; }
   .exchange__currencies { gap: 6px; margin-top: 16px; }
   .exchange__currency { font-size: 12px; padding-inline: 9px; }
   .exchange__art { min-height: 0; margin-top: 20px; }

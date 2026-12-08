@@ -165,7 +165,7 @@ function BusinessSection() {
             Payment for all corporate <span>services</span> <span>and bills.</span>
           </h2>
           <p className={styles.business__description}>
-            Pay for your essential business tools, subscriptions, advertising, travel, cloud services and any global bills — with one card, anywhere in the world.
+            Pay for your essential business tools, subscriptions, advertising, travel, cloud services and any global bills with one card, anywhere in the world.
           </p>
         </article>
         <div className={styles.business__featureGrid}>
@@ -201,7 +201,9 @@ function FlowSection() {
         <SectionLabel>All in one card</SectionLabel>
         <h2 className={styles.flow__title} id="flow-title">One money flow</h2>
         <p className={styles.flow__description}>
-          Top up with crypto, hold the balance and spend anywhere.<br />One card. One account. One wallet.
+          Top up with crypto, hold the balance{' '}
+          <br className={styles.flow__mobileBreak} />and spend anywhere.
+          <br />One card. One account. One wallet.
         </p>
         <ul className={styles.flow__benefits} aria-label="Card benefits">
           <li><Icon name="sparkle" size={15} />No KYC</li>
