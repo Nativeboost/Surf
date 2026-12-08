@@ -228,13 +228,12 @@ function ExchangeSection() {
       <div className={styles.exchange__copy}>
         <SectionLabel>Cross-border payments</SectionLabel>
         <h2 className={styles.exchange__title} id="exchange-title">Pay for business <span>across borders</span></h2>
-        <p className={styles.exchange__description}><span>Use a virtual crypto card where your merchant accepts it.</span>{' '}<span>Check your billing currency and supported funding network before you start.</span></p>
+        <p className={styles.exchange__description}><span>Check your billing currency and supported funding network before you start.</span>{' '}<span>Use a virtual crypto card where your merchant accepts it.</span></p>
         <ul className={styles.exchange__currencies} aria-label="Supported currencies">
           {[
             { code: 'USD', icon: '/images/USD.png' },
             { code: 'USDT', icon: '/images/USDT.png' },
             { code: 'USDC', icon: '/images/USDC.png' },
-            { code: 'And more', icon: null },
           ].map((c) => (
             <li className={styles.exchange__currency} key={c.code}>
               {c.icon ? <img className={styles.exchange__currencyIcon} src={c.icon} alt="" aria-hidden="true" /> : null}
