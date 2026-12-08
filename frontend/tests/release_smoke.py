@@ -23,11 +23,19 @@ def check_responsive_storefront(page):
         page.goto(origin)
         mobile = width < 768
         plans = page.locator('#pricing article')
-        first, second = [plans.nth(i).bounding_box() for i in range(2)]
-        if mobile:
-            assert second['y'] >= first['y'] + first['height']
-        else:
-            assert abs(second['y'] - first['y']) < 1 and second['x'] > first['x']
+        expect(plans).to_have_count(3)
+        page.evaluate('document.fonts.ready')
+        boxes = plans.evaluate_all("""
+            cards => cards.map(card => {
+                const { x, y, bottom } = card.getBoundingClientRect()
+                return { x, y, bottom }
+            })
+        """)
+        for first, second in zip(boxes, boxes[1:]):
+            if mobile:
+                assert second['y'] >= first['bottom'], (width, boxes)
+            else:
+                assert abs(second['y'] - first['y']) < 1 and second['x'] > first['x'], (width, boxes)
         assert page.get_by_role('button', name='Open navigation menu').is_visible() == mobile
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.get_by_role('link', name='About Us', exact=True).click()
