@@ -251,7 +251,7 @@ function ExchangeSection() {
 }
 
 const comparisonRows = [
-  ['Identity verification', 'No KYC required (instant)', 'Passport and utility bill'],
+  ['Identity verification', 'No paperwork', 'Passport and utility bill'],
   ['Monthly maintenance', '$0 (free)', '$2 – $5 monthly'],
   ['Daily spending limit', 'Up to $50,000 / day', '$1,000 – $5,000 / day'],
   ['Digital wallets supported', 'Apple Pay & Google Pay', 'Limited geographically'],
