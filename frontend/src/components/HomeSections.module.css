@@ -1643,8 +1643,16 @@
   .flowCard:not(:last-child)::after { content: '↓'; top: auto; right: 50%; bottom: -23px; transform: translateX(50%); }
   .flow, .fees, .steps, .comparison, .faq, .reviews { padding-block: 36px; }
   .flow__title, .exchange__title, .faq__title { font-size: 30px; line-height: 1.12; }
-  .flow__benefits, .steps__benefits { gap: 6px 12px; }
-  .flow__benefits li { padding: 6px 8px; font-size: 12px; gap: 4px; }
+  .flow__benefits, .steps__benefits {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    justify-items: center;
+    gap: 16px 20px;
+  }
+
+  .flow__benefits li:last-child, .steps__benefits li:last-child {
+    grid-column: 1 / -1;
+  }
   .flow__description, .exchange__description { font-size: 16px; }
   .flow__mobileBreak { display: inline; }
   .exchange__currencies { gap: 6px; margin-top: 16px; }
