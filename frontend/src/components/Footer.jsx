@@ -73,14 +73,7 @@ export default function Footer({ reviewsHref = '#reviews' }) {
           </div>
         </div>
 
-        <div className={styles.footer__bottom}>
-          <p>© {new Date().getFullYear()} Surf Card. All rights reserved.</p>
-          <div className={styles.footer__legal}>
-            <Link to="/privacy-policy">Privacy Policy</Link>
-            <Link to="/terms-and-conditions">Terms of Service</Link>
-            <a href="#footer">Risk Summary</a>
-          </div>
-        </div>
+        <p className={styles.footer__bottom}>© {new Date().getFullYear()} Surf Card. All rights reserved.</p>
       </div>
     </footer>
   )
