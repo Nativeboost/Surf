@@ -221,6 +221,10 @@
   font-weight: 500;
 }
 
+.hero__promises .hero__mobilePromise {
+  display: none;
+}
+
 .hero__promiseIcon {
   display: inline-flex;
   align-items: center;
@@ -1614,6 +1618,9 @@
   .hero__primaryButton { min-height: 48px; height: auto; padding: 12px 24px; }
   .hero__promises { justify-content: flex-start; gap: 8px 6px; margin-top: 24px; }
   .hero__promises li { font-size: 12px; }
+  .hero__promises:has(.hero__mobilePromise) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero__promises .hero__mobilePromise { display: inline-flex; }
+  .hero__promises .hero__promiseIcon { flex-shrink: 0; }
   .hero__promiseIcon { width: 16px; height: 16px; }
   .hero > .hero__visual, .hero > .hero__composite { width: min(100%, 520px); margin: 28px auto 0; }
 
