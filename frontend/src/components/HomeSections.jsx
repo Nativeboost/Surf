@@ -66,13 +66,14 @@ function Hero({
   promises = ['No monthly fees', 'Global acceptance', 'Crypto & Fiat'],
   mobilePromise,
   mobileImageSrc,
+  product = false,
   className = '',
   imageSrc = '/images/hero-composition.png',
   imageAlt = 'Surf Card black payment card next to a phone showing a five thousand dollar account balance',
   toasts = null,
 }) {
   return (
-    <section className={`${styles.hero} ${className}`} aria-labelledby="hero-title">
+    <section className={`${styles.hero} ${product ? styles.productHero : ''} ${className}`} aria-labelledby="hero-title">
       {toasts ? (
         <HeroVisual toasts={toasts} />
       ) : mobileImageSrc ? (

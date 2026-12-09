@@ -1865,3 +1865,35 @@
 .faq__title {
   text-wrap: balance;
 }
+
+/* Product pages share a copy and artwork grid, including the composed phone visual. */
+.productHero .hero__phrase { display: block; width: fit-content; max-width: 100%; }
+@media (min-width: 1025px) {
+  .productHero {
+    --hero-width: min(1440px, max(1160px, 84vw), calc(100% - 64px));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    grid-template-areas: "copy art";
+    align-items: center;
+    gap: clamp(28px, 3vw, 56px);
+    min-height: 0;
+    padding: clamp(42px, 4vw, 72px) calc((100% - var(--hero-width)) / 2);
+  }
+  .productHero > .hero__visual, .productHero > .hero__composite {
+    position: relative; inset: auto; grid-area: art; width: 100%; height: auto;
+  }
+  .productHero .hero__content { grid-area: copy; width: 100%; min-width: 0; }
+  .productHero .hero__title { font-size: clamp(42px, 3.85vw, 68px); letter-spacing: -.045em; }
+  .productHero .hero__description { max-width: 55ch; margin-top: 18px; }
+  .productHero .hero__actions { margin-top: clamp(22px, 2.2vw, 34px); }
+  .productHero .hero__promises { margin-top: clamp(22px, 2.4vw, 40px); }
+}
+@media (min-width: 768px) and (max-width: 1024px) {
+  .productHero { grid-template-areas: "copy art" "actions art" "benefits art"; }
+  .productHero .hero__promises { justify-content: flex-start; }
+}
+@media (max-width: 767px) {
+  .productHero .hero__actions { gap: 10px 16px; }
+  .productHero .hero__promises { gap: 8px 12px; }
+  .productHero > .hero__composite { margin-top: clamp(48px, 12vw, 78px); }
+}

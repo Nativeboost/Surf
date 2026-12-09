@@ -27,7 +27,7 @@
   justify-self: start;
   gap: 10px;
   color: var(--color-text);
-  font-family: 'Montserrat', sans-serif;
+  font-family: var(--font-brand);
   font-size: 21.96px;
   font-weight: 500;
   letter-spacing: 0;

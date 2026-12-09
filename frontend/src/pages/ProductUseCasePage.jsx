@@ -26,6 +26,7 @@ export default function ProductUseCasePage({ label, accent, description, seconda
       <Navbar />
       <main>
         <Hero
+          product
           label={label}
           title="Crypto card"
           joiner="for"

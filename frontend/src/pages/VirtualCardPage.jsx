@@ -19,6 +19,7 @@ export default function VirtualCardPage() {
       <Navbar />
       <main>
         <Hero
+          product
           label="VIRTUAL CARD"
           title="Virtual card"
           joiner="for"

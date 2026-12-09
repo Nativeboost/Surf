@@ -38,6 +38,7 @@
 }
 
 .balanceCard__amount {
+  line-height: var(--line-height-heading);
   margin: 8px 0 4px;
   font-size: 46px;
   font-weight: 700;
@@ -474,3 +475,5 @@
 .rowToggle:focus-visible::after {outline:2px solid #6c53f5;outline-offset:-3px;border-radius:14px}
 .rowFund {position:relative;z-index:1;color:#624ac8;margin-right:7px}
 .rowFund:hover {text-decoration:underline}
+
+.balanceCard__amount, .cardRow__balance, .carouselCard strong { font-variant-numeric: tabular-nums; }

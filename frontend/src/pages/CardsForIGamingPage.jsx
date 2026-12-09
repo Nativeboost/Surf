@@ -20,6 +20,7 @@ export default function CardsForIGamingPage() {
       <Navbar />
       <main>
         <Hero
+          product
           className={styles.hero}
           label="CARDS FOR IGAMING"
           title="Crypto card"
