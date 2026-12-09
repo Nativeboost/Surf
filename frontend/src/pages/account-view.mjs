@@ -7,7 +7,7 @@ function subscribeMobile(listener) {
 const cardArtwork = card => card.productName === 'Virtual Card' || card.slug === 'virtual-card'
   ? '/images/card-virtual.webp' : '/images/card-wallet.webp';
 
-export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory, FirstCardPanel, CardPlans, readOnlyFunding = false }) {
+export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory, FirstCardPanel, CardPlans, showCardOffer = true, dismissCardOffer, readOnlyFunding = false }) {
   const h = React.createElement;
   const { accessToken, user, withAccessToken } = useIdentity();
   const legacyToken = withAccessToken ? null : accessToken;
@@ -322,6 +322,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   }
   function home() {
     const cards=account.cards;
+    const balance = currency(account.balanceCents);
     return h(React.Fragment,null,
       !cards.length && h('div',{className:H.stateSwitch},['Overview','Active'].map(label=>h('button',{
         key:label,type:'button','aria-pressed':homeTab===label,
@@ -339,9 +340,13 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
             h('p',{className:H.emptyState__text},'Choose a plan below. Your card activates after payment confirmation.'),
           cards.length > 0 && cardDetails(cards.find(c=>cardKey(c)===openCard)??cards[0])),
         CardPlans ? h('section',null,h('h2',{className:H.cardsPanel__title},'Card plans'),h(CardPlans)) : link('View card plans',shop,H.quickBtn)) : h(React.Fragment,null,
-      mobile && routeLink(shop,H.moreWays,h('div',null,h('strong',null,'More ways to pay'),h('p',null,'Get a new card for your next plan.'),h('b',null,'Get a card →')),h(Icon,{name:'card',size:32})),
+      mobile && showCardOffer && h('div',{className:H.cardOffer},
+        routeLink(shop,H.moreWays,h('div',null,h('strong',null,'More ways to pay'),h('p',null,'Get a new card for your next plan.'),h('b',null,'Get a card →')),h(Icon,{name:'card',size:32})),
+        dismissCardOffer && h('button',{type:'button',className:H.dismissOffer,'aria-label':'Dismiss new card offer',onClick:dismissCardOffer},h(Icon,{name:'close',size:16}))),
       h('section',{className:H.balanceCard,'aria-label':'Total Balance'},
-        h('p',{className:H.balanceCard__label},'Total Balance',mobile && h('button',{type:'button',className:H.eye,'aria-label':hiddenAmounts?'Show balances':'Hide balances','aria-pressed':hiddenAmounts,onClick:()=>setHiddenAmounts(!hiddenAmounts)},h(Icon,{name:'eye',size:16}))),h('p',{className:H.balanceCard__amount},hiddenAmounts?'••••••':(mobile?'$':'')+currency(account.balanceCents),!mobile && h('span',null,' USD')),
+        h('p',{className:H.balanceCard__label},'Total Balance',mobile && h('button',{type:'button',className:H.eye,'aria-label':hiddenAmounts?'Show balances':'Hide balances','aria-pressed':hiddenAmounts,onClick:()=>setHiddenAmounts(!hiddenAmounts)},h(Icon,{name:'eye',size:16}))),h('p',{className:H.balanceCard__amount},
+          hiddenAmounts ? '••••••' : h(React.Fragment,null,(mobile?'$':'')+balance.slice(0,-3),h('span',{className:H.balanceCents},balance.slice(-3))),
+          !mobile && h('span',null,' USD')),
         h('p',{className:H.balanceCard__sub},(mobile?'USD · Across ':'')+cards.length+' '+(cards.length===1?'card':'cards')),
         h('div',{className:H.balanceCard__actions},iconLink('Get a card','card',shop),iconLink('Add money','wallet',addMoney),
           h('button',{type:'button',className:H.actionCircle,'aria-expanded':showActivity,onClick:()=>setHomeTab(showActivity?'Overview':'Activity')},

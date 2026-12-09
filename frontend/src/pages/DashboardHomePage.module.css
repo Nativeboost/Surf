@@ -51,6 +51,11 @@
   color: var(--color-muted);
 }
 
+.balanceCard__amount .balanceCents {
+  font: inherit;
+  color: #777b89;
+}
+
 .balanceCard__sub {
   margin: 0 0 28px;
   color: var(--color-muted);
@@ -426,7 +431,22 @@
 
 .rowArt {width:56px;height:36px;object-fit:cover;border-radius:6px}
 .moreWays,.mobileCards header {display:flex;align-items:center;justify-content:space-between}
-.moreWays {background:#f0edff;border-radius:14px;padding:16px;color:#252237}
+.cardOffer {position:relative}
+.dismissOffer {
+  position:absolute;
+  top:0;
+  right:0;
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  border:0;
+  background:transparent;
+  color:#625d78;
+  cursor:pointer;
+}
+.moreWays > svg {flex:none;align-self:flex-end}
+.moreWays {background:#f0edff;border-radius:14px;padding:16px 20px 16px 16px;gap:24px;color:#252237}
 .moreWays p {font-size:13px;margin:6px 0}
 .moreWays b,.moreWays>svg {color:#6853eb}
 .mobileCards { --card-width: 83%; min-width: 0; }
@@ -517,15 +537,21 @@
 .mobileWallet small { color: var(--color-muted); font-size: 12px; }
 .walletBadge {
   display: grid;
-  align-content: center;
-  width: min(216px, 90%);
-  min-height: 44px;
+  place-items: center;
+  width: 100%;
+  height: 44px;
   padding: 0;
   border: 0;
-  background: transparent;
+  border-radius: 9px;
+  background: #000;
   opacity: 1;
 }
-.walletBadge img { display: block; width: 100%; height: auto; }
+.walletBadge img {
+  display: block;
+  width: min(230px, 100%);
+  height: auto;
+  clip-path: inset(5% 4%);
+}
 .cardActionPanel {
   margin: 12px 0;
   padding: 0 14px;
@@ -576,8 +602,7 @@
 .balanceCard__amount {font-size:38px;margin:0}
 .balanceCard__sub {margin-bottom:18px}
 .balanceCard__actions {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.actionCircle {flex-direction:row;justify-content:center;border-radius:24px;background:#eeebfc;min-height:40px;font-size:12px;gap:5px;border:0}
-.actionCircle:first-child {color:white;background:#6c53f5}
+.actionCircle {flex-direction:row;justify-content:center;border-radius:24px;color:var(--color-text);background:#eeebfc;min-height:40px;font-size:12px;gap:5px;border:0}
 .actionCircle__icon {color:inherit;background:transparent;width:16px;height:16px}
 .actionCircle__icon svg {width:15px}
 }

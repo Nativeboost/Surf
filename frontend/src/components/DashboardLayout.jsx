@@ -8,7 +8,11 @@ const home = { label: 'Home', to: '/dashboard', icon: 'home', end: true }
 const cards = { label: 'Cards', to: '/dashboard/cards', icon: 'card' }
 const addMoney = { label: 'Add money', to: '/dashboard/add-money', icon: 'wallet' }
 const mobileNavItems = [home, cards, addMoney]
-const navItems = [{ ...home, icon: 'list' }, cards, addMoney, { label: 'Support', to: '/dashboard/support', icon: 'shield' }]
+const navItems = [
+  { ...home, icon: 'list' }, cards, addMoney,
+  { label: 'Support', to: '/dashboard/support', icon: 'shield' },
+  { label: 'Settings', to: '/dashboard/settings', icon: 'settings' },
+]
 
 export default function DashboardLayout({ children }) {
   const [show2FA, setShow2FA] = useState(true)
@@ -18,6 +22,7 @@ export default function DashboardLayout({ children }) {
   const { logout } = useAuth()
   const navigate = useNavigate()
   const inSupport = useMatch('/dashboard/support/*')
+  const inSettings = useMatch('/dashboard/settings/*')
 
   const menuButton = useRef(null)
   const sidebar = useRef(null)
@@ -150,7 +155,7 @@ export default function DashboardLayout({ children }) {
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             aria-controls="dashboard-sidebar"
             aria-expanded={mobileOpen}
-            data-selected={Boolean(inSupport) || mobileOpen}
+            data-selected={Boolean(inSupport || inSettings) || mobileOpen}
             onClick={() => setMobileOpen(open => !open)}
           >
             <span className={styles.tabIcon}><Icon name={mobileOpen ? 'close' : 'menu'} size={22} /></span>
