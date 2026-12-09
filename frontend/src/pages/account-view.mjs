@@ -1,4 +1,4 @@
-export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory, FirstCardPanel }) {
+export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory, FirstCardPanel, readOnlyFunding = false }) {
   const h = React.createElement;
   const { accessToken, user, withAccessToken } = useIdentity();
   const legacyToken = withAccessToken ? null : accessToken;
@@ -60,7 +60,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   }, [api, user.id, reload, loc.search, page, managed]);
   React.useEffect(() => {
     setInvoice(null);
-    if (!invoiceId) return;
+    if (!invoiceId || page !== 'cards') return;
     const ac = new AbortController();
     let poll, reading = false, terminal = false;
     async function update() {
@@ -92,7 +92,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     update();
     document.addEventListener('visibilitychange',visibility);
     return () => {ac.abort(); clearTimeout(poll); document.removeEventListener('visibilitychange',visibility);};
-  }, [api, invoiceId, reload, onAccountChanged]);
+  }, [api, invoiceId, page, reload, onAccountChanged]);
   React.useEffect(() => {
     if (invoice?.state !== 'awaiting') return;
     const timer = setInterval(() => setClock(Date.now()),1000);
@@ -238,11 +238,11 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
           row('Top up fee',card.retailBps == null ? 'Unavailable' : (card.retailBps/100)+'%'+(valid?' · $'+currency(fee):'')),
           row('Credit to card',valid?'$'+currency(cents-fee):'—'),
           updatedAt && h('small',null,'Updated '+updatedAt),
-          act(busy?'Processing…':'Confirm simulated top up',async()=>{
+          act(readOnlyFunding?'Design preview only':busy?'Processing…':'Confirm simulated top up',async()=>{
             const saved=await submitOnce('fund',{saleReference:card.saleReference,cardNumber:card.cardNumber,grossCents:cents,retailBps:card.retailBps});
             onAccountChanged?.();
             go((Link ? addMoney : shop)+'?funded='+encodeURIComponent(saved.reference));
-          },clsBtn,!valid || cents<=fee))));
+          },clsBtn,readOnlyFunding || !valid || cents<=fee))));
   }
   function checkout() {
     if (invoiceId && !invoice) return h('p',{role:'status'},'Loading invoice…');

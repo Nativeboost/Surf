@@ -1,17 +1,19 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import React, { useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import FirstCardPanel from '../components/FirstCardPanel.jsx'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import Icon from '../components/Icon.jsx'
 import styles from './DashboardHomePage.module.css'
+import cardStyles from './DashboardCardsPage.module.css'
+import AccountView from './account-view.mjs'
 
 const initialCards = [
-  { id: '1', name: 'Online purchases', last4: '3721', balance: '$218.56', theme: 'blue' },
+  { id: '1', name: 'Online purchases', last4: '3721', balanceCents: 21856, theme: 'blue' },
   {
     id: '2',
     name: 'Subscriptions',
     last4: '6048',
-    balance: '$1,240.00',
+    balanceCents: 124000,
     theme: 'dark',
     transactions: [
       ['Google Ads', '16 Apr, 10:30', '-$24.00'],
@@ -19,21 +21,32 @@ const initialCards = [
       ['Notion', '14 Apr, 15:03', '-$12.00'],
     ],
   },
-  { id: '3', name: 'Advertising', last4: '8152', balance: '$3,500.00', theme: 'blue' },
-  { id: '4', name: 'Travel', last4: '2963', balance: '$890.42', theme: 'dark' },
+  { id: '3', name: 'Advertising', last4: '8152', balanceCents: 350000, theme: 'blue' },
+  { id: '4', name: 'Travel', last4: '2963', balanceCents: 89042, theme: 'dark' },
 ]
 
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+const previewPortfolio = initialCards.map(card => ({
+  saleReference: 'preview', cardNumber: Number(card.id), productName: card.name,
+  balanceCents: card.balanceCents, retailBps: 300,
+}))
+const noNetwork = () => { throw new Error('Design preview only.') }
+const previewIdentity = () => ({ user: { id: 'preview' }, withAccessToken: noNetwork })
+
 export default function DashboardHomePage({ fundingPreview = false }) {
-  const [isEmpty, setIsEmpty] = useState(false)
+  const [isEmpty, setEmpty] = useState(() => sessionStorage.getItem('surf.design.empty') === '1')
+  function setIsEmpty(value) {
+    sessionStorage.setItem('surf.design.empty', value ? '1' : '0')
+    setEmpty(value)
+  }
   const [expandedId, setExpandedId] = useState('2')
   const [showRequisite, setShowRequisite] = useState(false)
 
   if (fundingPreview) return (
-    <DashboardLayout>
-      <h1>Add money</h1>
-      <p>Select the card you want to top up.</p>
-      <FirstCardPanel />
-    </DashboardLayout>
+    <AccountView page="add-money" readOnlyFunding React={React} Link={Link} Shell={DashboardLayout}
+      Icon={Icon} H={styles} C={cardStyles} FirstCardPanel={FirstCardPanel}
+      useIdentity={previewIdentity} useLocation={useLocation}
+      portfolio={{ currentData: { cards: isEmpty ? [] : previewPortfolio } }} />
   )
 
   return (
@@ -112,7 +125,7 @@ export default function DashboardHomePage({ fundingPreview = false }) {
                     </div>
                     <div className={styles.cardRow__right}>
                       <div>
-                        <p className={styles.cardRow__balance}>{card.balance}</p>
+                        <p className={styles.cardRow__balance}>{usd.format(card.balanceCents / 100)}</p>
                         <p className={styles.cardRow__balanceLabel}>Balance</p>
                       </div>
                       <Icon name="chevron" size={18} />
@@ -135,7 +148,7 @@ export default function DashboardHomePage({ fundingPreview = false }) {
                       </div>
 
                       <div className={styles.quickActions}>
-                        <Link to="/dashboard/add-money" className={styles.quickBtn}>Top up</Link>
+                        <Link to={`/dashboard/add-money?fund=preview%2F${card.id}`} className={styles.quickBtn}>Top up</Link>
                         <button type="button" className={styles.quickBtn}>Freeze card</button>
                         <button type="button" className={styles.quickBtn}>Activity</button>
                         <button type="button" className={`${styles.quickBtn} ${styles['quickBtn--danger']}`}>
