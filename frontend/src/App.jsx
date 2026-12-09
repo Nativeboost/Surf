@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
-import { lazy } from 'react'
+import { lazy, Suspense } from 'react'
 import HomePage from './pages/HomePage.jsx'
 import CardsForIGamingPage from './pages/CardsForIGamingPage.jsx'
 import VirtualCardPage from './pages/VirtualCardPage.jsx'
@@ -39,10 +39,18 @@ function CardsEntry() {
   return import.meta.env.VITE_DESIGN_PREVIEW === true ? <DashboardCardsPage /> : <AccountPage page="cards" />
 }
 
+const BlogPage = lazy(() => import('./pages/BlogPage.jsx'))
+
+function JournalRoute() {
+  return <Suspense fallback={<main aria-busy="true" />}><BlogPage /></Suspense>
+}
+
 export default function App() {
   return (
     <Routes>
       <Route path="/" element={<HomePage />} />
+      <Route path="/blog" element={<JournalRoute />} />
+      <Route path="/blog/:slug" element={<JournalRoute />} />
       <Route path="/cards-for-igaming" element={<CardsForIGamingPage />} />
       <Route path="/virtual-card" element={<VirtualCardPage />} />
       <Route path="/about-us" element={<AboutPage />} />

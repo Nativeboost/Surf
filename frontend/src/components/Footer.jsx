@@ -34,7 +34,7 @@ export default function Footer({ reviewsHref = '#reviews' }) {
             <ul className={styles.footer__list}>
               <li><Link to="/about-us">About Us</Link></li>
               <li><a href={reviewsHref}>Reviews</a></li>
-              <li><a href="#footer">Blog</a></li>
+              <li><a href="/blog">Blog</a></li>
               <li><Link to="/dashboard/support">Contact us</Link></li>
               <li><a href="#faq">FAQs</a></li>
             </ul>
