@@ -297,8 +297,10 @@ def check(browser, width, height):
     expect(page.get_by_role('img', name='Invoice QR')).to_be_visible()
     expect(page.get_by_text('SIM-56dccb55')).to_be_visible()
     page.get_by_role('button', name='Simulate USDT payment').click()
-    expect(page.get_by_text('Payment confirmed · Active · Sandbox')).to_be_visible()
-    page.get_by_role('link', name='Open my cards').click()
+    page.wait_for_url(origin + '/dashboard/cards#owned-cards')
+    page.get_by_role('button',name='Show',exact=True).click()
+    expect(page.get_by_text('0000 0000 0000 0000')).to_be_visible()
+    page.get_by_role('button',name='Hide',exact=True).click()
     expect(page.locator('#owned-cards')).to_contain_text('Active')
     assert 'history' not in calls
     page.locator('#owned-cards').get_by_role('button',name='Activity').click()

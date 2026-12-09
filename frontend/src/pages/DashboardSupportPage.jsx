@@ -16,14 +16,14 @@ export default function DashboardSupportPage() {
 
       <div className={styles.contactGrid}>
         <article className={styles.contactCard}>
-          <span className={styles.contactCard__icon}><Icon name="support" size={20} /></span>
+          <span className={styles.contactCard__icon}><Icon name="mail" size={20} /></span>
           <h2>Email us</h2>
           <p>Email our team for help with your account or card.</p>
           <a href="mailto:support@surf.cards"><strong>support@surf.cards</strong></a>
         </article>
 
         <article className={styles.contactCard}>
-          <span className={styles.contactCard__icon}><Icon name="mail" size={20} /></span>
+          <span className={styles.contactCard__icon}><Icon name="telegram" size={20} /></span>
           <h2>Telegram</h2>
           <p>Message our support team on Telegram.</p>
           <a href="https://t.me/surf_card" target="_blank" rel="noopener noreferrer"><strong>@surf_card</strong></a>

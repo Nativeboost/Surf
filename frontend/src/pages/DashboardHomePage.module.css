@@ -412,3 +412,13 @@
 .cardTile img { width:100%; height:136px; object-fit:contain; }
 .cardTile small { color:var(--color-muted); }
 .frozenBadge { background:#edf1fa; color:#354766; border-radius:20px; padding:2px 8px; }
+.cardFan {position:relative;width:min(100%,350px);aspect-ratio:2.6;margin:0 auto 20px}
+.fanCard {position:absolute;width:52%;aspect-ratio:1.59;top:12%;border-radius:7%;color:white;background:repeating-radial-gradient(ellipse at 5% -130%,#191925 0 7px,#363451 8px,#191925 9px);box-shadow:0 4px 12px #15163026}
+.fanCard[data-side=left]{left:2%;transform:rotate(-7deg)}
+.fanCard[data-side=right]{right:2%;transform:rotate(7deg)}
+.fanCard[data-side=front]{left:24%;top:4%;background:linear-gradient(125deg,#2dcde7,#1271ec 44%,#6125dd 80%,#311f92)}
+.fanCard span,.fanCard b {position:absolute;display:flex;align-items:center;gap:3px}
+.fanCard span {left:6%;top:8%;font-size:9px}.fanCard img{width:12px;height:12px}
+.fanCard b {bottom:6%;right:6%;font:bold italic 16px Arial,sans-serif}
+.emptyState__text {text-align:center;text-wrap:balance}
+@media(max-width:767px){.cardRow__header,.cardRow__left{min-width:0;gap:6px}.cardRow__name{overflow-wrap:anywhere}.cardRow__right{gap:3px}.cardRow__header{width:100%}.miniCard{flex-shrink:0;width:40px}}

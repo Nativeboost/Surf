@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import styles from './DashboardCardsPage.module.css'
 
@@ -7,7 +6,7 @@ import { networks } from './cardNetworks.js'
 
 import CardPlans from './CardPlans.jsx'
 
-export default function DashboardCardsPage({ accountFooter = null, ownedCount = 0 }) {
+export default function DashboardCardsPage({ accountFooter = null }) {
   const [step, setStep] = useState(1)
   const [selected, setSelected] = useState(null)
   const [selection, setSelection] = useState({ title: 'Apple & Google Pay', priceUsd: 59, id: 'wallet', quantity: 1 })
@@ -26,7 +25,6 @@ export default function DashboardCardsPage({ accountFooter = null, ownedCount = 
     <DashboardLayout>
       {accountFooter}
       <header className={styles.header}>
-        {step === 1 && <Link to={ownedCount ? '#owned-cards' : '/dashboard'} className={styles.myCards}>← My cards</Link>}
         <h1 className={styles.title}>
           {step === 1 ? <><span className={styles.desktopTitle}>Cards</span><span className={styles.mobileTitle}>Get a new card</span></> : selected ? 'Payment invoice' : 'Pay with crypto'}
         </h1>
