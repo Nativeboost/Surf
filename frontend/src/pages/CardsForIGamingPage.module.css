@@ -28,3 +28,50 @@
   .hero p { font-size: 16px; margin-top: 18px; }
   .hero [aria-label="Surf Card benefits"] { gap: 16px; margin-top: 24px; }
 }
+
+.fan {
+  width: min(88%, 1040px);
+  margin: 0 auto;
+  padding: 20px 0 52px;
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: clamp(3px, .65vw, 10px);
+  isolation: isolate;
+  scroll-margin-top: 100px;
+}
+.tile {
+  display: grid;
+  place-items: center;
+  position: relative;
+  appearance: none;
+  min-width: 0;
+  aspect-ratio: 1;
+  border: 1px solid #fff;
+  border-radius: 22%;
+  background: linear-gradient(155deg,#fafbfc,#e9eaee);
+  box-shadow: 0 5px 15px #21263810;
+  cursor: pointer;
+  transform: translate(var(--spread),var(--arc)) rotate(var(--angle));
+  transition: transform .32s cubic-bezier(.2,.8,.2,1), box-shadow .32s;
+}
+.logo {
+  width: 46px;
+  height: 46px;
+  background: url('/images/services-arc-igaming.png') var(--logo-x) var(--logo-y) / 840px auto no-repeat;
+  mix-blend-mode: multiply;
+  border-radius: 35%;
+}
+.tile[aria-pressed=true], .tile:focus-visible {
+  z-index: 2;
+  transform: translateY(calc(var(--arc) - 8px)) rotate(0) scale(1.15);
+  box-shadow: 0 10px 24px #382c6829;
+}
+.tile:focus-visible { outline: 2px solid #6d55ef; }
+@media (hover: hover) {
+  .tile:hover { z-index: 3; transform: translateY(calc(var(--arc) - 7px)) rotate(0) scale(1.12); }
+}
+@media (max-width: 640px) {
+  .fan { width: auto; margin: 0 12px; display: grid; grid-template-rows: repeat(2,58px);
+    grid-template-columns: repeat(9,58px); gap: 6px; overflow-x: auto; padding: 20px 12px 34px; }
+}
+@media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
