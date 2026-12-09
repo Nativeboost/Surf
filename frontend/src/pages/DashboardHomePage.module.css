@@ -653,3 +653,15 @@
 .nameEditor { display:flex; flex-wrap:wrap; gap:6px; padding:10px; align-items:center; }
 .nameEditor input { flex:1 1 120px; min-width:0; width:100%; padding:9px; border:1px solid #c9c4db; border-radius:8px; font-size:16px; }
 .nameEditor button { padding:9px; border-radius:8px; background:#efebff; color:#4f388e; cursor:pointer; }
+
+.topupPreview { width:100%; max-width:420px; min-width:0; justify-self:center; }
+.topupFace { position:relative; isolation:isolate; container-type:inline-size; aspect-ratio:1.59; overflow:hidden; border-radius:16px; background:#24203e; color:white; }
+.topupFace > img { position:absolute; inset:0; z-index:-1; width:100%; height:100%; }
+.topupProduct { position:absolute; top:9%; right:6%; max-width:56%; text-align:right; font-size:clamp(12px,4cqw,17px); }
+.topupAmount { position:absolute; top:40%; inset-inline:6%; display:grid; gap:2px; line-height:1.12; text-shadow:0 1px 3px #16102b70; }
+.topupAmount small { font-size:clamp(11px,3.4cqw,14px); }
+.topupAmount strong { font-size:clamp(18px,8cqw,34px); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.topupAlias { position:absolute; bottom:4%; left:4%; max-width:65%; }
+.topupAlias .namePencil { display:block; min-width:44px; min-height:44px; padding:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:white; text-shadow:0 1px 3px #16102b70; }
+.topupAlias svg { display:inline-block; vertical-align:middle; margin-right:4px; }
+.topupAlias button:focus-visible { outline:2px solid white; outline-offset:-3px; border-radius:8px; }
