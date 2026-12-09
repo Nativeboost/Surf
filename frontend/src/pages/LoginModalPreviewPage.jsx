@@ -24,6 +24,19 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
   const [email, setEmail] = useState(pending?.email || '')
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
+  const overlay = useRef(null)
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const sync = () => {
+      overlay.current?.style.setProperty('--visible-height', viewport.height + 'px')
+      overlay.current?.style.setProperty('--visible-top', viewport.offsetTop + 'px')
+    }
+    sync()
+    viewport.addEventListener('resize',sync)
+    viewport.addEventListener('scroll',sync)
+    return () => { viewport.removeEventListener('resize',sync); viewport.removeEventListener('scroll',sync) }
+  }, [])
   const submitting = useRef(false)
   const [busy, setBusy] = useState(false)
   const [now, setNow] = useState(Date.now)
@@ -88,7 +101,7 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
   return (
     <div className={styles.page}>
       <div className={styles.background} aria-hidden="true" inert><HomePage /></div>
-      <div className={styles.overlay}>
+      <div ref={overlay} className={styles.overlay}>
         <section className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="modal-auth-title"
           onKeyDown={event => {
             if (event.key === 'Escape') navigate('/')

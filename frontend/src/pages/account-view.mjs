@@ -143,6 +143,20 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     note && h('p',{className:C.summaryCard__note},note),
     link('← Back to cards',shop,C.backBtn));
   const iconLink = (text,name,href) => routeLink(href,H.actionCircle,h('span',{className:H.actionCircle__icon},h(Icon,{name,size:20})),h('span',null,text));
+  const [shownCard, setShownCard] = React.useState(null);
+  React.useEffect(() => {
+    if (!shownCard) return;
+    const hide = () => setShownCard(null);
+    const timer = setTimeout(hide, 30000);
+    document.addEventListener('visibilitychange',hide);
+    return () => {clearTimeout(timer);document.removeEventListener('visibilitychange',hide);};
+  }, [shownCard]);
+  React.useEffect(() => {
+    if (invoice?.state === 'paid' && invoiceId && page === 'cards') {
+      if (navigate) navigate(shop+'#owned-cards',{replace:true});
+      else window.location.replace(shop+'#owned-cards');
+    }
+  }, [invoice?.state,invoiceId,page,navigate]);
   const [openCard, setOpenCard] = React.useState(undefined);
   const [homeTab, setHomeTab] = React.useState('Overview');
   const showActivity = homeTab === 'Activity';
@@ -159,6 +173,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         h('span',{className:H.txRow__amount},item.amount))));
   }
   function cardDetails(card) {
+    const revealed = shownCard === cardKey(card);
     const offline = {type:'button',disabled:true,title:'Available after issuer connection'};
     const field = (title,value) => h('div',null,h('p',{className:H.requisiteBox__label},title),h('p',{className:H.requisiteBox__value},value));
     const term = (label,value) => h('div',null,h('dt',null,label),h('dd',null,value));
@@ -178,10 +193,11 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         }, H.quickBtn, !card.status),
         FundingHistory ? h('button',{type:'button',className:H.quickBtn,'aria-expanded':activityCard===cardKey(card),onClick:()=>setActivityCard(activityCard===cardKey(card)?null:cardKey(card))},'Activity') : link('Activity','#'+activityId,H.quickBtn),
         h('button',{...offline,className:H.quickBtn+' '+H['quickBtn--danger']},'Deactivate')),
-      h('div',{className:H.requisiteBox},h('div',{className:H.requisiteBox__head},h('span',null,'Requisite'),
-        h('button',{...offline,className:H.showBtn},'Show')),
-        h('p',{className:H.requisiteBox__label},'CARD NUMBER'),h('p',{className:H.requisiteBox__value},'•••• •••• •••• ••••'),
-        h('div',{className:H.requisiteBox__row},field('VALID UNTIL','•• / ••'),field('CVV','•••'))),
+      h('div',{className:H.requisiteBox},h('div',{className:H.requisiteBox__head},h('span',null,'Sandbox card details'),
+        h('button',{type:'button',className:H.showBtn,'aria-pressed':revealed,onClick:()=>setShownCard(revealed?null:cardKey(card))},revealed?'Hide':'Show')),
+        h('p',{className:H.requisiteBox__label},'CARD NUMBER'),h('p',{className:H.requisiteBox__value},revealed?'0000 0000 0000 0000':'•••• •••• •••• ••••'),
+        h('div',{className:H.requisiteBox__row},field('VALID UNTIL',revealed?'12 / 30':'•• / ••'),field('CVV',revealed?'000':'•••'))),
+      revealed && h('small',null,'Demo details only · Cannot be used for payments'),
       h('dl',{className:H.termsList},term('Top up fee',card.retailBps == null ? '—' : card.retailBps/100+'%'),
         term('Card maintenance','$0'),term('1 transaction limit','—'),term('Daily limit','—')),
       h('div',{id:activityId},FundingHistory ? activityCard===cardKey(card) && h(FundingHistory,{key:cardKey(card),card,currency,renderRows:activityRows}) : activityRows(transactions(card))));

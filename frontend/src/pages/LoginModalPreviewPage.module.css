@@ -326,3 +326,10 @@
   opacity: 0;
   cursor: text;
 }
+.changeEmail {appearance:none;background:transparent;border:0;padding:6px 12px;min-height:40px;margin:0;cursor:pointer}
+.changeEmail:disabled {color:#73778a;cursor:default}
+@media(max-width:767px){
+  .overlay {top:var(--visible-top,0px);bottom:auto;height:var(--visible-height,100dvh);box-sizing:border-box;padding:8px}
+  .modal {width:min(440px,100%);max-height:100%;min-height:0;box-sizing:border-box;overscroll-behavior:contain}
+  .codeEntry {font-size:16px}
+}

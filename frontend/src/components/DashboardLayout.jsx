@@ -131,6 +131,11 @@ export default function DashboardLayout({ children }) {
           </a>
         </header>
         <main className={styles.content}>{children}</main>
+        <nav aria-label="Mobile dashboard" className={styles.bottomNav}>
+          {[['Home','/dashboard','home'],['Add money','/dashboard/add-money','wallet'],['Cards','/dashboard/cards','card']].map(([label,to,icon]) => (
+            <NavLink key={to} to={to} end><Icon name={icon} size={20}/>{label}</NavLink>
+          ))}
+        </nav>
       </div>
     </div>
   )
