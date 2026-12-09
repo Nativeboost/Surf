@@ -87,6 +87,12 @@ export class SurfStrapi extends Container {
     SURF_SEED_PRODUCTS: "true",
     ...(env.SURF_DEPOSIT_PILOT_SUBJECT ? { SURF_DEPOSIT_PILOT_SUBJECT: env.SURF_DEPOSIT_PILOT_SUBJECT } : {}),
     ...(env.SURF_TRON_ACCOUNT_XPUB ? { SURF_TRON_ACCOUNT_XPUB: env.SURF_TRON_ACCOUNT_XPUB } : {}),
+    ...(env.SURF_ISSUER_APPROVED_INVOICE ? { SURF_ISSUER_APPROVED_INVOICE: env.SURF_ISSUER_APPROVED_INVOICE } : {}),
+    ...(env.SURF_CARD_SMTP_URL ? { SURF_CARD_SMTP_URL: env.SURF_CARD_SMTP_URL } : {}),
+    ...(env.SURF_CARD_MAIL_FROM ? { SURF_CARD_MAIL_FROM: env.SURF_CARD_MAIL_FROM } : {}),
+    ...(env.SURF_ISSUER_PILOT_TOKEN ? { SURF_ISSUER_PILOT_TOKEN: env.SURF_ISSUER_PILOT_TOKEN } : {}),
+    ...(env.SURF_ISSUER_VIRTUAL_BIN ? { SURF_ISSUER_VIRTUAL_BIN: env.SURF_ISSUER_VIRTUAL_BIN } : {}),
+    ...(env.SURF_ISSUER_WALLET_BIN ? { SURF_ISSUER_WALLET_BIN: env.SURF_ISSUER_WALLET_BIN } : {}),
     ...(env.SURF_TRONGRID_KEY ? { SURF_TRONGRID_KEY: env.SURF_TRONGRID_KEY } : {}),
     SURF_PROVIDER_MODE: env.SURF_PROVIDER_MODE || "demo",
     ...(env.SURF_PROVIDER_TOKEN ? { SURF_PROVIDER_TOKEN: env.SURF_PROVIDER_TOKEN } : {}),
@@ -107,6 +113,7 @@ export class SurfStrapi extends Container {
 
 interface SurfEnv {
   SURF_TRONGRID_KEY?: string;
+  SURF_ISSUER_PILOT_TOKEN?: string;
   SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
   ISSUER_DEMO_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
   NILE_VISITOR_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
@@ -216,13 +223,13 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
 async function accountInvoiceApi(request:Request, env:SurfEnv, action:string) {
   const headers={'Cache-Control':'private, no-store','Content-Type':'application/json'};
   const fail=(status:number)=>Response.json({status},{status,headers});
-  if (!['list','view','create','live-tron','nile','simulate','portfolio','fund','card-status'].includes(action)) return fail(404);
+  if (!['list','view','create','live-tron','nile','simulate','portfolio','fund','card-status','card-code','card-details'].includes(action)) return fail(404);
   if (request.method!=='POST') return fail(405);
   if (request.headers.get('Origin')!=='https://surf.cards') return fail(403);
   if (request.headers.get('Content-Type')?.split(';')[0]!=='application/json') return fail(415);
   const authorization=request.headers.get('Authorization') || '';
   if (!/^Bearer [A-Za-z0-9_.-]{16,4096}$/.test(authorization)) return fail(401);
-  const limiter=['create','live-tron','nile','simulate','fund','card-status'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
+  const limiter=['create','live-tron','nile','simulate','fund','card-status','card-code','card-details'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
   const ip=request.headers.get('CF-Connecting-IP');
   if (!ip || !(await limiter.limit({key:'account-invoice:'+ip})).success) return fail(429);
   const body=await boundedText(request,1024);
@@ -261,7 +268,7 @@ function connectAccountRoutes(source: string) {
 export default {
   async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
     const app = env.SURF_STRAPI.getByName("cms");
-    if (env.SURF_TRONGRID_KEY) ctx.waitUntil(app.runLiveDeposits());
+    if (env.SURF_TRONGRID_KEY || env.SURF_ISSUER_PILOT_TOKEN) ctx.waitUntil(app.runLiveDeposits());
     ctx.waitUntil(app.runPendingJob("nile"));
     ctx.waitUntil(app.runPendingJob("activation"));
   },

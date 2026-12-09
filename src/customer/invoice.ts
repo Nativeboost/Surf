@@ -1,3 +1,4 @@
+import { cardRequisites, issuedCards } from '../finance/live-issuer';
 import { canPilot, createLiveDeposit, liveInvoice, recentLiveDeposits } from '../finance/live-deposit';
 import type { Core } from '@strapi/strapi';
 import { createHmac } from 'node:crypto';
@@ -19,14 +20,16 @@ export async function accountInvoices(
   action: string,
   input: Record<string, unknown>,
 ) {
+  if (action === 'card-code' || action === 'card-details') return cardRequisites(app,buyer,action,input);
   if (action === 'portfolio' && input.view === 'fund-status') return fundingStatus(app, buyer, input.nonce);
   if (action === 'portfolio' && input.view === 'history') return fundingHistory(app, buyer, input);
   if (action === 'portfolio') {
     const data = await portfolio(app, buyer, input.view === 'summary');
-    if (!canPilot(buyer)) return data;
+    const liveCards = await issuedCards(app,buyer);
+    if (!canPilot(buyer)) return liveCards.length ? {...data,liveCards} : data;
     const pilotProducts = await app.db.query('api::card-product.card-product').findMany({
       where:{slug:{$in:products},availability:'available'},select:['slug','pilotPriceUsd','priceUsd']});
-    return {...data, liveTronPilot:true,
+    return {...data, liveCards, liveTronPilot:true,
       livePrices:Object.fromEntries(pilotProducts.map(p=>[p.slug,p.pilotPriceUsd ?? p.priceUsd])),
       livePurchases:await recentLiveDeposits(app,buyer)};
   }

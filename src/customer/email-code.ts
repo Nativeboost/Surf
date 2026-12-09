@@ -49,9 +49,10 @@ export async function issueCode(
   email: string,
   ip: string,
   deliver: (to: string, code: string, expiresAt: number) => Promise<void>,
+  purpose?: string,
 ) {
   const now = Date.now();
-  const scope = hash(app, 'email', email);
+  const scope = purpose ? hash(app, 'scoped-email', email, purpose) : hash(app, 'email', email);
   const store = app.db.query(uid);
   const issued = await app.db.transaction(async ({ trx }) => {
     // Serialize reservations for the shared hourly mail budget and the resend window.
@@ -157,13 +158,14 @@ function mailCode(app: Core.Strapi, scope: string, challenge: string) {
     .padStart(6, '0');
 }
 
-export async function redeemCode(
+async function consumeCode(
   app: Core.Strapi,
   email: string,
   challenge: string,
   code: string,
+  purpose?: string,
 ) {
-  const scope = hash(app, 'email', email);
+  const scope = purpose ? hash(app, 'scoped-email', email, purpose) : hash(app, 'email', email);
   const store = app.db.query(uid);
   return app.db.transaction(async ({ trx }) => {
     if (app.db.dialect.client === 'postgres')
@@ -197,6 +199,18 @@ export async function redeemCode(
     if (!claimed.count || (!valid && entry.attempts + 1 >= 5))
       return 'request_new_code' as const;
     if (!valid) return 'incorrect_code' as const;
+    return 'verified' as const;
+  });
+}
+
+export function redeemCardCode(app: Core.Strapi, email: string, challenge: string, code: string, purpose: string) {
+  return consumeCode(app, email, challenge, code, purpose);
+}
+
+export async function redeemCode(app: Core.Strapi, email: string, challenge: string, code: string) {
+  return app.db.transaction(async () => {
+    const state = await consumeCode(app, email, challenge, code);
+    if (state !== 'verified') return state;
     const accounts = app.db.query(users);
     const matches = await accounts.findMany({
       where: {

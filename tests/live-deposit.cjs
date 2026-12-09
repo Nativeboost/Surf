@@ -83,6 +83,7 @@ module.exports = async function testIntake(app) {
     receipt.blockTimeStamp=Date.parse(row.openedAt)+1;
     await checkLiveDeposit(app,row);
     assert.equal((await store.findOne({where:{id:row.id}})).paymentState,'review');
+    await require('./live-issuer.cjs')(app,owner,other,result.reference,second.reference);
   } finally {
     global.fetch=original;
     await store.deleteMany({where:{customerRef:owner.subject}});

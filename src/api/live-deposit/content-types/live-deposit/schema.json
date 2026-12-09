@@ -75,7 +75,10 @@
       "type": "enumeration",
       "enum": [
         "not_requested",
-        "issuer_pending"
+        "issuer_pending",
+        "issuing",
+        "issuer_review",
+        "issued"
       ],
       "default": "not_requested"
     },
@@ -93,6 +96,38 @@
     },
     "nextCheckAt": {
       "type": "datetime"
+    },
+    "issuerAttemptAt": {
+      "type": "datetime"
+    },
+    "issuerCheckAt": {
+      "type": "datetime"
+    },
+    "issuerBin": {
+      "type": "string"
+    },
+    "issuerLoadCents": {
+      "type": "integer"
+    },
+    "issuerCardId": {
+      "type": "string",
+      "private": true,
+      "column": {
+        "unique": true
+      }
+    },
+    "issuerNetwork": {
+      "type": "string"
+    },
+    "issuerLast4": {
+      "type": "string"
+    },
+    "issuerStatus": {
+      "type": "string"
+    },
+    "receivingAccount": {
+      "type": "string",
+      "private": true
     }
   }
 }

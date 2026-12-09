@@ -5,6 +5,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import type { Buyer } from '../customer/invoice';
 import { deriveTronAddress } from './tron-public-address';
 import { checkMainnetReader, mainnetTransfers } from './tron-mainnet';
+import { reconcileApprovedCard, refreshIssuedCards } from './live-issuer';
 import { purchaseCents } from './product-price';
 
 const deposits = 'api::live-deposit.live-deposit';
@@ -51,7 +52,7 @@ export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: R
         await app.db.query('api::nile-receiver.nile-receiver').count({where:{address}}))
       throw new errors.ValidationError('Use a dedicated mainnet receiving account.');
     const now = Date.now();
-    await store.create({data:{documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,
+    await store.create({data:{documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,receivingAccount:first.address,
       customerRef:buyer.subject,customerEmail:buyer.email,productSlug:product.slug,productName:product.name,
       totalCents,openedAt:new Date(now),expiresAt:new Date(now+30*minute),nextCheckAt:new Date(now),
       paymentState:'awaiting',issuerState:'not_requested'}});
@@ -100,7 +101,7 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
   if (!row) return null;
   await checkLiveDeposit(app,row).catch(() => app.log.warn('Mainnet payment verification deferred.'));
   const current = await store.findOne({where});
-  const state = current.paymentState === 'confirmed' ? 'issuer_pending' :
+  const state = current.paymentState === 'confirmed' ? current.issuerState :
     current.paymentState === 'awaiting' && Date.parse(current.expiresAt)<=Date.now() ? 'expired' : current.paymentState;
   return {reference,mode:'tron_mainnet',state,totalCents:current.totalCents,productName:current.productName,
     quantity:1, network:'TRON',asset:'USDT',expiresAt:current.expiresAt,
@@ -116,8 +117,11 @@ export function registerLiveDeposits(app: Core.Strapi) {
 }
 
 export async function reconcileLiveDeposits(app: Core.Strapi) {
-  if (!process.env.SURF_TRONGRID_KEY) return;
-  const due = await app.db.query(deposits).findMany({where:{
-    paymentState:{$in:['awaiting','expired']},nextCheckAt:{$lte:new Date()}},orderBy:{nextCheckAt:'asc'},limit:8});
-  for (const row of due) await checkLiveDeposit(app,row).catch(()=>app.log.warn('Mainnet payment verification deferred.'));
+  if (process.env.SURF_TRONGRID_KEY) {
+    const due = await app.db.query(deposits).findMany({where:{
+      paymentState:{$in:['awaiting','expired']},nextCheckAt:{$lte:new Date()}},orderBy:{nextCheckAt:'asc'},limit:8});
+    for (const row of due) await checkLiveDeposit(app,row).catch(()=>app.log.warn('Mainnet payment verification deferred.'));
+  }
+  await reconcileApprovedCard(app).catch(()=>app.log.warn('Issuer reconciliation deferred.'));
+  await refreshIssuedCards(app);
 }

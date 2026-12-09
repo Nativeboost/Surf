@@ -82,4 +82,28 @@ Edit the one-time issuance fee in Content Manager → Card Product → Price USD
 
 The TRON mainnet pilot is restricted to the verified customer identified by the Worker secret `SURF_DEPOSIT_PILOT_SUBJECT` (the existing `surf-account-<id>` identifier). Set `SURF_TRONGRID_KEY` for TronGrid reads and `SURF_TRON_ACCOUNT_XPUB` to the account-level extended public key of a dedicated mainnet TRON wallet. Its first external address at index 0 must match an active TRON USDT Trust Wallet treasury entry in Strapi. Each invoice receives its own address from index 1 onwards. Funds remain at that address in the receiving wallet, including after the invoice expires.
 
-Choose a card with quantity 1 and select **TRON mainnet · TRC-20** from the pilot account. The invoice lasts 30 minutes. The existing Cloudflare scheduled trigger and the invoice status page reconcile confirmed TRC-20 transfers against the official USDT contract, destination, integer amount and transfer time. Confirmed payments appear in **Live USDT deposits** as `confirmed` / `issuer_pending`. Wrong amounts, multiple transfers observed at reconciliation, and late transfers are marked for review. The pilot reads the chain without signing transfers. Card funding and issuance require a separate issuer integration. Existing invoices can be reopened from Cards in the pilot account.
+Choose a card with quantity 1 and select **TRON mainnet · TRC-20** from the pilot account. The invoice lasts 30 minutes. The existing Cloudflare scheduled trigger and the invoice status page reconcile confirmed TRC-20 transfers against the official USDT contract, destination, integer amount and transfer time. Confirmed payments appear in **Live USDT deposits** as `confirmed` / `issuer_pending`. Wrong amounts, multiple transfers observed at reconciliation, and late transfers are marked for review. The pilot reads the chain without signing transfers. The issuer pilot below handles card creation and its initial load. Existing invoices can be reopened from Cards in the pilot account.
+
+
+### Prepare the receiving wallet
+
+On an offline operator machine with the locked dependencies installed, run the command below with a backup path on protected storage outside the checkout. The CLI prompts for the keystore password, generates a Trust Wallet Core encrypted HD keystore, reads it back and outputs the account xpub and the first public receiving address. To check a second backup copy, run the verify command and compare both public outputs. The password and encrypted backup stay with the wallet operator.
+
+```sh
+node scripts/tron-receiving-account.cjs create /offline/backups/surf-tron.json
+node scripts/tron-receiving-account.cjs verify /offline/second-copy/surf-tron.json
+```
+
+An existing offline TRON account can supply its own account-level xpub. A receiving address alone cannot generate the child addresses. Register the first address as the pilot's protected TRON USDT receiving account, then configure its matching xpub. Index zero identifies the account. Each invoice stores its index and receiving account for recovery at `m/44'/195'/account'/0/index`. Use the stored index to locate a payment even if wallet software stops scanning after a run of unused addresses. An automatic transfer to a central treasury is outside this pilot.
+
+The per-invoice public-key derivation follows the pattern in the [BTCPay Server FAQ](https://docs.btcpayserver.org/FAQ/General/#how-does-btcpay-create-a-new-address-for-each-invoice). TRON finality checks follow the [TRON developer guide](https://developers.tron.network/docs/confirmation-semantics).
+
+### Issue one paid pilot card
+
+1. In Worker Secrets set `SURF_ISSUER_PILOT_TOKEN` to an enabled issuer API key. Set `SURF_ISSUER_VIRTUAL_BIN` and/or `SURF_ISSUER_WALLET_BIN` to the BINs enabled on that issuer account. The wallet product requires the issuer to advertise both Apple Pay and Google Pay for its BIN.
+2. Configure the CMS email sender for card reveals using `SURF_CARD_MAIL_FROM` and `SURF_CARD_SMTP_URL`. The URL holds the authenticated SMTP account, using smtps on port 465 or required STARTTLS on 587. Percent-encode credentials in the URL. Confirm delivery to the pilot mailbox.
+3. Verify the purchase in **Live USDT deposits**. For a deposit-only test, finish here. To authorize an actual issue, set `SURF_ISSUER_APPROVED_INVOICE` to the exact paid order reference and apply the Worker secrets to a fresh container instance. The issuer debits Surf's funded provider account for a fixed $50 initial card load and its published $1 issuance fee. This is independent of the customer's Strapi purchase price. Only the approved reference owned by the configured pilot subject is eligible. Clear the approval after the order reaches `issued`.
+4. The job records its claim before submitting the request. It uses the order reference as the idempotency key and provider label. If the response is lost, leave the same approval in place while the job reconciles by reading the issuer list. `issuer_review` means the result needs reconciliation. If the service cannot find exactly one matching card, check the reference and BIN with the issuer. The job will not initiate another debit for that reference.
+5. The account page shows the issued product, network, status and last four digits. The scheduled job refreshes card status. To view an active card's PAN, expiry and CVV, the signed-in owner requests a one-use email code tied to that card. Requisites come directly from the provider via the authenticated backend, expire from the visible page after 30 seconds and clear when the tab is hidden. Only masked card data is persisted. Cardholder identity uses the verified account ID and email. Wallet provisioning and later card top-ups are separate issuer operations.
+
+The issuer's account activation steps, pricing, BIN capabilities and response fields are documented in its [API reference](https://usdtcryptocard.com/en/api-docs).
