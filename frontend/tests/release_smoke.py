@@ -1,5 +1,6 @@
 """Exercise the production bundle at the public origin with an isolated account API."""
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright, expect
@@ -105,6 +106,7 @@ def check_mobile_dock(page):
     menu.click()
     page.set_viewport_size({'width': 1366, 'height': 768})
     expect(dock).to_be_hidden()
+    expect(page.locator('nav[aria-label="Mobile dashboard"]')).to_have_attribute('data-open', 'false')
     expect(panel).to_be_visible()
     page.set_viewport_size(original)
     expect(panel).to_be_hidden()
@@ -145,9 +147,14 @@ def check(browser, width, height):
     expire_code = fail_restore = expire_account = fail_logout = False
     rotations = 0
 
+    live_ref = 'live-' + 'a' * 32
+    received = False
+    simulation_active = False
+    issued_card = False
     def serve(route):
         nonlocal signed_in, paid, funded, rotations, fail_restore, expire_account, fail_logout
         request = route.request
+        nonlocal simulation_active
         url = urlparse(request.url)
         def reply(data, status=200):
             route.fulfill(status=status, json=data)
@@ -193,6 +200,23 @@ def check(browser, width, height):
             assert signed_in and request.headers['authorization'] == f'Bearer fixture-token-{rotations}'
             data = request.post_data_json
             calls.append(action)
+            if action == 'view' and received and data.get('reference') == live_ref:
+                return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', totalCents=100, state='simulated_active' if simulation_active else 'payment_received', address=None))
+            if action == 'activate' and received:
+                assert data == {'reference':live_ref}
+                simulation_active = True
+                return reply(dict(invoice,reference=live_ref,mode='tron_mainnet',totalCents=100,state='simulated_active',address=None))
+            if action == 'test-card-details' and simulation_active:
+                assert data == {'reference':live_ref}
+                return reply(dict(pan='0000000000000042',cvv='000',expMonth=12,expYear=2030))
+            if action == 'card-code' and issued_card:
+                assert data == {'reference': live_ref}
+                return reply(dict(challenge=challenge))
+            if action == 'card-details' and issued_card:
+                assert data == dict(reference=live_ref, challenge=challenge, code='123456')
+                return reply(dict(pan='4000000000000042', cvv='000', expMonth=10, expYear=2030))
+            if action == 'view' and data.get('reference') == live_ref and issued_card:
+                return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', state='issued', address=None))
             if action == 'portfolio':
                 if data.get('view') == 'history':
                     calls.append('history')
@@ -208,9 +232,10 @@ def check(browser, width, height):
                 if expire_account:
                     expire_account = False
                     return reply({}, 401)
-                return reply(dict(catalog=[product], balanceCents=97000 if funded else 0,
+                return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=97000 if funded else 0,
                                   cards=([dict(card, balanceCents=97000 if funded else 0)] if paid else []) +
                                         ([dict(card, cardNumber=2, productName='Apple & Google Pay')] if extra_card else []),
+                                  liveCards=([dict(reference=live_ref,productName='Virtual Card',last4='0042',network='Demo',status='active',providerMode='simulation',origin='purchase')] if simulation_active else [dict(reference=live_ref,productName='Virtual Card',last4='0042',network='visa',status='active')] if issued_card else []),
                                   fundingHistory=[], lastFundingReference='funding-1' if funded else None))
             if action == 'create':
                 assert data['slug'] == 'virtual-card' and data['quantity'] == 1 and data['nonce']
@@ -344,6 +369,7 @@ def check(browser, width, height):
     if width < 768:
         expect(page.get_by_role('radio', name='Physical Crypto Card', exact=False)).to_be_disabled()
         expect(page.get_by_role('radio', name='Apple & Google Pay', exact=False)).to_be_checked()
+        expect(page.get_by_role('radio', name='Apple & Google Pay', exact=False)).to_have_accessible_name(re.compile(r'\$1\.00'))
         page.get_by_role('radio', name='Virtual Card', exact=False).check()
         page.get_by_role('button', name='Continue →').click()
     else:
@@ -426,6 +452,27 @@ def check(browser, width, height):
     expect(page.get_by_text('$970.00')).to_be_visible()
     page.get_by_role('button', name='Confirm simulated top up').click()
     expect(page.get_by_role('status')).to_contain_text('Top up recorded')
+    issued_card = True
+    page.goto(origin + '/dashboard/cards?invoice=' + live_ref)
+    expect(page.get_by_text('Payment received · Card issued')).to_be_visible()
+    page.get_by_role('link', name='View issued cards').click()
+    live = page.get_by_role('region', name='Issued cards')
+    live.get_by_role('button', name='Show card details').click()
+    live.get_by_label('Code sent to your email').fill('123456')
+    live.get_by_role('button', name='Verify and show details').click()
+    expect(live.get_by_text('4000 0000 0000 0042')).to_be_visible()
+    live.get_by_role('button', name='Hide details').click()
+    expect(page.get_by_text('4000 0000 0000 0042')).to_have_count(0)
+    issued_card = False
+    received = True
+    page.goto(origin + '/dashboard/cards?invoice=' + live_ref)
+    expect(page.get_by_text('Payment received · Ready to activate')).to_be_visible()
+    page.get_by_role('button', name='Activate', exact=True).click()
+    expect(page.get_by_text('Payment received · Test card active')).to_be_visible()
+    page.get_by_role('link', name='View issued cards').click()
+    live.get_by_role('button', name='Show card details').click()
+    expect(live.get_by_text('0000 0000 0000 0042')).to_be_visible()
+    expect(live.get_by_text('Test card · Demo details only')).to_be_visible()
     if width < 768:
         page.get_by_role('button', name='Open menu').click()
     fail_logout = True

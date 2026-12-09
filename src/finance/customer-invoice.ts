@@ -52,18 +52,7 @@ export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQ
     const allowed = nile ? await isAssignedNile(strapi, reference, address) : /^TEST-[A-Z]+-[0-9a-f-]{36}$/.test(address);
     if (!allowed) return null;
   }
-  const svg =
-    withQr && address
-      ? renderToStaticMarkup(
-          createElement(QRCodeSVG, {
-            xmlns: 'http://www.w3.org/2000/svg',
-            value: address,
-            size: 192,
-            level: 'M',
-            marginSize: 4,
-          })
-        )
-      : null;
+  const qr = withQr && address ? invoiceQr(address) : null;
   return {
     invoiceCode: 'SC-' + reference,
     productName: sale.productName,
@@ -79,6 +68,11 @@ export async function customerInvoice(strapi: Core.Strapi, bearer: string, withQ
       : {}),
     expiresAt: sale.expiresAt,
     serverTime: new Date(now).toISOString(),
-    ...(svg ? { qr: 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64') } : {}),
+    ...(qr ? { qr } : {}),
   };
+}
+
+export function invoiceQr(address: string) {
+  const svg = renderToStaticMarkup(createElement(QRCodeSVG, {xmlns:'http://www.w3.org/2000/svg', value:address,size:192,level:'M',marginSize:4}));
+  return 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
 }

@@ -1,3 +1,4 @@
+import { purchaseCents } from './product-price';
 import { ensureManagedNileSource } from './nile-addresses';
 import { nilePool, nileToken, reserveNile } from './nile';
 import { checkoutLink } from './customer-invoice';
@@ -53,6 +54,17 @@ async function paidCounts(strapi: Core.Strapi, uid: typeof saleId | typeof order
     query.where('sale.payment_status', 'confirmed').where(function () {
       this.whereNot('sale.product_status', 'sandbox_active').orWhereNull('sale.product_status');
     });
+  // Count legacy card orders and unique-address payments in one per-product aggregate.
+  if (uid === orderId) {
+    const db = strapi.db.connection;
+    const legacy = query.clone().clearSelect().clearGroup().select({product:productColumn, buyer:'sale.customer_ref'});
+    const incoming = db({d:strapi.db.metadata.get('api::live-deposit.live-deposit').tableName})
+      .join({p:strapi.db.metadata.get(productId).tableName},'p.slug','d.product_slug')
+      .where('d.payment_state','confirmed').whereNotNull('d.treasury_tx_id').select({product:'p.id',buyer:'d.customer_ref'});
+    const totals = await db.from(db.unionAll([legacy,incoming]).as('paid')).select('product')
+      .groupBy('product').countDistinct({buyers:'buyer'}).count({purchases:'*'});
+    return new Map<number,{buyers:number;purchases:number}>(totals.map(r=>[Number(r.product),{buyers:Number(r.buyers),purchases:Number(r.purchases)}]));
+  }
   const rows = (await query) as {
     productId: number;
     buyers: number | string;
@@ -187,13 +199,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
     });
     if (!nile && !accountSubject && !treasury)
       throw new errors.ValidationError('Сохраните адрес казначейства для выбранной сети.');
-    const price = String(product.priceUsd);
-    if (!/^\d+(?:\.\d{1,2})?$/.test(price))
-      throw new errors.ValidationError('Проверьте цену продукта.');
-    const [whole, frac = ''] = price.split('.');
-    const totalCents = (Number(whole) * 100 + Number(frac.padEnd(2, '0'))) * quantity;
-    if (!Number.isSafeInteger(totalCents) || totalCents < 1 || totalCents > 2147483647)
-      throw new errors.ValidationError('Сумма заказа вне допустимого диапазона.');
+    const totalCents = purchaseCents(product.priceUsd, quantity);
     if (nile && strapi.db.dialect.client === 'postgres')
       await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 1)');
     if (nile && automaticWallet) await ensureManagedNileSource(strapi, nileToken);

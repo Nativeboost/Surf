@@ -31,6 +31,10 @@ export const portfolioApi = createApi({
             ({saleReference, cardNumber, productName, slug, activeSince, status, balanceCents, retailBps})),
           catalog: catalog.map(({slug, name, priceUsd}) => ({slug, name, priceUsd})),
           balanceCents, lastFundingReference,
+          ...(Array.isArray(data.liveCards) ? {liveCards:data.liveCards.map(({reference,productName,last4,network,status,providerMode,origin,cardId}) => ({reference,productName,last4,network,status,providerMode,origin,cardId}))} : {}),
+          ...(data.liveTronPilot === true ? { liveTronPilot:true, livePrices:data.livePrices || {}} : {}),
+          ...(Array.isArray(data.livePurchases) ? {livePurchases:(data.livePurchases || []).map(({reference, productName, totalCents, paymentState}) =>
+              ({reference, productName, totalCents, paymentState})) } : {}),
         } }
       }
       return { data }

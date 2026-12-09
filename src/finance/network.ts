@@ -5,7 +5,7 @@ export function walletCore() {
   core ??= initWasm().catch(error => { core = undefined; throw error; });
   return core;
 }
-const coins = { AVALANCHE: 'avalancheCChain', CELO: 'celo', APTOS: 'aptos', BITCOIN: 'bitcoin', ETHEREUM: 'ethereum', TRON: 'tron', SOLANA: 'solana', BNB: 'smartChain', ARBITRUM: 'arbitrum', POLYGON: 'polygon' } as const;
+const coins = { BASE:'ethereum', AVALANCHE: 'avalancheCChain', CELO: 'celo', APTOS: 'aptos', BITCOIN: 'bitcoin', ETHEREUM: 'ethereum', TRON: 'tron', SOLANA: 'solana', BNB: 'smartChain', ARBITRUM: 'arbitrum', POLYGON: 'polygon' } as const;
 export async function validDestination(network: keyof typeof coins, address: string) {
   if (!Object.hasOwn(coins, network) || typeof address !== 'string' || !address) return false;
   const wallet = await walletCore();

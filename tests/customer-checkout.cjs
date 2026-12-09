@@ -43,6 +43,7 @@ async function main() {
     mail = new Map(),
     welcomes = new Map(), activations = [];
   try {
+    await require('./live-deposit.cjs')(app);
     assert.equal(app.cron.jobs.filter((job) => job.name === 'customerWelcomeDelivery').length, 1);
     app.plugin('email').service('email').send = async (data) => {
       if (data.subject === 'Your test Surf Card is active') {

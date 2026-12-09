@@ -19,6 +19,14 @@ export class SurfStrapi extends Container {
   defaultPort = 1337;
   sleepAfter = "10m";
 
+  async runLiveDeposits(): Promise<void> {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_JWT_SECRET), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
+    const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("surf-live-deposits-v1"));
+    const auth = Array.from(new Uint8Array(mac),byte=>byte.toString(16).padStart(2,"0")).join("");
+    const result = await this.forwardReady(new Request("https://cms.surf.cards/internal-live-deposits", {method:"POST",headers:{"X-Surf-Live-Job":auth}}));
+    if (!result.ok) throw new Error("Mainnet reconciliation unavailable");
+  }
+
   async runPendingJob(kind: "nile" | "activation"): Promise<void> {
     const isNile = kind === "nile";
     const watch = isNile ? "nile-watch" : "activation-watch";
@@ -41,7 +49,7 @@ export class SurfStrapi extends Container {
 
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path === "/internal-nile-scan" || path === "/internal-activation-relay") return new Response(null,{status:404});
+    if (path === "/internal-live-deposits" || path === "/internal-nile-scan" || path === "/internal-activation-relay") return new Response(null,{status:404});
     const nileOrder = path === "/surf-account-invoices/nile" || path === "/surf-nile-guest-invoice" || path === "/surf-finance/sales/nile" || path === "/surf-finance/sales/nile-first-invoice";
     const activation = path === "/surf-account-invoices/simulate" || path === "/surf-finance/sales/test-receipts" ||
       /^\/surf-finance\/sales\/test\/[a-f0-9-]+\/confirm\/?$/.test(path);
@@ -77,6 +85,15 @@ export class SurfStrapi extends Container {
     PUBLIC_URL: "https://cms.surf.cards",
     SURF_ENVIRONMENT: "staging",
     SURF_SEED_PRODUCTS: "true",
+    ...(env.SURF_TRON_TREASURY_ADDRESS ? { SURF_TRON_TREASURY_ADDRESS: env.SURF_TRON_TREASURY_ADDRESS } : {}),
+    ...(env.SURF_TRON_RECEIVING_KEYSTORE ? { SURF_TRON_RECEIVING_KEYSTORE: env.SURF_TRON_RECEIVING_KEYSTORE } : {}),
+    ...(env.SURF_TRON_KEYSTORE_PASSWORD ? { SURF_TRON_KEYSTORE_PASSWORD: env.SURF_TRON_KEYSTORE_PASSWORD } : {}),
+    ...(env.SURF_TRON_FEE_LIMIT_SUN ? { SURF_TRON_FEE_LIMIT_SUN: env.SURF_TRON_FEE_LIMIT_SUN } : {}),
+    ...(env.SURF_TRON_ACCOUNT_XPUB ? { SURF_TRON_ACCOUNT_XPUB: env.SURF_TRON_ACCOUNT_XPUB } : {}),
+    ...(env.SURF_CARD_SMTP_URL ? { SURF_CARD_SMTP_URL: env.SURF_CARD_SMTP_URL } : {}),
+    ...(env.SURF_CARD_MAIL_FROM ? { SURF_CARD_MAIL_FROM: env.SURF_CARD_MAIL_FROM } : {}),
+    ...(env.SURF_ISSUER_PILOT_TOKEN ? { SURF_ISSUER_PILOT_TOKEN: env.SURF_ISSUER_PILOT_TOKEN } : {}),
+    ...(env.SURF_TRONGRID_KEY ? { SURF_TRONGRID_KEY: env.SURF_TRONGRID_KEY } : {}),
     SURF_PROVIDER_MODE: env.SURF_PROVIDER_MODE || "demo",
     ...(env.SURF_PROVIDER_TOKEN ? { SURF_PROVIDER_TOKEN: env.SURF_PROVIDER_TOKEN } : {}),
     ...(env.TATUM_TESTNET_API_KEY ? { TATUM_TESTNET_API_KEY: env.TATUM_TESTNET_API_KEY } : {}),
@@ -95,6 +112,8 @@ export class SurfStrapi extends Container {
 }
 
 interface SurfEnv {
+  SURF_TRONGRID_KEY?: string;
+  SURF_ISSUER_PILOT_TOKEN?: string;
   SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
   ISSUER_DEMO_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
   NILE_VISITOR_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
@@ -204,13 +223,13 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
 async function accountInvoiceApi(request:Request, env:SurfEnv, action:string) {
   const headers={'Cache-Control':'private, no-store','Content-Type':'application/json'};
   const fail=(status:number)=>Response.json({status},{status,headers});
-  if (!['list','view','create','nile','simulate','portfolio','fund','card-status'].includes(action)) return fail(404);
+  if (!['list','view','create','live-tron','activate','test-card-details','nile','simulate','portfolio','fund','card-status','card-code','card-details'].includes(action)) return fail(404);
   if (request.method!=='POST') return fail(405);
   if (request.headers.get('Origin')!=='https://surf.cards') return fail(403);
   if (request.headers.get('Content-Type')?.split(';')[0]!=='application/json') return fail(415);
   const authorization=request.headers.get('Authorization') || '';
   if (!/^Bearer [A-Za-z0-9_.-]{16,4096}$/.test(authorization)) return fail(401);
-  const limiter=['create','nile','simulate','fund','card-status'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
+  const limiter=['create','live-tron','activate','test-card-details','nile','simulate','fund','card-status','card-code','card-details'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
   const ip=request.headers.get('CF-Connecting-IP');
   if (!ip || !(await limiter.limit({key:'account-invoice:'+ip})).success) return fail(429);
   const body=await boundedText(request,1024);
@@ -249,6 +268,7 @@ function connectAccountRoutes(source: string) {
 export default {
   async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
     const app = env.SURF_STRAPI.getByName("cms");
+    if (env.SURF_TRONGRID_KEY) ctx.waitUntil(app.runLiveDeposits());
     ctx.waitUntil(app.runPendingJob("nile"));
     ctx.waitUntil(app.runPendingJob("activation"));
   },
@@ -367,7 +387,7 @@ export default {
     // The visitor endpoint is available only through the public route with its origin and rate checks.
     // Normalize the path before forwarding to Koa, which also accepts optional trailing slashes.
     const cmsPath = url.pathname.replace(/\/+$/, '');
-    if (cmsPath.startsWith('/internal-activation-') || cmsPath === '/api/card-activations/receive' || cmsPath.startsWith('/surf-account-invoices/') || cmsPath.startsWith('/api/auth/email-code/') || cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest' || cmsPath === '/surf-dashboard-issuer-demo') return new Response(null, {status:404});
+    if (cmsPath === '/internal-live-deposits' || cmsPath.startsWith('/internal-activation-') || cmsPath === '/api/card-activations/receive' || cmsPath.startsWith('/surf-account-invoices/') || cmsPath.startsWith('/api/auth/email-code/') || cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest' || cmsPath === '/surf-dashboard-issuer-demo') return new Response(null, {status:404});
     if (request.method === "TRACE") {
       return new Response("Method not allowed", { status: 405 });
     }

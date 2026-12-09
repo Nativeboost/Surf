@@ -1,3 +1,4 @@
+import { purchaseCents } from './product-price';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { isTopUp, tariffs, type PaymentPurpose } from './top-up';
@@ -23,6 +24,8 @@ export function registerTopUpTariffs(strapi: Core.Strapi) {
           ? await strapi.db.query(catalog).findOne({ where: { documentId: ctx.params.documentId } })
           : null;
       const product = { ...old, ...data };
+      if (data && Object.hasOwn(data, 'priceUsd')) purchaseCents(product.priceUsd);
+      if (data && Object.hasOwn(data, 'pilotPriceUsd') && product.pilotPriceUsd != null) purchaseCents(product.pilotPriceUsd);
       const tariff = Object.values(tariffs).find((t) => t.product === product.issuanceType);
       if (tariff)
         basisPoints(product.topUpFeePercent === undefined ? 3 : product.topUpFeePercent, tariff.costBps);
