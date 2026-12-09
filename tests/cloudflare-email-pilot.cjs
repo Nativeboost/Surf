@@ -19,12 +19,13 @@ Object.assign(process.env, {
     const body = JSON.parse(options.body);
     assert.equal(body.from, 'cards@notify.surf.cards');
     remote.push(body.to);
-    return Response.json({ success: true, result: { message_id: 'fixture', delivered: [to] } });
+    return Response.json({ success: true, result: { message_id: 'fixture', delivered: [body.to] } });
   };
   await sendLifecycleMail(app, { ...message, to: 'other@example.test' });
   await sendLifecycleMail(app, message);
+  await sendLifecycleMail(app, { ...message, to: 'customer@example.test' }, 'sign-in');
   assert.deepEqual(local, ['other@example.test']);
-  assert.deepEqual(remote, [to]);
+  assert.deepEqual(remote, [to, 'customer@example.test']);
   assert.match(logs[0], /delivered/);
   global.fetch = async () => Response.json({ success: true, result: { message_id: 'test', suppressed_recipients: [to] } });
   await assert.rejects(sendLifecycleMail(app, message), /did not accept/);
