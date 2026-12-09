@@ -32,7 +32,7 @@ export async function portfolio(app: Core.Strapi, buyer: Buyer, summary = false)
   const owner = { accountSubject: buyer.subject };
   const [orders, funding, rates, catalog] = await Promise.all([
     app.db.query(sales).findMany({ where: { ...owner, paidAt: { $notNull: true } }, orderBy: { id: 'desc' },
-      select: ['reference','productName','quantity','totalCents','paidAt','frozenCardNumbers'], populate: { product: { select: ['slug'] } } }),
+      select: ['reference','productName','quantity','totalCents','paidAt','frozenCardNumbers','cardNicknames'], populate: { product: { select: ['slug'] } } }),
     summary
       ? app.db.connection.from(app.db.connection(app.db.metadata.get(topups).tableName)
           .where('account_subject', buyer.subject)
@@ -53,6 +53,7 @@ export async function portfolio(app: Core.Strapi, buyer: Buyer, summary = false)
     const rate = rates.find(r => tariffs[r.purpose as keyof typeof tariffs].slug === order.product?.slug);
     return Array.from({length: order.quantity}, (_, i) => ({
       saleReference: order.reference, cardNumber: i + 1, productName: order.productName,
+      nickname: order.cardNicknames?.[i + 1] || '',
       status: (order.frozenCardNumbers ?? []).includes(i + 1) ? 'frozen' : 'active',
       slug: order.product?.slug, activeSince: order.paidAt,
       balanceCents: balances.get(order.reference + '/' + (i + 1)) ?? 0,
@@ -66,6 +67,25 @@ export async function portfolio(app: Core.Strapi, buyer: Buyer, summary = false)
     ({reference,saleReference,cardNumber,creditedCents,createdAt}));
   return { ...snapshot, fundingHistory,
     issuanceRevenueCents: orders.reduce((sum,o) => sum+o.totalCents,0) };
+}
+
+export async function renameCard(app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>) {
+  const { saleReference, cardNumber, nickname } = input;
+  if (typeof saleReference !== 'string' || !/^[0-9a-f-]{36}$/.test(saleReference) ||
+      typeof cardNumber !== 'number' || !Number.isSafeInteger(cardNumber) || cardNumber < 1 ||
+      typeof nickname !== 'string' || nickname.length > 40 || /[\u0000-\u001f\u007f]/.test(nickname))
+    throw new errors.ValidationError('Invalid card name');
+  return app.db.transaction(async ({ trx }) => {
+    if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082346, hashtext(?))', [saleReference]);
+    const store = app.db.query(sales);
+    const sale = await store.findOne({ where: { reference: saleReference, accountSubject: buyer.subject, paidAt: { $notNull: true } } });
+    if (!sale || cardNumber > sale.quantity) return null;
+    const names = { ...sale.cardNicknames };
+    if (nickname.trim()) names[cardNumber] = nickname.trim();
+    else delete names[cardNumber];
+    await store.update({ where: { id: sale.id }, data: { cardNicknames: names } });
+    return { nickname: nickname.trim() };
+  });
 }
 
 export async function setSandboxCardStatus(app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>) {

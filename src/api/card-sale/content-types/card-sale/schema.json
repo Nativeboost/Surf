@@ -48,6 +48,7 @@
     "sweepEnvelope": { "type": "json", "private": true },
     "receiptRef": { "type": "string", "unique": true },
     "activationNotifyAt": { "type": "datetime", "private": true },
+    "cardNicknames": { "type": "json", "private": true },
     "frozenCardNumbers": { "type": "json", "private": true },
     "paidAt": { "type": "datetime" }
   }
