@@ -79,3 +79,6 @@
 .sc-invoice svg.sc-qr {width:120px;height:120px;background:white;border-radius:6px}
 
 .sc-wallet-frame {display:block;width:100%;height:560px;border:0;margin-top:8px}
+
+.sc-gift {display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px;margin:12px 0}
+.sc-gift label {display:grid;gap:4px}

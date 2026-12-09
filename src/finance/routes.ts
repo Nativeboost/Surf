@@ -1,3 +1,5 @@
+import { setupReceivingWallet, walletStatus } from './receiving-wallet';
+import { activateTestCard, liveSales } from './manual-activation';
 import { registerLiveDeposits } from './live-deposit';
 import { customerInvoice } from './customer-invoice';
 import { configureAutoSource } from './nile-addresses';
@@ -32,6 +34,40 @@ export function registerFinance(strapi: Core.Strapi) {
   strapi.server.routes({
     type: 'admin',
     routes: [
+      {
+        method:'GET',path:'/surf-finance/receiving-wallet',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context){requireFinanceAdmin(ctx);ctx.body=await walletStatus(strapi);}
+      },
+      {
+        method:'POST',path:'/surf-finance/receiving-wallet/:action',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context){requireFinanceAdmin(ctx);ctx.body=await setupReceivingWallet(strapi,ctx.params.action,ctx.request.body??{});}
+      },
+      {
+        method:'GET', path:'/surf-finance/live-sales', info:{type:'admin'}, config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          const page = String(ctx.query.page ?? 1);
+          if (!/^[1-9]\d{0,5}$/.test(page)) return ctx.throw(400);
+          ctx.body = await liveSales(strapi,Number(page));
+        },
+      },
+      {
+        method:'POST', path:'/surf-finance/live-sales/:reference/activate',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          const result = await activateTestCard(strapi,{kind:'purchase',reference:ctx.params.reference},'admin:'+ctx.state.user.id);
+          if (!result) return ctx.throw(404);
+          ctx.body = result;
+        },
+      },
+      {
+        method:'POST', path:'/surf-finance/gift-activations',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          const {nonce,customerRef,slug} = ctx.request.body ?? {};
+          ctx.body = await activateTestCard(strapi,{kind:'gift',nonce,customerRef,slug},'admin:'+ctx.state.user.id);
+        },
+      },
       {
         method:'POST', path:'/surf-finance/issuer/preview',
         info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},

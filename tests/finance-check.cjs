@@ -52,7 +52,7 @@ test('deposit cohort, linked stages, search, missing valuation and reconciliatio
 
 test('Trust Wallet receives only configured tokens and rejects token contracts as recipients', async t => {
   const {validateReceivingPool,mainnets,custodyStatus}=require('../dist/src/finance/custody');
-  assert.equal(Object.keys(mainnets).length,8);
+  assert.equal(Object.keys(mainnets).length,9);
   const tron={network:'TRON',asset:'USDT',publicAddress:mainnets.TRON.tokens.USDT};
   await assert.rejects(()=>validateReceivingPool({...tron,asset:'USDC'}),/Unsupported/);
   await assert.rejects(()=>validateReceivingPool(tron),/token identifier/);
@@ -64,7 +64,7 @@ test('Trust Wallet receives only configured tokens and rejects token contracts a
     {chain:'aptos-mainnet',testnet:true,types:['INCOMING_FUNGIBLE_TX']},
   ]}));
   const rows=await custodyStatus(db);
-  assert.equal(rows.length,13);
+  assert.equal(rows.length,14);
   assert.equal(rows.find(r=>r.chain==='TRON').alerts,'supported');
   assert.equal(rows.find(r=>r.chain==='APTOS').alerts,'unsupported');
   assert.ok(rows.every(r=>r.addresses.length===0));

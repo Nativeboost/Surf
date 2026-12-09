@@ -37,7 +37,8 @@
         "AVALANCHE",
         "CELO",
         "APTOS",
-        "ARBITRUM"
+        "ARBITRUM",
+        "BASE"
       ],
       "required": true
     },

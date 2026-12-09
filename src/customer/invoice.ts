@@ -1,5 +1,7 @@
+import { receivingConfig } from '../finance/receiving-wallet';
+import { activateTestCard, testCardDetails, testCards } from '../finance/manual-activation';
 import { cardRequisites, issuedCards } from '../finance/live-issuer';
-import { canPilot, createLiveDeposit, liveInvoice, recentLiveDeposits } from '../finance/live-deposit';
+import { createLiveDeposit, liveInvoice, recentLiveDeposits } from '../finance/live-deposit';
 import type { Core } from '@strapi/strapi';
 import { createHmac } from 'node:crypto';
 import { errors } from '@strapi/utils';
@@ -20,18 +22,25 @@ export async function accountInvoices(
   action: string,
   input: Record<string, unknown>,
 ) {
+  if (action === 'activate') {
+    const result = await activateTestCard(app,{kind:'purchase',reference:String(input.reference),owner:buyer.subject},buyer.subject);
+    return result && liveInvoice(app,buyer,result.reference);
+  }
+  if (action === 'test-card-details') return testCardDetails(app,buyer,input.reference);
   if (action === 'card-code' || action === 'card-details') return cardRequisites(app,buyer,action,input);
   if (action === 'portfolio' && input.view === 'fund-status') return fundingStatus(app, buyer, input.nonce);
   if (action === 'portfolio' && input.view === 'history') return fundingHistory(app, buyer, input);
   if (action === 'portfolio') {
     const data = await portfolio(app, buyer, input.view === 'summary');
-    const liveCards = await issuedCards(app,buyer);
-    if (!canPilot(buyer)) return liveCards.length ? {...data,liveCards} : data;
+    const [historical,simulated] = await Promise.all([issuedCards(app,buyer),testCards(app,buyer)]);
+    const liveCards = [...simulated,...historical];
+    const livePurchases = await recentLiveDeposits(app,buyer);
+    if (!await receivingConfig(app)) return liveCards.length || livePurchases.length ? {...data,liveCards,livePurchases} : data;
     const pilotProducts = await app.db.query('api::card-product.card-product').findMany({
       where:{slug:{$in:products},availability:'available'},select:['slug','pilotPriceUsd','priceUsd']});
     return {...data, liveCards, liveTronPilot:true,
       livePrices:Object.fromEntries(pilotProducts.map(p=>[p.slug,p.pilotPriceUsd ?? p.priceUsd])),
-      livePurchases:await recentLiveDeposits(app,buyer)};
+      livePurchases};
   }
   if (action === 'live-tron') return createLiveDeposit(app,buyer,input);
   if (action === 'view' && typeof input.reference === 'string' && /^live-[0-9a-f]{32}$/.test(input.reference))

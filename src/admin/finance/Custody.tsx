@@ -4,14 +4,14 @@ import { useFetchClient } from '@strapi/strapi/admin';
 type AlertStatus = 'supported' | 'unsupported' | 'noToken' | 'unavailable';
 type Row = { chain: string; asset: string; token: string; addresses: string[]; alerts: AlertStatus };
 const networkLabels: Record<string, string> = { BNB: 'BNB Smart Chain', ARBITRUM: 'Arbitrum One' };
-const tokenLabels: Record<string, string> = { BNB: 'USDT · Binance-Peg BSC-USD', ARBITRUM: 'USDT0' };
+const tokenLabels: Record<string, string> = { BNB: 'USDT · Binance-Peg BSC-USD', ARBITRUM: 'USDT0', BASE:'Bridged USDT' };
 const alerts = {
   supported: 'Поддерживаются',
   unsupported: 'Нет в каталоге',
   noToken: 'Нет подключения',
   unavailable: 'Ошибка запроса',
 };
-const importNetworks = ['BNB', 'ETHEREUM', 'SOLANA', 'ARBITRUM', 'TRON'] as const;
+const importNetworks = ['BNB', 'ETHEREUM', 'SOLANA', 'ARBITRUM', 'TRON', 'BASE'] as const;
 
 export function Custody({ revision, onImport }: { revision: number; onImport: () => void }) {
   const { get, post } = useFetchClient();

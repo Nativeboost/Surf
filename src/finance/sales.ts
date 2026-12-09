@@ -54,6 +54,17 @@ async function paidCounts(strapi: Core.Strapi, uid: typeof saleId | typeof order
     query.where('sale.payment_status', 'confirmed').where(function () {
       this.whereNot('sale.product_status', 'sandbox_active').orWhereNull('sale.product_status');
     });
+  // Count legacy card orders and unique-address payments in one per-product aggregate.
+  if (uid === orderId) {
+    const db = strapi.db.connection;
+    const legacy = query.clone().clearSelect().clearGroup().select({product:productColumn, buyer:'sale.customer_ref'});
+    const incoming = db({d:strapi.db.metadata.get('api::live-deposit.live-deposit').tableName})
+      .join({p:strapi.db.metadata.get(productId).tableName},'p.slug','d.product_slug')
+      .where('d.payment_state','confirmed').whereNotNull('d.treasury_tx_id').select({product:'p.id',buyer:'d.customer_ref'});
+    const totals = await db.from(db.unionAll([legacy,incoming]).as('paid')).select('product')
+      .groupBy('product').countDistinct({buyers:'buyer'}).count({purchases:'*'});
+    return new Map<number,{buyers:number;purchases:number}>(totals.map(r=>[Number(r.product),{buyers:Number(r.buyers),purchases:Number(r.purchases)}]));
+  }
   const rows = (await query) as {
     productId: number;
     buyers: number | string;

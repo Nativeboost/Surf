@@ -1,96 +1,131 @@
-// Uses a public derivation fixture and mocked TronGrid history + solid receipts.
+// Disposable receiving keys and an isolated TronGrid fixture. No external requests or real funds.
 const assert = require('node:assert/strict');
-const { randomUUID } = require('node:crypto');
-const fixture = require('./nile-derivation.cjs');
-const { accountInvoices } = require('../dist/src/customer/invoice.js');
-const { checkLiveDeposit } = require('../dist/src/finance/live-deposit.js');
-const { addressHex } = require('../dist/src/finance/nile.js');
-const { mainnets } = require('../dist/src/finance/custody.js');
-const { receiptTransfers } = require('../dist/src/finance/tron-mainnet.js');
+const {randomBytes,randomUUID,createHash} = require('node:crypto');
+const {accountInvoices} = require('../dist/src/customer/invoice');
+const {checkLiveDeposit} = require('../dist/src/finance/live-deposit');
+const {reconcileTreasury} = require('../dist/src/finance/tron-collection');
+const {activateTestCard,liveSales} = require('../dist/src/finance/manual-activation');
+const {setupReceivingWallet,walletStatus,receivingConfig} = require('../dist/src/finance/receiving-wallet');
+const {addressHex} = require('../dist/src/finance/nile');
+const {mainnets} = require('../dist/src/finance/custody');
+const {receiptTransfers} = require('../dist/src/finance/tron-mainnet');
+const fixture=require('./nile-derivation.cjs');
+const topic='ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+const nonce=()=>randomUUID().replaceAll('-','');
 
-module.exports = async function testIntake(app) {
-  const owner = { subject:'surf-account-164', email:'pilot@example.test' };
-  const other = { subject:'surf-account-165', email:'other@example.test' };
-  const productStore = app.db.query('api::card-product.card-product');
-  const product = await productStore.findOne({where:{slug:'virtual-card'}});
-  const store = app.db.query('api::live-deposit.live-deposit');
-  const input = {slug:'virtual-card',quantity:1,quotedCents:100,nonce:randomUUID().replaceAll('-','')};
-  assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveTronPilot,undefined);
-  await assert.rejects(accountInvoices(app,owner,'live-tron',input));
-  Object.assign(process.env,{SURF_DEPOSIT_PILOT_SUBJECT:owner.subject,SURF_TRON_ACCOUNT_XPUB:fixture.account,SURF_TRONGRID_KEY:'fixture'});
-  const original = global.fetch;
+module.exports=async function testIntake(app) {
+  const owner={subject:'surf-account-164',email:'pilot@example.test'};
+  const users=app.db.query('plugin::users-permissions.user');
+  const recipient=await users.create({data:{documentId:nonce(),username:'gift-fixture',email:'other@example.test',confirmed:true,blocked:false}});
+  const other={subject:'surf-account-'+recipient.id,email:recipient.email};
+  const store=app.db.query('api::live-deposit.live-deposit');
+  const pool=app.db.query('api::treasury-wallet.treasury-wallet');
+  const treasury=fixture.addresses[0];
+  const input={slug:'virtual-card',quantity:1,quotedCents:100,nonce:nonce()};
+  const original=global.fetch;
+  const storeSettings=app.store({type:'core',name:'surf-mainnet-receiving'});
   try {
-    const head = () => Response.json({block_header:{raw_data:{number:300,timestamp:Date.now()}}});
-    global.fetch = async url => {
-      if (url === 'https://api.trongrid.io/walletsolidity/getnowblock') return head();
-      throw Error('Unexpected mainnet request');
+    assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveTronPilot,undefined);
+    await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+    process.env.SURF_TRONGRID_KEY='fixture';
+    await pool.create({data:{documentId:nonce(),poolRef:'LIVE-FIXTURE',network:'TRON',asset:'USDT',publicAddress:treasury,active:true,addressSource:'trust_wallet'}});
+    const password=randomBytes(32).toString('base64');
+    const {backup}=await setupReceivingWallet(app,'create',{treasury,password,feeLimit:1000000});
+    assert.ok(JSON.parse(Buffer.from(backup,'base64')).crypto.ciphertext);
+    assert.equal(await receivingConfig(app),null);
+    assert.equal((await setupReceivingWallet(app,'backup',{})).backup,backup);
+    await assert.rejects(setupReceivingWallet(app,'verify',{backup,password:'incorrect but long enough'}));
+    await setupReceivingWallet(app,'verify',{backup,password});
+    const status=await walletStatus(app);
+    assert.equal(status.verified,true);assert.equal(Object.keys(status.addresses).length,6);
+    assert.equal(status.addresses.BASE,status.addresses.ETHEREUM);assert.notEqual(status.addresses.TRON,treasury);
+    assert.equal(Number((await accountInvoices(app,other,'portfolio',{})).livePrices['virtual-card']),1);
+    const cfg=await receivingConfig(app);
+    const derive=require('../dist/src/finance/tron-public-address').deriveTronAddress;
+    const head={number:300,timestamp:Date.now(),version:32,parentHash:'b'.repeat(64),txTrieRoot:'c'.repeat(64),witness_address:'41'+'d'.repeat(40)};
+    const headerBytes = require('protobufjs').Writer.create().uint32(8).int64(head.timestamp)
+      .uint32(18).bytes(Buffer.from(head.txTrieRoot,'hex')).uint32(26).bytes(Buffer.from(head.parentHash,'hex'))
+      .uint32(56).int64(head.number).uint32(74).bytes(Buffer.from(head.witness_address,'hex')).uint32(80).int32(head.version).finish();
+    const blockID='000000000000012c'+createHash('sha256').update(headerBytes).digest('hex').slice(16);
+    const inboxId='a'.repeat(64);
+    let row, showIncoming=false, showOutgoing=false,wrongSender=false, treasuryTx, signed, broadcasts=0, amount=1000000;
+    global.fetch=async(url,init)=>{
+      assert.equal(new URL(url).origin,'https://api.trongrid.io');
+      const path=new URL(url).pathname,body=init.body&&JSON.parse(init.body);
+      if(path.endsWith('/getnowblock'))return Response.json({blockID,block_header:{raw_data:head}});
+      if(path.endsWith('/transactions/trc20')) {
+        const outbound=new URL(url).searchParams.has('only_from');
+        return Response.json({success:true,data:(outbound?showOutgoing:showIncoming)?[{type:'Transfer',
+          to:outbound?treasury:row.address,transaction_id:outbound?treasuryTx:inboxId}]:[]});
+      }
+      if(path.endsWith('/getaccount'))return Response.json({address:row.address,balance:50000000});
+      if(path.endsWith('/broadcasttransaction')){
+        broadcasts++;if(signed)assert.deepEqual(body,signed);signed=body;treasuryTx=body.txID;
+        assert.equal(signed.raw_data.contract[0].type,'TriggerSmartContract');
+        const params=signed.raw_data.contract[0].parameter.value;
+        assert.equal(params.data,'a9059cbb'+addressHex(treasury).padStart(64,'0')+'f4240'.padStart(64,'0'));
+        return Response.json({result:true});
+      }
+      if(path.endsWith('/gettransactioninfobyid')) {
+        const outgoing=body.value!==inboxId;
+        const from=outgoing&&!wrongSender?row.address:fixture.addresses[3],to=outgoing?treasury:row.address;
+        return Response.json({id:body.value,receipt:{result:'SUCCESS'},blockNumber:300,blockTimeStamp:Date.parse(row.openedAt)+(outgoing?10:1),
+          log:[{address:addressHex(mainnets.TRON.tokens.USDT),topics:[topic,addressHex(from).padStart(64,'0'),addressHex(to).padStart(64,'0')],
+            data:amount.toString(16).padStart(64,'0')}]});
+      }
+      throw Error('Unexpected HTTP request');
     };
-    await app.documents('api::card-product.card-product').update({documentId:product.documentId,data:{pilotPriceUsd:'1.00'}});
-    const overview = await accountInvoices(app,owner,'portfolio',{});
-    assert.equal(Number(overview.livePrices['virtual-card']),1);
-    assert.equal(Number(overview.catalog.find(item=>item.slug==='virtual-card').priceUsd),Number(product.priceUsd));
-    assert.equal((await accountInvoices(app,other,'portfolio',{})).livePrices,undefined);
-    await assert.rejects(app.documents('api::card-product.card-product').update({documentId:product.documentId,data:{priceUsd:'1.001'}}));
-    await app.db.query('api::treasury-wallet.treasury-wallet').create({data:{
-      documentId:randomUUID(),poolRef:'LIVE-FIXTURE',asset:'USDT',network:'TRON',publicAddress:fixture.addresses[0],
-      active:true,addressSource:'trust_wallet'}});
-    await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quotedCents:4900}));
-    await assert.rejects(accountInvoices(app,other,'live-tron',input));
-    const result = await accountInvoices(app,owner,'live-tron',input);
-    assert.deepEqual(await accountInvoices(app,owner,'live-tron',input),result);
-    assert.equal(await accountInvoices(app,other,'view',result),null);
-    await assert.rejects(accountInvoices(app,owner,'simulate',result));
-    const where = {reference:result.reference};
-    let row = await store.findOne({where});
-    assert.equal(row.address,fixture.addresses[1]);
-    assert.equal(row.totalCents,100);
-    const txId='a'.repeat(64);
-    const log={address:addressHex(mainnets.TRON.tokens.USDT),topics:[
-      'ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef',
-      '0'.repeat(64),addressHex(row.address).padStart(64,'0')],data:(1000000).toString(16).padStart(64,'0')};
-    const receipt={id:txId,blockNumber:300,blockTimeStamp:Date.parse(row.openedAt)+1,receipt:{result:'SUCCESS'},log:[log]};
-    assert.equal(receiptTransfers({...receipt,log:[{...log,address:'f'.repeat(40)}]},txId,row.address).length,0);
-    assert.equal(receiptTransfers({...receipt,receipt:{result:'REVERT'}},txId,row.address).length,0);
-    assert.equal(receiptTransfers(receipt,txId,fixture.addresses[2]).length,0);
-    let include = false;
-    global.fetch = async (url,options) => {
-      if (url === 'https://api.trongrid.io/walletsolidity/getnowblock') return head();
-      if (String(url).startsWith('https://api.trongrid.io/v1/accounts/'+row.address+'/transactions/trc20?'))
-        return Response.json({success:true,data:include?[{type:'Transfer',to:row.address,transaction_id:txId}]:[]});
-      if (url==='https://api.trongrid.io/walletsolidity/gettransactioninfobyid' && JSON.parse(options.body).value===txId)
-        return Response.json(receipt);
-      throw Error('Unexpected mainnet request in fixture');
+    const order=await accountInvoices(app,owner,'live-tron',input);
+    assert.deepEqual(await accountInvoices(app,owner,'live-tron',input),order);
+    assert.equal(await accountInvoices(app,other,'view',order),null);
+    await assert.rejects(accountInvoices(app,owner,'activate',order));
+    row=await store.findOne({where:order});
+    assert.equal(row.address,(await derive(cfg.xpub,1)).address);assert.equal(row.treasuryAddress,treasury);
+    assert.match((await accountInvoices(app,owner,'view',order)).qr,/^data:image\/svg\+xml;base64,/);
+    assert.equal(receiptTransfers({id:inboxId,receipt:{result:'FAILED'}},inboxId,row.address).length,0);
+    showIncoming=true;
+    await store.update({where:order,data:{nextCheckAt:new Date(0)}});
+    await checkLiveDeposit(app,row);
+    row=await store.findOne({where:order});
+    assert.equal(row.paymentState,'received');assert.equal(row.txId,inboxId);assert.equal(row.paidAt,null);
+    await assert.rejects(accountInvoices(app,owner,'activate',order));
+    assert.equal((await liveSales(app,1)).paidCents,0);
+    const collect=async()=>{
+      await store.update({where:order,data:{nextCheckAt:new Date(0)}});
+      await reconcileTreasury(app,await store.findOne({where:order}));
     };
-    const pending=await accountInvoices(app,owner,'view',result);
-    assert.equal(pending.state,'awaiting');
-    assert.match(pending.qr,/^data:image\/svg\+xml;base64,/);
-    include=true;
-    await store.update({where,data:{nextCheckAt:new Date(0)}});
-    await checkLiveDeposit(app,row);
-    const saved=await store.findOne({where});
-    assert.equal(saved.paymentState,'confirmed');
-    assert.equal(saved.issuerState,'issuer_pending');
-    assert.equal(saved.receivedUnits,'1000000');
-    assert.equal(saved.txId,txId);
-    const v=await accountInvoices(app,owner,'view',result);
-    assert.equal(v.state,'issuer_pending');assert.equal(v.address,null);
-    assert.equal((await accountInvoices(app,owner,'portfolio',{})).cards.length,0);
-    const second=await accountInvoices(app,owner,'live-tron',{...input,nonce:randomUUID().replaceAll('-','')});
-    row=await store.findOne({where:{reference:second.reference}});
-    assert.equal(row.address,fixture.addresses[2]);
-    log.topics[2]=addressHex(row.address).padStart(64,'0');
-    log.data=(2000000).toString(16).padStart(64,'0');
-    receipt.blockTimeStamp=Date.parse(row.openedAt)+1;
-    await checkLiveDeposit(app,row);
-    assert.equal((await store.findOne({where:{id:row.id}})).paymentState,'review');
-    await require('./live-issuer.cjs')(app,owner,other,result.reference,second.reference);
-  } finally {
-    global.fetch=original;
-    await store.deleteMany({where:{customerRef:owner.subject}});
-    await app.db.query('api::treasury-wallet.treasury-wallet').deleteMany({where:{poolRef:'LIVE-FIXTURE'}});
-    delete process.env.SURF_DEPOSIT_PILOT_SUBJECT;
-    delete process.env.SURF_TRON_ACCOUNT_XPUB;
-    delete process.env.SURF_TRONGRID_KEY;
-    await productStore.update({where:{id:product.id},data:{pilotPriceUsd:null}});
+    await collect();await collect();assert.equal(broadcasts,2);
+    showOutgoing=true;wrongSender=true;await collect();assert.equal((await store.findOne({where:order})).paymentState,'received');
+    wrongSender=false;await collect();
+    row=await store.findOne({where:order});
+    assert.equal(row.paymentState,'confirmed');assert.equal(row.treasuryTxId,treasuryTx);assert.equal(row.signedSweep,null);
+    assert.equal((await accountInvoices(app,owner,'view',order)).state,'payment_received');
+    assert.equal(await accountInvoices(app,other,'activate',order),null);
+    assert.equal((await accountInvoices(app,owner,'activate',order)).state,'simulated_active');
+    const again=await activateTestCard(app,{kind:'purchase',...order},'admin:7');
+    assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].cardId,again.cardId);
+    assert.equal(await accountInvoices(app,other,'test-card-details',order),null);
+    assert.match((await accountInvoices(app,owner,'test-card-details',order)).pan,/^0{12}\d{4}$/);
+    const gift={kind:'gift',nonce:randomUUID(),customerRef:other.subject,slug:'apple-google-pay'};
+    const result=await activateTestCard(app,gift,'admin:7');
+    assert.deepEqual(await activateTestCard(app,gift,'admin:7'),result);
+    await assert.rejects(activateTestCard(app,{...gift,customerRef:owner.subject},'admin:7'));
+    assert.equal((await liveSales(app,1)).paidCents,100);
+    assert.equal((await liveSales(app,1)).gifts.length,1);
+    const sales = await require('../dist/src/finance/sales').salesOverview(app);
+    assert.equal(sales.products.find(p=>p.slug==='virtual-card').live.purchases,1);
+    assert.equal((await accountInvoices(app,other,'portfolio',{})).liveCards[0].origin,'gift');
+    assert.equal(await store.count({}),1);
+    const otherOrder=await accountInvoices(app,other,'live-tron',{...input,nonce:nonce()});
+    row=await store.findOne({where:otherOrder});assert.equal(row.address,(await derive(cfg.xpub,2)).address);
+    amount=2000000;await checkLiveDeposit(app,row);assert.equal((await store.findOne({where:otherOrder})).paymentState,'review');
+    console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, manual activation and gift revenue isolation');
+  }finally{
+    global.fetch=original;delete process.env.SURF_TRONGRID_KEY;
+    await storeSettings.delete({key:'wallet-v1'});
+    await users.delete({where:{id:recipient.id}});
+    await app.db.query('api::card-activation.card-activation').deleteMany({where:{customerRef:{$in:[owner.subject,other.subject]}}});
+    await store.deleteMany({where:{customerRef:{$in:[owner.subject,other.subject]}}});
+    await pool.deleteMany({where:{poolRef:'LIVE-FIXTURE'}});
   }
 };

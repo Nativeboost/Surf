@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
+import ReceivingWallet from './ReceivingWallet';
+import LiveSales from './LiveSales';
 import { NileWalletSetup } from './NileWalletSetup';
 import { QRCodeSVG } from 'qrcode.react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -211,6 +213,8 @@ export default function SalesPage() {
         </Link>
       </header>
       {error && <p role="alert">{error}</p>}
+      <ReceivingWallet />
+      <LiveSales />
       {!data ? (
         <p role="status">{error ? 'Данные недоступны.' : 'Загрузка…'}</p>
       ) : (

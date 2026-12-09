@@ -27,6 +27,7 @@
       "required": true
     },
     "pilotPriceUsd": {
+      "default": 1,
       "type": "decimal",
       "min": 0.01,
       "private": true

@@ -67,7 +67,8 @@
         "awaiting",
         "expired",
         "review",
-        "confirmed"
+        "confirmed",
+        "received"
       ],
       "default": "awaiting"
     },
@@ -127,6 +128,29 @@
     },
     "receivingAccount": {
       "type": "string",
+      "private": true
+    },
+    "treasuryAddress": {
+      "type": "string",
+      "private": true
+    },
+    "treasuryTxId": {
+      "type": "string"
+    },
+    "treasuryTransferIndex": {
+      "type": "integer"
+    },
+    "receivedAt": {
+      "type": "datetime"
+    },
+    "sweepState": {
+      "type": "string"
+    },
+    "sweepTxId": {
+      "type": "string"
+    },
+    "signedSweep": {
+      "type": "json",
       "private": true
     }
   }

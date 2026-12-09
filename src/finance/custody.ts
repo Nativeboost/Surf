@@ -47,6 +47,7 @@ export const mainnets = {
       USDC: '0xbae207659db88bea0cbead6da0ed00aac12edcdda169e591cd41c94180b46f3b',
     },
   },
+  BASE: { tatum: 'base-mainnet', tokens: { USDT:'0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2' } },
   TRON: { tatum: 'tron-mainnet', tokens: { USDT: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t' } },
 } as const;
 type Chain = keyof typeof mainnets;
