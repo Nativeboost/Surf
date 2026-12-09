@@ -460,10 +460,17 @@
 .ownedCatalog .cardRow {border-radius:20px}
 .ownedCatalog .cardRow__header {min-height:92px;padding:16px 28px}
 .ownedCatalog .rowArt {width:78px;height:46px}
-.ownedCatalog .cardRow__header[aria-expanded=true] .cardRow__right svg {transform:rotate(180deg)}
+.ownedCatalog .cardRow__header:has(.rowToggle[aria-expanded=true]) .cardRow__right svg {transform:rotate(180deg)}
 @media(max-width:767px){
 .ownedCatalog h2 {padding-left:0;margin-bottom:12px}
 .ownedCatalog .cardRow__header {min-height:74px;padding:12px;gap:8px}
 .ownedCatalog .rowArt {width:46px;height:30px}
 .ownedCatalog .cardRow__name {font-size:14px}
 }
+
+.cardRow__header {position:relative}
+.rowToggle {appearance:none;border:0;padding:0;background:none;font:inherit;font-size:15px;font-weight:600;text-align:left;color:inherit;cursor:pointer}
+.rowToggle::after {content:'';position:absolute;inset:0}
+.rowToggle:focus-visible::after {outline:2px solid #6c53f5;outline-offset:-3px;border-radius:14px}
+.rowFund {position:relative;z-index:1;color:#624ac8;margin-right:7px}
+.rowFund:hover {text-decoration:underline}

@@ -219,10 +219,12 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     function renderRow(card) {
         const key=cardKey(card), expanded=key===openCard;
         return h('div',{key,className:H.cardRow},
-          h('button',{type:'button',className:H.cardRow__header,'aria-expanded':expanded,onClick:()=>setOpenCard(expanded?null:key)},
+          h('div',{className:H.cardRow__header},
             h('div',{className:H.cardRow__left},h('img',{className:H.rowArt,src:cardArtwork(card),alt:''}),
-              h('div',null,h('p',{className:H.cardRow__name},card.productName),
-                h('p',{className:H.cardRow__meta},'Sandbox · ',h('span',{className:card.status === 'frozen' ? H.frozenBadge : H.activeBadge},card.status === 'frozen' ? 'Frozen' : '• Active')))),
+              h('div',null,h('button',{type:'button',className:H.rowToggle,'aria-expanded':expanded,onClick:()=>setOpenCard(expanded?null:key)},card.productName),
+                h('p',{className:H.cardRow__meta},catalog
+                  ? card.status !== 'frozen' && link('Add money',fundLink(card),H.rowFund)
+                  : 'Sandbox · ',h('span',{className:card.status === 'frozen' ? H.frozenBadge : H.activeBadge},card.status === 'frozen' ? 'Frozen' : '• Active')))),
             h('div',{className:H.cardRow__right},h('div',null,h('p',{className:H.cardRow__balance},hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),h('p',{className:H.cardRow__balanceLabel},'Balance')),h(Icon,{name:'chevron',size:18}))),
           expanded && cardDetails(card));
     }
@@ -381,7 +383,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   if (page==='cards' && query.get('test')==='nile' && loc.hash) return h(Catalog);
   if (page==='cards' && !funding && !invoiceId && !buy) {
     const owned = account?.cards.length ? cardList(account.cards,true) : null;
-    return h(Catalog,{ownedCount:account?.cards.length??0,accountFooter:h('div',{'data-surf-owned':true},
+    return h(Catalog,{accountFooter:h('div',{'data-surf-owned':true},
       error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       query.has('funded') && account?.lastFundingReference===query.get('funded') && h('p',{role:'status'},'Top up recorded. Your card balance is up to date.'),
       owned)});
