@@ -1,6 +1,7 @@
 import React, { useEffect, useCallback } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from 'react-redux'
+import FirstCardPanel from '../components/FirstCardPanel.jsx'
 import Shell from '../components/DashboardLayout.jsx'
 import Icon from '../components/Icon.jsx'
 import { useAuth } from '../auth/useAuth.js'
@@ -13,7 +14,7 @@ import FundingHistory from '../account/FundingHistory.jsx'
 import { notifyTabs } from '../account/accountEvents.js'
 import { freshSeconds, invalidatePortfolio, portfolioApi } from '../account/portfolioApi.js'
 
-const bindings = { React, Shell, Icon, H, C, Catalog, Networks: networks, useIdentity: useAuth, useLocation, Link, FundingHistory }
+const bindings = { React, Shell, Icon, H, C, Catalog, FirstCardPanel, Networks: networks, useIdentity: useAuth, useLocation, Link, FundingHistory }
 
 export default function AccountPage({ page }) {
   const store = useStore()

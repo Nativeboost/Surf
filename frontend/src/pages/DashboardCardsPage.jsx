@@ -10,9 +10,11 @@ import CardPlans from './CardPlans.jsx'
 export default function DashboardCardsPage({ accountFooter = null, ownedCount = 0 }) {
   const [step, setStep] = useState(1)
   const [selected, setSelected] = useState(null)
+  const [selection, setSelection] = useState({ title: 'Apple & Google Pay', priceUsd: 59, id: 'wallet', quantity: 1 })
+  const total = (selection.priceUsd * selection.quantity).toFixed(2)
   const [copied, setCopied] = useState(false)
 
-  const onPreviewBuy = import.meta.env.VITE_DESIGN_PREVIEW === true ? () => setStep(2) : undefined
+  const onPreviewBuy = import.meta.env.VITE_DESIGN_PREVIEW === true ? (card, quantity) => { setSelection({ ...card, quantity }); setStep(2) } : undefined
 
   const handleCopy = () => {
     navigator.clipboard?.writeText('T9yD14Nj9j7xAB4dbGeiX9h8unkKHxuWwb')
@@ -22,9 +24,11 @@ export default function DashboardCardsPage({ accountFooter = null, ownedCount = 
 
   return (
     <DashboardLayout>
+      {accountFooter}
       <header className={styles.header}>
+        {step === 1 && <Link to={ownedCount ? '#owned-cards' : '/dashboard'} className={styles.myCards}>← My cards</Link>}
         <h1 className={styles.title}>
-          {step === 1 ? 'Cards' : selected ? 'Payment invoice' : 'Pay with crypto'}
+          {step === 1 ? <><span className={styles.desktopTitle}>Cards</span><span className={styles.mobileTitle}>Get a new card</span></> : selected ? 'Payment invoice' : 'Pay with crypto'}
         </h1>
         <p className={styles.subtitle}>
           {step === 1
@@ -40,22 +44,22 @@ export default function DashboardCardsPage({ accountFooter = null, ownedCount = 
         </p>
       </header>
 
-      <div className={styles.grid}>
-        <aside className={styles.summaryCard}>
+      <div className={step === 1 ? undefined : styles.grid}>
+        {step !== 1 && <aside className={styles.summaryCard}>
           <div className={styles.summaryCard__visual}>
-            <img src="/images/pricing-physical.png" alt="Apple & Google Pay virtual card" />
+            <img src={`/images/card-${selection.id}.webp`} alt="" />
           </div>
-          <h2 className={styles.summaryCard__title}>Apple &amp; Google Pay</h2>
-          <p className={styles.summaryCard__meta}>Virtual card · 1 card</p>
+          <h2 className={styles.summaryCard__title}>{selection.title}</h2>
+          <p className={styles.summaryCard__meta}>Quantity · {selection.quantity}</p>
           <div className={styles.summaryCard__fee}>
             <span>Issuance fee</span>
-            <strong>$59.00</strong>
+            <strong>${total}</strong>
           </div>
           <p className={styles.summaryCard__note}>
             Your card activates automatically once payment is confirmed.
           </p>
-          <Link className={styles.backBtn} to={ownedCount ? "/dashboard/cards#owned-cards" : "/dashboard"}>{ownedCount ? `Your cards (${ownedCount}) ↓` : "← Back to cards"}</Link>
-        </aside>
+          <button className={styles.backBtn} type="button" onClick={() => { setSelected(null); setStep(1) }}>← Back to cards</button>
+        </aside>}
 
         {(import.meta.env.VITE_DESIGN_PREVIEW !== true || step === 1) ? <CardPlans onPreviewBuy={onPreviewBuy} /> : !selected ? (
           <section className={styles.methodCard} aria-label="Choose payment method">
@@ -119,7 +123,7 @@ export default function DashboardCardsPage({ accountFooter = null, ownedCount = 
             </section>
 
             <section className={styles.methodCard}>
-              <p className={styles.invoiceAmount}>59.00 {selected.asset}</p>
+              <p className={styles.invoiceAmount}>{total} {selected.asset}</p>
               <p className={styles.invoiceNet}>{selected.network}</p>
               <div className={styles.invoiceBody}>
                 <div className={styles.qrPreview}>
@@ -136,7 +140,7 @@ export default function DashboardCardsPage({ accountFooter = null, ownedCount = 
                   </div>
                   <div className={styles.invoiceMeta}>
                     <span>Exact amount</span>
-                    <strong>59.00 {selected.asset}</strong>
+                    <strong>{total} {selected.asset}</strong>
                   </div>
                   <div className={styles.invoiceMeta}>
                     <span>Invoice expires in</span>
@@ -155,7 +159,6 @@ export default function DashboardCardsPage({ accountFooter = null, ownedCount = 
           </div>
         )}
       </div>
-      {accountFooter}
     </DashboardLayout>
   )
 }

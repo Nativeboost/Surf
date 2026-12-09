@@ -85,26 +85,37 @@
 }
 
 .emptyState {
-  max-width: 520px;
-  margin: 48px auto 0;
+  max-width: 830px;
+  margin: 28px auto 0;
+  padding: 24px clamp(18px, 5vw, 48px);
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: white;
   text-align: center;
 }
-
-.emptyState__cards {
-  width: 260px;
-  margin: 0 auto 20px;
+.emptyState__cards { width: min(100%, 490px); height: auto; margin: 0 auto 16px; }
+.emptyState__title { margin: 0; font-size: clamp(18px, 2vw, 24px); }
+.emptyState__text { margin: 10px 0 16px; color: var(--color-muted); font-size: 15px; }
+.chooseCard, .fundingChoice {
+  display: inline-flex; justify-content: center; align-items: center; min-height: 44px;
+  padding: 10px 24px; border-radius: 999px; color: white; background: var(--color-purple); font-weight: 600;
 }
-
-.emptyState__title {
-  margin: 0;
-  font-size: 26px;
-  font-weight: 700;
-}
-
-.emptyState__text {
-  margin: 8px 0 0;
-  color: var(--color-muted);
-  font-size: 15px;
+.chooseCard:hover, .fundingChoice:hover { background: #543dd9; }
+.fundingChoices { display: grid; gap: 12px; }
+.loadingPanel { max-width: 720px; margin: auto; padding: 24px; background: #f5f5fb; border-radius: 20px; }
+.loadingPanel p { margin: 12px 0 0; color: var(--color-muted); font-size: 14px; }
+.loadingSkeleton { display: block; width: 38%; height: 22px; border-radius: 8px; background: #e5e4ef; }
+@media (max-width: 767px) {
+  .emptyState { padding: 24px 28px 28px; }
+  .emptyState__cards { max-width: 284px; }
+  .emptyState__text { text-align: left; font-size: 14px; }
+  .chooseCard { width: 100%; font-size: 14px; }
+  .balanceCard { padding: 24px 8px; }
+  .balanceCard__actions { gap: 14px; }
+  .cardsPanel { padding: 12px; }
+  .cardsPanel .cardRow__header { padding: 12px; }
+  .cardRow .cardRow__left, .cardRow .cardRow__right { gap: 7px; min-width: 0; }
+  .cardRow__name { overflow-wrap: anywhere; }
 }
 
 .cardsPanel {
