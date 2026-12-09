@@ -8,7 +8,6 @@ const navItems = [
   { label: 'Home', to: '/dashboard', icon: 'list', end: true },
   { label: 'Cards', to: '/dashboard/cards', icon: 'card' },
   { label: 'Add money', to: '/dashboard/add-money', icon: 'wallet' },
-  { label: 'Invite friends', to: '/dashboard/support', icon: 'sparkle' },
   { label: 'Support', to: '/dashboard/support', icon: 'shield' },
 ]
 

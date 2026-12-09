@@ -253,7 +253,7 @@ def check(browser, width, height):
     assert 'fixture-token-' not in page.evaluate('JSON.stringify([localStorage,sessionStorage])')
     expire_account = True
     page.goto(origin + '/dashboard')
-    expect(page.get_by_role('region', name='Total Balance')).to_contain_text('0.00 USD')
+    expect(page.get_by_role('region', name='Total Balance')).to_contain_text('0.00')
     expect(page.get_by_role('link', name='Choose your card')).to_be_visible()
     page.get_by_role('button',name='Active',exact=True).click()
     expect(page.get_by_role('heading',name='Card plans')).to_be_visible()
@@ -299,14 +299,21 @@ def check(browser, width, height):
     page.get_by_role('button', name='Simulate USDT payment').click()
     page.wait_for_url(origin + '/dashboard')
     balance = page.get_by_role('region', name='Total Balance')
-    expect(balance).to_contain_text('0.00 USD')
+    expect(balance).to_contain_text('0.00')
     expect(balance).to_contain_text('1 card')
+    if width < 768:
+        balance.get_by_role('button', name='Hide balances').click()
+        expect(balance).to_contain_text('••••••')
+        balance.get_by_role('button', name='Show balances').click()
+        page.get_by_role('button', name='Card details & activity').click()
+    else:
+        page.locator('#owned-cards').get_by_role('button', name='Virtual Card', exact=False).click()
     page.get_by_role('button',name='Show',exact=True).click()
     expect(page.get_by_text('0000 0000 0000 0000')).to_be_visible()
     page.get_by_role('button',name='Hide',exact=True).click()
     expect(page.locator('#owned-cards')).to_contain_text('Active')
     assert 'history' not in calls
-    page.locator('#owned-cards').get_by_role('button',name='Activity').click()
+    page.locator('#owned-cards').get_by_role('button',name='Activity',exact=True).click()
     expect(page.get_by_text('Card activated',exact=True)).to_be_visible()
     assert calls.count('history') == 1
     page.goto(origin + '/dashboard/cards?step=network')

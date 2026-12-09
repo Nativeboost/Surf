@@ -26,7 +26,7 @@ export default function DashboardCardsPage({ accountFooter = null }) {
       {accountFooter}
       <header className={styles.header}>
         <h1 className={styles.title}>
-          {step === 1 ? <><span className={styles.desktopTitle}>Cards</span><span className={styles.mobileTitle}>Get a new card</span></> : selected ? 'Payment invoice' : 'Pay with crypto'}
+          {step === 1 ? 'Apply for a new card' : selected ? 'Payment invoice' : 'Pay with crypto'}
         </h1>
         <p className={styles.subtitle}>
           {step === 1

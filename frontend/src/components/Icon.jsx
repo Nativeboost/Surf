@@ -1,4 +1,5 @@
 const paths = {
+  eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></>,
   home: <><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z" /></>,
   telegram: <><path d="m3 11 18-7-4 16-6-5-3 2v-4l9-6-10 5z" /></>,
   mail: <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m4 7 8 6 8-6" /></>,
