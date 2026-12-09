@@ -10,10 +10,10 @@ interface Delivery {
   result?: { message_id?: string; delivered?: string[]; queued?: string[] };
 }
 
-// Keep the managed provider for the rest of the project during the pilot.
-export async function sendLifecycleMail(app: Core.Strapi, message: Message) {
+// Sign-in uses the verified sender for all customers. Other mail retains its pilot routing.
+export async function sendLifecycleMail(app: Core.Strapi, message: Message, kind: 'lifecycle' | 'sign-in' = 'lifecycle') {
   const token = process.env.SURF_CF_EMAIL_TOKEN;
-  if (!token || message.to.toLowerCase() !== process.env.SURF_WELCOME_PREVIEW_TO?.trim().toLowerCase()) {
+  if (!token || (kind === 'lifecycle' && message.to.toLowerCase() !== process.env.SURF_WELCOME_PREVIEW_TO?.trim().toLowerCase())) {
     return app.plugin('email').service('email').send(message);
   }
   const account = process.env.SURF_CF_EMAIL_ACCOUNT_ID ?? '';
@@ -30,5 +30,5 @@ export async function sendLifecycleMail(app: Core.Strapi, message: Message) {
     throw new Error('Cloudflare Email did not accept this recipient');
   }
   const delivered = receipt.result.delivered?.some(address => address.toLowerCase() === message.to.toLowerCase());
-  app.log.info('Cloudflare Email ' + (delivered ? 'delivered' : 'queued') + ' the Surf lifecycle message.');
+  app.log.info('Cloudflare Email ' + (delivered ? 'delivered' : 'queued') + ' the Surf ' + kind + ' message.');
 }
