@@ -422,3 +422,34 @@
 .fanCard b {bottom:6%;right:6%;font:bold italic 16px Arial,sans-serif}
 .emptyState__text {text-align:center;text-wrap:balance}
 @media(max-width:767px){.cardRow__header,.cardRow__left{min-width:0;gap:6px}.cardRow__name{overflow-wrap:anywhere}.cardRow__right{gap:3px}.cardRow__header{width:100%}.miniCard{flex-shrink:0;width:40px}}
+
+.rowArt {width:56px;height:36px;object-fit:cover;border-radius:6px}
+.moreWays,.mobileCards header,.detailsToggle {display:flex;align-items:center;justify-content:space-between}
+.moreWays {background:#f0edff;border-radius:14px;padding:16px;color:#252237}
+.moreWays p,.mobileCards>p {font-size:13px;margin:6px 0}
+.moreWays b,.moreWays>svg {color:#6853eb}
+.mobileCards {min-width:0}
+.mobileCards header {margin:12px 0}
+.mobileCards h2 {margin:0;font-size:19px}
+.newCard,.eye {display:inline-grid;place-items:center;border:0;cursor:pointer}
+.newCard {width:38px;height:38px;border-radius:50%;background:#efeefa}
+.eye {width:36px;height:34px;background:transparent;color:inherit;vertical-align:middle}
+.carousel {display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px;scrollbar-width:thin}
+.carousel::after {content:'';flex:0 0 calc(17% - 12px)}
+.carouselCard {flex:0 0 83%;aspect-ratio:1.59;display:flex;flex-direction:column;justify-content:center;position:relative;padding:8%;color:white;border-radius:14px;background-color:#353377;background-size:100% 100%;scroll-snap-align:start}
+.carouselCard span {font-size:13px}
+.carouselCard strong {font-size:25px}
+.carouselCard small {position:absolute;bottom:7%;left:8%;background:#171634a8;border-radius:5px;padding:3px 7px}
+.detailsToggle {width:100%;padding:14px 0;border:0;background:transparent;border-bottom:1px solid #eae9ee;cursor:pointer}
+.helpLink {display:inline-block;padding:20px 0;font-size:13px}
+@media(min-width:768px){.balanceCard,.cardsPanel {max-width:900px}.balanceCard {border-radius:16px;background:linear-gradient(115deg,#eee7fc,#f8f6ff)}}
+@media(max-width:767px){
+.balanceCard {background:transparent;border:none;margin:0 auto 16px;padding:12px 0 0}
+.balanceCard__amount {font-size:38px;margin:0}
+.balanceCard__sub {margin-bottom:18px}
+.balanceCard__actions {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.actionCircle {flex-direction:row;justify-content:center;border-radius:24px;background:#eeebfc;min-height:40px;font-size:12px;gap:5px;border:0}
+.actionCircle:first-child {color:white;background:#6c53f5}
+.actionCircle__icon {color:inherit;background:transparent;width:16px;height:16px}
+.actionCircle__icon svg {width:15px}
+}

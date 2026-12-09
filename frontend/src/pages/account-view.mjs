@@ -1,3 +1,12 @@
+const mobileQuery = () => window.matchMedia('(max-width: 767px)');
+function subscribeMobile(listener) {
+  const query = mobileQuery();
+  query.addEventListener('change', listener);
+  return () => query.removeEventListener('change', listener);
+}
+const cardArtwork = card => card.productName === 'Virtual Card' || card.slug === 'virtual-card'
+  ? '/images/card-virtual.webp' : '/images/card-wallet.webp';
+
 export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory, FirstCardPanel, CardPlans, readOnlyFunding = false }) {
   const h = React.createElement;
   const { accessToken, user, withAccessToken } = useIdentity();
@@ -157,6 +166,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       else window.location.replace('/dashboard');
     }
   }, [invoice?.state,invoiceId,page,navigate]);
+  const mobile = React.useSyncExternalStore(subscribeMobile, () => mobileQuery().matches, () => false);
+  const [hiddenAmounts, setHiddenAmounts] = React.useState(false);
+  const [carouselIndex, setCarouselIndex] = React.useState(0);
+  const [mobileDetails, setMobileDetails] = React.useState(null);
   const [openCard, setOpenCard] = React.useState(undefined);
   const [homeTab, setHomeTab] = React.useState('Overview');
   const showActivity = homeTab === 'Activity';
@@ -203,24 +216,41 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       h('div',{id:activityId},FundingHistory ? activityCard===cardKey(card) && h(FundingHistory,{key:cardKey(card),card,currency,renderRows:activityRows}) : activityRows(transactions(card))));
   }
   function cardList(cards, catalog = false) {
-    const selected = openCard === undefined ? cardKey(cards[Math.min(cards.length-1,1)]) : openCard;
+    const selected = openCard === undefined && catalog ? cardKey(cards[Math.min(cards.length-1,1)]) : openCard;
     return h('section',{id:'owned-cards',className:H.cardsPanel,'aria-label':'Your cards'},
       h('h2',{className:H.cardsPanel__title},catalog ? 'Your cards' : 'Cards'),
       h('div',{className:H.cardsList},cards.map((card,index) => {
         const key=cardKey(card), expanded=key===selected;
         return h('div',{key,className:H.cardRow},
           h('button',{type:'button',className:H.cardRow__header,'aria-expanded':expanded,onClick:()=>setOpenCard(expanded?null:key)},
-            h('div',{className:H.cardRow__left},h('span',{className:H.miniCard+' '+H[index%2?'miniCard--dark':'miniCard--blue']},'Surf'),
+            h('div',{className:H.cardRow__left},h('img',{className:H.rowArt,src:cardArtwork(card),alt:''}),
               h('div',null,h('p',{className:H.cardRow__name},card.productName),
                 h('p',{className:H.cardRow__meta},'Sandbox · ',h('span',{className:card.status === 'frozen' ? H.frozenBadge : H.activeBadge},card.status === 'frozen' ? 'Frozen' : '• Active')))),
-            h('div',{className:H.cardRow__right},h('div',null,h('p',{className:H.cardRow__balance},'$'+currency(card.balanceCents)),h('p',{className:H.cardRow__balanceLabel},'Balance')),h(Icon,{name:'chevron',size:18}))),
+            h('div',{className:H.cardRow__right},h('div',null,h('p',{className:H.cardRow__balance},hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),h('p',{className:H.cardRow__balanceLabel},'Balance')),h(Icon,{name:'chevron',size:18}))),
           expanded && cardDetails(card));
       })));
+  }
+  function mobileCards(cards) {
+    const current = cards[Math.min(carouselIndex,cards.length - 1)];
+    return h('section',{id:'owned-cards',className:H.mobileCards,'aria-label':'Your cards'},
+      h('header',null,h('h2',null,'My cards'),routeLink(shop,H.newCard,h(Icon,{name:'plus',title:'Get a new card'}))),
+      h('div',{className:H.carousel,onScroll:event=>{
+        const rail = event.currentTarget;
+        const pitch = rail.children[1]?.offsetLeft - rail.children[0].offsetLeft;
+        if (pitch) setCarouselIndex(Math.max(0, Math.min(cards.length - 1, Math.round(rail.scrollLeft / pitch))));
+      }},cards.map(card=>h('article',{key:cardKey(card),className:H.carouselCard,style:{backgroundImage:'url('+cardArtwork(card)+')'}},
+        h('span',null,card.productName),h('strong',null,hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),
+        h('small',null,card.last4 ? '•••• '+card.last4 : 'Card '+card.cardNumber)))),
+      h('p',null,current.productName+' · '+(current.status==='frozen'?'Frozen':'Active')),
+      h('button',{type:'button',className:H.detailsToggle,'aria-expanded':mobileDetails===cardKey(current),
+        onClick:()=>setMobileDetails(mobileDetails===cardKey(current)?null:cardKey(current))},'Card details & activity',h(Icon,{name:'arrow'})),
+      mobileDetails===cardKey(current) && cardDetails(current),
+      link('Need a hand? Contact support','/dashboard/support',H.helpLink));
   }
   function home() {
     const cards=account.cards;
     return h(React.Fragment,null,
-      h('div',{className:H.stateSwitch},['Overview','Active'].map(label=>h('button',{
+      !cards.length && h('div',{className:H.stateSwitch},['Overview','Active'].map(label=>h('button',{
         key:label,type:'button','aria-pressed':homeTab===label,
         className:H.stateBtn+(homeTab===label?' '+H['stateBtn--active']:''),
         onClick:()=>setHomeTab(label)},label))),
@@ -236,14 +266,15 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
             h('p',{className:H.emptyState__text},'Choose a plan below. Your card activates after payment confirmation.'),
           cards.length > 0 && cardDetails(cards.find(c=>cardKey(c)===openCard)??cards[0])),
         CardPlans ? h('section',null,h('h2',{className:H.cardsPanel__title},'Card plans'),h(CardPlans)) : link('View card plans',shop,H.quickBtn)) : h(React.Fragment,null,
+      mobile && routeLink(shop,H.moreWays,h('div',null,h('strong',null,'More ways to pay'),h('p',null,'Get a new card for your next plan.'),h('b',null,'Get a card →')),h(Icon,{name:'card',size:32})),
       h('section',{className:H.balanceCard,'aria-label':'Total Balance'},
-        h('p',{className:H.balanceCard__label},'Total Balance'),h('p',{className:H.balanceCard__amount},currency(account.balanceCents),' ',h('span',null,'USD')),
-        h('p',{className:H.balanceCard__sub},cards.length+' '+(cards.length===1?'card':'cards')),
+        h('p',{className:H.balanceCard__label},'Total Balance',mobile && h('button',{type:'button',className:H.eye,'aria-label':hiddenAmounts?'Show balances':'Hide balances','aria-pressed':hiddenAmounts,onClick:()=>setHiddenAmounts(!hiddenAmounts)},h(Icon,{name:'eye',size:16}))),h('p',{className:H.balanceCard__amount},hiddenAmounts?'••••••':(mobile?'$':'')+currency(account.balanceCents),!mobile && h('span',null,' USD')),
+        h('p',{className:H.balanceCard__sub},(mobile?'USD · Across ':'')+cards.length+' '+(cards.length===1?'card':'cards')),
         h('div',{className:H.balanceCard__actions},iconLink('Get a card','card',shop),iconLink('Add money','wallet',addMoney),
           h('button',{type:'button',className:H.actionCircle,'aria-expanded':showActivity,onClick:()=>setHomeTab(showActivity?'Overview':'Activity')},
             h('span',{className:H.actionCircle__icon},h(Icon,{name:'repeat',size:20})),h('span',null,'Activity')))),
       showActivity && (cards.length && FundingHistory ? h(FundingHistory,{cards,currency,renderRows:activityRows}) : cards.length ? activityRows(cards.flatMap(transactions).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))) : h('p',null,'No transactions yet.')),
-      showActivity ? null : cards.length ? cardList(cards) : FirstCardPanel ? h(FirstCardPanel) : h('section',{className:H.emptyState},h('img',{src:'/images/cta-cards-overlay.png',alt:'Surf Card virtual and physical cards',className:H.emptyState__cards}),
+      showActivity ? null : cards.length ? (mobile ? mobileCards(cards) : cardList(cards)) : FirstCardPanel ? h(FirstCardPanel) : h('section',{className:H.emptyState},h('img',{src:'/images/cta-cards-overlay.png',alt:'Surf Card virtual and physical cards',className:H.emptyState__cards}),
         h('h2',{className:H.emptyState__title},'Get your first card'),h('p',{className:H.emptyState__text},link('Get a card to start paying with Surf Card.',shop,H.quickBtn)))));
   }
   function topup() {
