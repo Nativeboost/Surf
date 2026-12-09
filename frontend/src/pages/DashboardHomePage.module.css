@@ -102,12 +102,22 @@
 .emptyState__cards { width: min(100%, 490px); height: auto; margin: 0 auto 16px; }
 .emptyState__title { margin: 0; font-size: clamp(18px, 2vw, 24px); }
 .emptyState__text { margin: 10px 0 16px; color: var(--color-muted); font-size: 15px; }
-.chooseCard, .fundingChoice {
+.chooseCard {
   display: inline-flex; justify-content: center; align-items: center; min-height: 44px;
   padding: 10px 24px; border-radius: 999px; color: white; background: var(--color-purple); font-weight: 600;
 }
-.chooseCard:hover, .fundingChoice:hover { background: #543dd9; }
-.fundingChoices { display: grid; gap: 12px; }
+.chooseCard:hover { background: #543dd9; }
+.fundingChoices { display: grid; gap: 12px; max-width: 700px; padding: 0; margin: 0; list-style: none; }
+.fundingChoice { display: grid; grid-template-columns: clamp(52px, 17vw, 88px) minmax(0,1fr) auto 14px; align-items: center; gap: clamp(7px,2vw,16px); padding: clamp(12px,3vw,20px); border: 1px solid #e2e2ee; border-radius: 18px; color: #191c2b; background: #fff; box-shadow: 0 4px 14px #26214208; text-decoration: none; }
+.fundingChoice:hover,.fundingChoice:focus-visible { background: #f7f5ff; border-color: #8973e5; }
+.fundingChoice img { width: 100%; height: auto; border-radius: 7px; }
+.fundingChoice small { color: #656779; font-size: 12px; }
+.fundingIdentity,.fundingBalance { display: grid; gap: 5px; }
+.fundingIdentity { font-size: 15px; line-height: 1.2; }
+.fundingBalance { text-align: right; font-variant-numeric: tabular-nums; }
+.fundingChoice svg { transform: rotate(-90deg); color: #726396; }
+@media(max-width:360px){.fundingChoice { grid-template-columns: 50px minmax(0,1fr) minmax(0,auto) 12px; }.fundingBalance { font-size: 14px; overflow-wrap: anywhere; }}
+
 .loadingPanel { max-width: 720px; margin: auto; padding: 24px; background: #f5f5fb; border-radius: 20px; }
 .loadingPanel p { margin: 12px 0 0; color: var(--color-muted); font-size: 14px; }
 .loadingSkeleton { display: block; width: 38%; height: 22px; border-radius: 8px; background: #e5e4ef; }
