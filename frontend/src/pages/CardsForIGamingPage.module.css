@@ -17,3 +17,14 @@
   .guides div { grid-template-columns: 1fr; }
   .hero [aria-label="Surf Card benefits"] { gap: 8px 12px; }
 }
+
+/* Keep the desktop composition inside a laptop viewport at default zoom. */
+@media (min-width: 1025px) and (max-width: 1440px) and (max-height: 850px) {
+  section.hero {
+    gap: 36px;
+    padding: 36px max(28px, calc((100% - 1160px) / 2));
+  }
+  .hero h1 { font-size: clamp(44px, 3.75vw, 54px); margin-top: 18px; }
+  .hero p { font-size: 16px; margin-top: 18px; }
+  .hero [aria-label="Surf Card benefits"] { gap: 16px; margin-top: 24px; }
+}
