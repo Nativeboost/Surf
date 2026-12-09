@@ -437,12 +437,12 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   }
   const [editingName, setEditingName] = React.useState(null);
   const [draftName, setDraftName] = React.useState('');
-  function nameEditor(card) {
+  function nameEditor(card, iconOnly = false) {
     const key = cardKey(card);
     if (editingName !== key) return h('button',{type:'button',className:H.namePencil,
       'aria-label':'Rename '+(card.nickname || card.productName), onClick:()=>{
         setDraftName(card.nickname || ''); setEditingName(key);
-      }},h(Icon,{name:'pencil',size:16}),card.nickname || null);
+      }},h(Icon,{name:'pencil',size:16}),!iconOnly && card.nickname || null);
     return h('form',{className:H.nameEditor,onSubmit:event=>{
       event.preventDefault();
       if (busy) return;
@@ -462,14 +462,20 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     if (!card) {
       const message = cards.length ? 'Select the card you want to top up.' : 'Choose a card before adding money.';
       const choices = cards.length
-        ? h('ul',{className:H.fundingChoices,'aria-label':'Choose a card to top up'},cards.map(c =>
-            h('li',{key:cardKey(c),className:H.namedFundingRow},routeLink(fundLink(c),H.fundingChoice,
-              h('img',{src:cardArtwork(c),alt:'',width:88,height:56}),
-              h('span',{className:H.fundingIdentity},h('strong',null,c.productName),
-                c.status==='frozen' && h('small',null,'Frozen')),
-              h('span',{className:H.fundingBalance},h('small',null,'Balance'),
+        ? h('ul',{className:H.fundingChoices,'aria-label':'Choose a card to top up'},cards.map(c => {
+            const editing = editingName === cardKey(c);
+            return h('li',{key:cardKey(c),className:H.namedFundingRow},
+              h('div',{className:H.fundingArt},h('img',{src:cardArtwork(c),alt:'',width:88,height:56}),
+                ['active','frozen'].includes(c.status) && h('span',{className:H.fundingStatus,'data-status':c.status},
+                  c.status === 'active' ? 'Active' : 'Frozen')),
+              h('div',{className:H.fundingIdentity},h('div',{className:H.fundingTitle},
+                routeLink(fundLink(c),H.fundingChoice,c.nickname || c.productName),
+                !editing && nameEditor(c,true)),c.nickname && h('small',null,c.productName)),
+              h('div',{className:H.fundingBalance},h('small',null,'Balance'),
                 h('strong',null,hiddenAmounts?'••••••':'$'+currency(c.balanceCents))),
-              h(Icon,{name:'chevron',size:16})),nameEditor(c))))
+              h('span',{className:H.fundingChevron},h(Icon,{name:'chevron',size:16})),
+              editing && nameEditor(c,true));
+          }))
         : account.liveCards?.length ? null : FirstCardPanel ? h(FirstCardPanel) : link('Get a new card',shop+'?step=plans',H.quickBtn);
       return h(React.Fragment,null,header('Add money',message),choices);
     }
