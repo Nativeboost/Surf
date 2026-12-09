@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useMatch, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth.js'
 import Icon from './Icon.jsx'
 import styles from './DashboardLayout.module.css'
 
-const navItems = [
-  { label: 'Home', to: '/dashboard', icon: 'list', end: true },
-  { label: 'Cards', to: '/dashboard/cards', icon: 'card' },
-  { label: 'Add money', to: '/dashboard/add-money', icon: 'wallet' },
-  { label: 'Support', to: '/dashboard/support', icon: 'shield' },
-]
+const home = { label: 'Home', to: '/dashboard', icon: 'home', end: true }
+const cards = { label: 'Cards', to: '/dashboard/cards', icon: 'card' }
+const addMoney = { label: 'Add money', to: '/dashboard/add-money', icon: 'wallet' }
+const mobileNavItems = [home, addMoney, cards]
+const navItems = [{ ...home, icon: 'list' }, cards, addMoney, { label: 'Support', to: '/dashboard/support', icon: 'shield' }]
 
 export default function DashboardLayout({ children }) {
   const [show2FA, setShow2FA] = useState(true)
@@ -18,21 +17,38 @@ export default function DashboardLayout({ children }) {
   const [logoutError, setLogoutError] = useState('')
   const { logout } = useAuth()
   const navigate = useNavigate()
+  const inSupport = useMatch('/dashboard/support/*')
 
   const menuButton = useRef(null)
   const sidebar = useRef(null)
 
+  function closeMenu() {
+    setMobileOpen(false)
+    menuButton.current?.focus({ preventScroll: true })
+  }
+
   useEffect(() => {
     if (!mobileOpen) return
-    sidebar.current?.querySelector('a[aria-current="page"], nav a')?.focus()
+    const panel = sidebar.current
+    const firstLink = panel.querySelector('nav a[aria-current="page"]') || panel.querySelector('nav a')
+    const focusFrame = requestAnimationFrame(() => firstLink?.focus({ preventScroll: true }))
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     const closeOnEscape = event => {
-      if (event.key === 'Escape') {
-        setMobileOpen(false)
-        menuButton.current?.focus()
-      }
+      if (event.key === 'Escape') closeMenu()
     }
+    const desktop = window.matchMedia('(min-width: 1025px)')
+    const closeOnResize = event => { if (event.matches) setMobileOpen(false) }
     document.addEventListener('keydown', closeOnEscape)
-    return () => document.removeEventListener('keydown', closeOnEscape)
+    desktop.addEventListener('change', closeOnResize)
+    window.addEventListener('popstate', closeMenu)
+    return () => {
+      cancelAnimationFrame(focusFrame)
+      document.body.style.overflow = previousOverflow
+      document.removeEventListener('keydown', closeOnEscape)
+      desktop.removeEventListener('change', closeOnResize)
+      window.removeEventListener('popstate', closeMenu)
+    }
   }, [mobileOpen])
 
   const handleLogout = async () => {
@@ -50,8 +66,9 @@ export default function DashboardLayout({ children }) {
 
   return (
     <div className={styles.layout}>
-      <aside ref={sidebar} id="dashboard-sidebar" className={`${styles.sidebar} ${mobileOpen ? styles['sidebar--open'] : ''}`}>
+      <aside ref={sidebar} id="dashboard-sidebar" aria-label="Account menu" className={`${styles.sidebar} ${mobileOpen ? styles['sidebar--open'] : ''}`}>
         <div className={styles.sidebar__top}>
+          <div className={styles.sheetHeading}>Menu</div>
           <Link className={styles.sidebar__brand} to="/">
             <img src="/images/surf-card-mark.png" alt="" width="34" height="34" />
             <span><strong>Surf</strong> Card</span>
@@ -62,7 +79,7 @@ export default function DashboardLayout({ children }) {
                 key={item.label}
                 to={item.to}
                 end={item.end}
-                onClick={() => setMobileOpen(false)}
+                onClick={() => { if (mobileOpen) closeMenu() }}
                 className={({ isActive }) =>
                   `${styles.sidebar__link} ${isActive ? styles['sidebar__link--active'] : ''}`
                 }
@@ -107,20 +124,9 @@ export default function DashboardLayout({ children }) {
         </div>
       </aside>
 
-      {mobileOpen && <button type="button" className={styles.backdrop} aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
+      {mobileOpen && <button type="button" tabIndex={-1} className={styles.backdrop} aria-label="Close navigation" onClick={closeMenu} />}
       <div className={styles.mainWrap}>
-        <header className={styles.mobileBar}>
-          <button
-            type="button"
-            className={styles.mobileBar__toggle}
-            aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
-            ref={menuButton}
-            aria-controls="dashboard-sidebar"
-            aria-expanded={mobileOpen}
-            onClick={() => setMobileOpen((v) => !v)}
-          >
-            <Icon name={mobileOpen ? 'close' : 'menu'} size={22} />
-          </button>
+        <header className={styles.mobileBar} inert={mobileOpen}>
           <Link className={styles.sidebar__brand} to="/">
             <img src="/images/surf-card-mark.png" alt="" width="30" height="30" />
             <span><strong>Surf</strong> Card</span>
@@ -129,10 +135,26 @@ export default function DashboardLayout({ children }) {
             <Icon name="support" size={20} />
           </a>
         </header>
-        <main className={styles.content}>{children}</main>
-        <nav aria-label="Mobile dashboard" className={styles.bottomNav}>
-          {[['Home','/dashboard','home'],['Add money','/dashboard/add-money','wallet'],['Cards','/dashboard/cards','card']].map(([label,to,icon]) => (
-            <NavLink key={to} to={to} end><Icon name={icon} size={20}/>{label}</NavLink>
+        <main className={styles.content} inert={mobileOpen}>{children}</main>
+        <nav aria-label="Mobile dashboard" className={styles.bottomNav} data-open={mobileOpen}>
+          <button
+            className={styles.tab}
+            type="button"
+            ref={menuButton}
+            aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+            aria-controls="dashboard-sidebar"
+            aria-expanded={mobileOpen}
+            data-selected={Boolean(inSupport) || mobileOpen}
+            onClick={() => setMobileOpen(open => !open)}
+          >
+            <span className={styles.tabIcon}><Icon name={mobileOpen ? 'close' : 'menu'} size={22} /></span>
+            Menu
+          </button>
+          {mobileNavItems.map(({ label, to, icon, end }) => (
+            <NavLink className={styles.tab} key={to} to={to} end={end} onClick={() => setMobileOpen(false)}>
+              <span className={styles.tabIcon}><Icon name={icon} size={22} /></span>
+              {label}
+            </NavLink>
           ))}
         </nav>
       </div>

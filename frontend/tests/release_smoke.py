@@ -83,6 +83,41 @@ def check_public_waves(page):
                 raise AssertionError(f'Wave stayed still at {path} {heading}')
 
 
+def check_mobile_dock(page):
+    dock = page.get_by_role('navigation', name='Mobile dashboard')
+    menu = dock.get_by_role('button', name='Open menu')
+    panel = page.get_by_role('complementary', name='Account menu')
+    original = page.viewport_size
+    for width, height in ((320, 568), (390, 844), (844, 390), (1024, 768)):
+        page.set_viewport_size({'width': width, 'height': height})
+        expect(dock.get_by_role('link')).to_have_text(['Home', 'Add money', 'Cards'])
+        bounds = dock.bounding_box()
+        assert 0 <= bounds['y'] and bounds['y'] + bounds['height'] <= height
+        for item in dock.locator('button, a').all():
+            box = item.bounding_box()
+            assert box['width'] >= 44 and box['height'] >= 44
+        menu.click()
+        expect(panel.get_by_role('link', name='Support')).to_be_focused()
+        assert panel.bounding_box()['y'] + panel.bounding_box()['height'] <= bounds['y']
+        page.keyboard.press('Escape')
+        expect(menu).to_be_focused()
+        expect(panel).to_be_hidden()
+    menu.click()
+    page.set_viewport_size({'width': 1366, 'height': 768})
+    expect(dock).to_be_hidden()
+    expect(panel).to_be_visible()
+    page.set_viewport_size(original)
+    expect(panel).to_be_hidden()
+    menu.click()
+    dock.get_by_role('link', name='Home').click()
+    expect(dock.get_by_role('link', name='Home')).to_have_attribute('aria-current', 'page')
+    expect(panel).to_be_hidden()
+    menu.click()
+    panel.get_by_role('link', name='Support').click()
+    expect(page.get_by_role('heading', name='Support', exact=True).first).to_be_visible()
+    expect(menu).to_have_attribute('aria-expanded', 'false')
+
+
 def check(browser, width, height):
     context = browser.new_context(viewport=dict(width=width, height=height), device_scale_factor=1)
     page = context.new_page()
@@ -264,6 +299,8 @@ def check(browser, width, height):
     expect(page.get_by_role('link',name='Open Telegram')).to_have_attribute('href','https://t.me/surf_card')
     expect(page.get_by_role('link',name='@surf_card')).to_have_attribute('href','https://t.me/surf_card')
     expect(page.get_by_role('link',name='support@surf.cards')).to_have_attribute('href','mailto:support@surf.cards')
+    if width < 768:
+        check_mobile_dock(page)
     page.goto(origin + '/dashboard')
     expect(page.get_by_text('Updated ', exact=False)).to_have_count(0)
     page.get_by_role('link', name='Add money', exact=True).last.click()
