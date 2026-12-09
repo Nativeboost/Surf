@@ -46,6 +46,7 @@ export default function DashboardLayout({ children }) {
     const closeOnResize = event => { if (event.matches) setMobileOpen(false) }
     document.addEventListener('keydown', closeOnEscape)
     desktop.addEventListener('change', closeOnResize)
+    if (desktop.matches) setMobileOpen(false)
     window.addEventListener('popstate', closeMenu)
     return () => {
       cancelAnimationFrame(focusFrame)
