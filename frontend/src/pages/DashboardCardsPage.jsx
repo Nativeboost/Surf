@@ -6,7 +6,7 @@ import { networks } from './cardNetworks.js'
 
 import CardPlans from './CardPlans.jsx'
 
-export default function DashboardCardsPage({ accountFooter = null }) {
+export default function DashboardCardsPage({ accountFooter = null, ownedCount = 0 }) {
   const [step, setStep] = useState(1)
   const [selected, setSelected] = useState(null)
   const [selection, setSelection] = useState({ title: 'Apple & Google Pay', priceUsd: 59, id: 'wallet', quantity: 1 })
@@ -26,7 +26,7 @@ export default function DashboardCardsPage({ accountFooter = null }) {
       {accountFooter}
       <header className={styles.header}>
         <h1 className={styles.title}>
-          {step === 1 ? <><span className={styles.desktopTitle}>Cards</span><span className={styles.mobileTitle}>Get a new card</span></> : selected ? 'Payment invoice' : 'Pay with crypto'}
+          {step === 1 ? <><span className={styles.desktopTitle}>Cards</span><span className={styles.mobileTitle}>{ownedCount ? 'Cards' : 'Get a new card'}</span></> : selected ? 'Payment invoice' : 'Pay with crypto'}
         </h1>
         <p className={styles.subtitle}>
           {step === 1

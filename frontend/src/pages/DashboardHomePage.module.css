@@ -453,3 +453,17 @@
 .actionCircle__icon {color:inherit;background:transparent;width:16px;height:16px}
 .actionCircle__icon svg {width:15px}
 }
+
+.ownedCatalog {margin:0 0 32px;scroll-margin-top:72px}
+.ownedCatalog .ownedGroup + .ownedGroup {margin-top:20px}
+.ownedCatalog h2 {margin:0 0 24px;padding-left:16px;font-size:20px}
+.ownedCatalog .cardRow {border-radius:20px}
+.ownedCatalog .cardRow__header {min-height:92px;padding:16px 28px}
+.ownedCatalog .rowArt {width:78px;height:46px}
+.ownedCatalog .cardRow__header[aria-expanded=true] .cardRow__right svg {transform:rotate(180deg)}
+@media(max-width:767px){
+.ownedCatalog h2 {padding-left:0;margin-bottom:12px}
+.ownedCatalog .cardRow__header {min-height:74px;padding:12px;gap:8px}
+.ownedCatalog .rowArt {width:46px;height:30px}
+.ownedCatalog .cardRow__name {font-size:14px}
+}

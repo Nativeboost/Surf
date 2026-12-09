@@ -216,11 +216,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       h('div',{id:activityId},FundingHistory ? activityCard===cardKey(card) && h(FundingHistory,{key:cardKey(card),card,currency,renderRows:activityRows}) : activityRows(transactions(card))));
   }
   function cardList(cards, catalog = false) {
-    const selected = openCard === undefined && catalog ? cardKey(cards[Math.min(cards.length-1,1)]) : openCard;
-    return h('section',{id:'owned-cards',className:H.cardsPanel,'aria-label':'Your cards'},
-      h('h2',{className:H.cardsPanel__title},catalog ? 'Your cards' : 'Cards'),
-      h('div',{className:H.cardsList},cards.map((card,index) => {
-        const key=cardKey(card), expanded=key===selected;
+    function renderRow(card) {
+        const key=cardKey(card), expanded=key===openCard;
         return h('div',{key,className:H.cardRow},
           h('button',{type:'button',className:H.cardRow__header,'aria-expanded':expanded,onClick:()=>setOpenCard(expanded?null:key)},
             h('div',{className:H.cardRow__left},h('img',{className:H.rowArt,src:cardArtwork(card),alt:''}),
@@ -228,7 +225,14 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
                 h('p',{className:H.cardRow__meta},'Sandbox · ',h('span',{className:card.status === 'frozen' ? H.frozenBadge : H.activeBadge},card.status === 'frozen' ? 'Frozen' : '• Active')))),
             h('div',{className:H.cardRow__right},h('div',null,h('p',{className:H.cardRow__balance},hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),h('p',{className:H.cardRow__balanceLabel},'Balance')),h(Icon,{name:'chevron',size:18}))),
           expanded && cardDetails(card));
-      })));
+    }
+    const group = (title, items) => items.length > 0 && h('div',{className:H.ownedGroup},
+      h('h2',{className:H.cardsPanel__title},title),
+      h('div',{className:H.cardsList},items.map(renderRow)));
+    return h('section',{id:'owned-cards',className:catalog?H.ownedCatalog:H.cardsPanel,'aria-label':'Your cards'},
+      catalog ? group('Active cards',cards.filter(card=>card.status!=='frozen')) : group('Cards',cards),
+      catalog && group('Frozen cards',cards.filter(card=>card.status==='frozen')));
+
   }
   function mobileCards(cards) {
     const current = cards[Math.min(carouselIndex,cards.length - 1)];
