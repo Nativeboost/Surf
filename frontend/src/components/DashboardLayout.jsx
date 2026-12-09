@@ -7,7 +7,7 @@ import styles from './DashboardLayout.module.css'
 const home = { label: 'Home', to: '/dashboard', icon: 'home', end: true }
 const cards = { label: 'Cards', to: '/dashboard/cards', icon: 'card' }
 const addMoney = { label: 'Add money', to: '/dashboard/add-money', icon: 'wallet' }
-const mobileNavItems = [home, addMoney, cards]
+const mobileNavItems = [cards, addMoney, home]
 const navItems = [{ ...home, icon: 'list' }, cards, addMoney, { label: 'Support', to: '/dashboard/support', icon: 'shield' }]
 
 export default function DashboardLayout({ children }) {

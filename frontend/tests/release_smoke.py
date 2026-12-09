@@ -90,7 +90,7 @@ def check_mobile_dock(page):
     original = page.viewport_size
     for width, height in ((320, 568), (390, 844), (844, 390), (1024, 768)):
         page.set_viewport_size({'width': width, 'height': height})
-        expect(dock.get_by_role('link')).to_have_text(['Home', 'Add money', 'Cards'])
+        expect(dock.get_by_role('link')).to_have_text(['Cards', 'Add money', 'Home'])
         bounds = dock.bounding_box()
         assert 0 <= bounds['y'] and bounds['y'] + bounds['height'] <= height
         for item in dock.locator('button, a').all():
@@ -125,6 +125,7 @@ def check(browser, width, height):
     calls = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     signed_in = paid = funded = False
+    extra_card = False
     expire_code = fail_restore = expire_account = fail_logout = False
     rotations = 0
 
@@ -179,6 +180,11 @@ def check(browser, width, height):
             if action == 'portfolio':
                 if data.get('view') == 'history':
                     calls.append('history')
+                    assert data['saleReference'] == reference
+                    if data['cardNumber'] == 2:
+                        return reply(dict(items=[dict(reference='second-top-up', createdAt='2026-12-06',
+                                                      creditedCents=1234)], nextBefore=None))
+                    assert data['cardNumber'] == 1
                     return reply(dict(items=[], nextBefore=None))
                 if data.get('view') == 'fund-status':
                     calls.append('fund-status')
@@ -187,7 +193,8 @@ def check(browser, width, height):
                     expire_account = False
                     return reply({}, 401)
                 return reply(dict(catalog=[product], balanceCents=97000 if funded else 0,
-                                  cards=[dict(card, balanceCents=97000 if funded else 0)] if paid else [],
+                                  cards=([dict(card, balanceCents=97000 if funded else 0)] if paid else []) +
+                                        ([dict(card, cardNumber=2, productName='Apple & Google Pay')] if extra_card else []),
                                   fundingHistory=[], lastFundingReference='funding-1' if funded else None))
             if action == 'create':
                 assert data['slug'] == 'virtual-card' and data['quantity'] == 1 and data['nonce']
@@ -342,17 +349,38 @@ def check(browser, width, height):
         balance.get_by_role('button', name='Hide balances').click()
         expect(balance).to_contain_text('••••••')
         balance.get_by_role('button', name='Show balances').click()
-        page.get_by_role('button', name='Card details & activity').click()
+        history = page.get_by_role('region', name='Active', exact=True)
+        expect(history.get_by_text('Card activated', exact=True)).to_be_visible()
+        page.get_by_role('button', name='Virtual Card · Card 1 · Card details').click()
     else:
-        page.locator('#owned-cards').get_by_role('button', name='Virtual Card', exact=False).click()
-    page.get_by_role('button',name='Show',exact=True).click()
+        tile = page.locator('#owned-cards').get_by_role('button', name='Virtual Card', exact=False)
+        tile.hover()
+        expect(page.get_by_role('region', name='Card details')).to_be_visible()
+        tile.click()
+        page.get_by_role('button',name='Show',exact=True).click()
     expect(page.get_by_text('0000 0000 0000 0000')).to_be_visible()
     page.get_by_role('button',name='Hide',exact=True).click()
     expect(page.locator('#owned-cards')).to_contain_text('Active')
-    assert 'history' not in calls
-    page.locator('#owned-cards').get_by_role('button',name='Activity',exact=True).click()
+    if width >= 768:
+        assert 'history' not in calls
+        page.locator('#owned-cards').get_by_role('button',name='Activity',exact=True).click()
     expect(page.get_by_text('Card activated',exact=True)).to_be_visible()
     assert calls.count('history') == 1
+    if width < 768:
+        extra_card = True
+        page.reload()
+        first = page.get_by_role('button', name='Virtual Card · Card 1 · Card details')
+        second = page.get_by_role('button', name='Apple & Google Pay · Card 2 · Card details')
+        second.focus()
+        second.press('Enter')
+        expect(history).to_contain_text('+$12.34')
+        expect(second).to_have_attribute('aria-expanded', 'true')
+        expect(page.get_by_role('region', name='Card details')).to_contain_text('0000 0000 0000 0000')
+        first.evaluate("tile => tile.parentElement.scrollTo({left:0,behavior:'instant'})")
+        expect(history).not_to_contain_text('+$12.34')
+        expect(history).to_contain_text('Card activated')
+        expect(page.get_by_role('region', name='Card details')).to_have_count(0)
+        extra_card = False
     page.goto(origin + '/dashboard/cards?step=network')
     expect(page).to_have_url(origin + '/dashboard/add-money')
     amount = page.get_by_label('Amount in USDT')

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { portfolioApi } from './portfolioApi.js'
 
-export default function FundingHistory({ card, cards, renderRows, currency }) {
+export default function FundingHistory({ card, cards, renderRows, currency, timeline = false }) {
   const [cursors, setCursors] = useState([])
   const before = cursors.at(-1)
   const { currentData, isError, refetch } = portfolioApi.useFundingHistoryQuery({
@@ -13,13 +13,15 @@ export default function FundingHistory({ card, cards, renderRows, currency }) {
   const rows = currentData.items.map(row => ({
     id: row.reference, label: 'Top up', date: row.createdAt, amount: '+$' + currency(row.creditedCents),
   }))
-  const activations = (card ? [card] : cards).map(item => ({
+  const activations = (card ? [card] : cards).filter(item => item.activeSince).map(item => ({
     id: item.saleReference + '/' + item.cardNumber, label: 'Card activated', date: item.activeSince, amount: '—',
   }))
   return <>
-    {renderRows(rows)}
+    {timeline
+      ? renderRows(currentData.nextBefore ? rows : [...rows, ...activations].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)), null)
+      : renderRows(rows)}
     {before && <button onClick={() => setCursors(cursors.slice(0, -1))}>Newer top-ups</button>}
     {currentData.nextBefore && <button onClick={() => setCursors([...cursors, currentData.nextBefore])}>Older top-ups</button>}
-    {!before && renderRows(activations, 'Card activations')}
+    {!timeline && !before && renderRows(activations, 'Card activations')}
   </>
 }
