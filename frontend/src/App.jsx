@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { lazy } from 'react'
 import HomePage from './pages/HomePage.jsx'
 import CardsForIGamingPage from './pages/CardsForIGamingPage.jsx'
@@ -26,6 +26,16 @@ function AccountEntry({ signup = false }) {
   if (!signup && params.get('password') === '1') return <LoginPage />
   const intent = signup || params.get('intent') === 'signup' ? 'register' : 'login'
   return <LoginModalPreviewPage key={intent} intent={intent} />
+}
+
+function CardsEntry() {
+  const { search, hash } = useLocation()
+  const params = new URLSearchParams(search)
+  if (!params.has('invoice') && !params.has('buy') && (params.has('fund') || params.get('step') === 'network')) {
+    if (params.get('step') === 'network') params.delete('step')
+    return <Navigate replace to={{ pathname: '/dashboard/add-money', search: params.toString(), hash }} />
+  }
+  return import.meta.env.VITE_DESIGN_PREVIEW === true ? <DashboardCardsPage /> : <AccountPage page="cards" />
 }
 
 export default function App() {
@@ -131,7 +141,8 @@ export default function App() {
 
       <Route element={<RequireAuth />}>
         <Route path="/dashboard" element={import.meta.env.VITE_DESIGN_PREVIEW === true ? <DashboardHomePage /> : <AccountPage page="home" />} />
-        <Route path="/dashboard/cards" element={import.meta.env.VITE_DESIGN_PREVIEW === true ? <DashboardCardsPage /> : <AccountPage page="cards" />} />
+        <Route path="/dashboard/cards" element={<CardsEntry />} />
+        <Route path="/dashboard/add-money" element={import.meta.env.VITE_DESIGN_PREVIEW === true ? <DashboardHomePage fundingPreview /> : <AccountPage page="add-money" />} />
         <Route path="/dashboard/support" element={<DashboardSupportPage />} />
       </Route>
 

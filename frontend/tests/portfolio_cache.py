@@ -59,7 +59,7 @@ def check_cache(browser, dist, origin, width):
     # DOM .click() also exercises the mobile sidebar route without timing its menu animation.
     timings = []
     for _ in range(10):
-        for selector, text in [("section[aria-label='Total Balance'] a[href*='step=network']", 'Select the card'),
+        for selector, text in [("section[aria-label='Total Balance'] a[href='/dashboard/add-money']", 'Choose a card before adding money'),
                                ("nav a[href='/dashboard']", 'Total Balance')]:
             elapsed = page.evaluate("""async ([selector, text]) => {
               const start = performance.now()

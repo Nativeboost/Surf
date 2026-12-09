@@ -1,0 +1,19 @@
+.hero picture { mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent), linear-gradient(to bottom, transparent, black 8%, black 93%, transparent); mask-composite: intersect; }
+.hero picture img { display: block; width: 100%; height: auto; }
+.guides { width: min(1040px, calc(100% - 40px)); margin: 0 auto; padding: clamp(32px, 5vw, 76px) 0; }
+.guides h2 { margin: 0 0 24px; text-align: center; font-size: clamp(28px, 3vw, 40px); letter-spacing: -.04em; }
+.guides div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+.guides a { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--color-border); }
+.guides a span { color: var(--color-muted); }
+.guides a:hover { color: var(--color-purple); }
+@media (min-width: 1025px) {
+  section.hero { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); align-items: center;
+    gap: clamp(24px, 4vw, 68px); padding: clamp(40px, 5vw, 80px) max(32px, calc((100% - 1440px) / 2)); }
+  .hero > picture { position: static; grid-column: 2; grid-row: 1; width: 100%; }
+  .hero > div { width: 100%; grid-column: 1; grid-row: 1; }
+  .hero h1 > span { display: block; width: fit-content; }
+}
+@media (max-width: 767px) {
+  .guides div { grid-template-columns: 1fr; }
+  .hero [aria-label="Surf Card benefits"] { gap: 8px 12px; }
+}

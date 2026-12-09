@@ -1,10 +1,12 @@
-export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory }) {
+export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory, FirstCardPanel }) {
   const h = React.createElement;
   const { accessToken, user, withAccessToken } = useIdentity();
   const legacyToken = withAccessToken ? null : accessToken;
   const loc = useLocation();
   const query = new URLSearchParams(loc.search);
   const shop = '/dashboard/cards';
+  const addMoney = Link ? '/dashboard/add-money' : shop + '?step=network';
+  const fundLink = card => (Link ? addMoney + '?' : shop + '?') + new URLSearchParams({fund:cardKey(card)});
   const login = '/dashboard/email-code?next=dashboard';
   const [legacyAccount, setAccount] = React.useState(null);
   const account = portfolio ? portfolio.currentData : legacyAccount;
@@ -23,7 +25,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   const settled = React.useRef(null);
   const invoiceId = query.get('invoice');
   const buy = query.get('buy');
-  const funding = query.has('fund') || query.get('step') === 'network';
+  const funding = page === 'add-money' || query.has('fund') || query.get('step') === 'network';
   const currency = cents => (cents / 100).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
   const cardKey = card => card.saleReference + '/' + card.cardNumber;
   const routeLink = (href, className, ...children) => Link && !href.startsWith('#')
@@ -135,7 +137,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   const area = (title,...nodes) => h('section',{className:C.methodCard},h('h2',{className:C.methodCard__title},title),...nodes);
   const row = (label,value) => h('div',{className:C.invoiceMeta},h('span',null,label),h('strong',null,value));
   const summary = (name, sub, valueLabel, value, note) => h('aside',{className:C.summaryCard},
-    h('div',{className:C.summaryCard__visual},h('img',{src:'/images/pricing-physical.png',alt:'Surf Card'})),
+    h('div',{className:C.summaryCard__visual},h('img',{src:Link ? (name==='Virtual Card' ? '/images/card-virtual.webp' : '/images/card-wallet.webp') : '/images/pricing-physical.png',alt:''})),
     h('h2',{className:C.summaryCard__title},name),h('p',{className:C.summaryCard__meta},sub),
     h('div',{className:C.summaryCard__fee},h('span',null,valueLabel),h('strong',null,value)),
     note && h('p',{className:C.summaryCard__note},note),
@@ -165,7 +167,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         h('p',{className:H.walletBox__links},h('span',null,'Apple Wallet'),' · ',h('span',null,'Google Wallet')),
         h('p',{className:H.walletBox__hint},'Wallet provisioning becomes available when the issuer is connected.'),
         h('button',{...offline,className:H.walletBox__btn},'Get code')),
-      h('div',{className:H.quickActions},link('Top up',shop+'?fund='+encodeURIComponent(cardKey(card)),H.quickBtn),
+      h('div',{className:H.quickActions},link('Top up',fundLink(card),H.quickBtn),
         h('button',{...offline,className:H.quickBtn},'Freeze card'),
         FundingHistory ? h('button',{type:'button',className:H.quickBtn,'aria-expanded':activityCard===cardKey(card),onClick:()=>setActivityCard(activityCard===cardKey(card)?null:cardKey(card))},'Activity') : link('Activity','#'+activityId,H.quickBtn),
         h('button',{...offline,className:H.quickBtn+' '+H['quickBtn--danger']},'Deactivate')),
@@ -201,19 +203,25 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         onClick:()=>setShowActivity(Boolean(index))},label))),
       h('section',{className:H.balanceCard,'aria-label':'Total Balance'},
         h('p',{className:H.balanceCard__label},'Total Balance'),h('p',{className:H.balanceCard__amount},currency(account.balanceCents),' ',h('span',null,'USD')),
-        updatedAt && h('small',null,'Updated '+updatedAt),
         h('p',{className:H.balanceCard__sub},cards.length+' '+(cards.length===1?'card':'cards')),
-        h('div',{className:H.balanceCard__actions},iconLink('Get a card','card',shop),iconLink('Add money','wallet',shop+'?step=network'),
+        h('div',{className:H.balanceCard__actions},iconLink('Get a card','card',shop),iconLink('Add money','wallet',addMoney),
           h('button',{type:'button',className:H.actionCircle,'aria-expanded':showActivity,onClick:()=>setShowActivity(v=>!v)},
             h('span',{className:H.actionCircle__icon},h(Icon,{name:'repeat',size:20})),h('span',null,'Activity')))),
       showActivity && (cards.length && FundingHistory ? h(FundingHistory,{cards,currency,renderRows:activityRows}) : cards.length ? activityRows(cards.flatMap(transactions).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))) : h('p',null,'No transactions yet.')),
-      showActivity ? null : cards.length ? cardList(cards) : h('section',{className:H.emptyState},h('img',{src:'/images/cta-cards-overlay.png',alt:'Surf Card virtual and physical cards',className:H.emptyState__cards}),
+      showActivity ? null : cards.length ? cardList(cards) : FirstCardPanel ? h(FirstCardPanel) : h('section',{className:H.emptyState},h('img',{src:'/images/cta-cards-overlay.png',alt:'Surf Card virtual and physical cards',className:H.emptyState__cards}),
         h('h2',{className:H.emptyState__title},'Get your first card'),h('p',{className:H.emptyState__text},link('Get a card to start paying with Surf Card.',shop,H.quickBtn))));
   }
   function topup() {
     const cards=account.cards;
     const card = query.has('fund') ? cards.find(c=>cardKey(c)===query.get('fund')) : cards.length===1 ? cards[0] : null;
-    if (!card) return h(React.Fragment,null,header('Add money','Select the card you want to top up.'),cards.length ? cardList(cards) : link('Get a new card',shop+'?step=plans',H.quickBtn));
+    if (!card) {
+      const message = cards.length ? 'Select the card you want to top up.' : 'Choose a card before adding money.';
+      const choices = cards.length
+        ? h('div',{className:H.fundingChoices},cards.map(c => h('div',{key:cardKey(c)},
+            link(c.productName+' · Card '+c.cardNumber+' · $'+currency(c.balanceCents),fundLink(c),H.fundingChoice))))
+        : FirstCardPanel ? h(FirstCardPanel) : link('Get a new card',shop+'?step=plans',H.quickBtn);
+      return h(React.Fragment,null,header('Add money',message),choices);
+    }
     const parts = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(amount.trim());
     const cents = parts ? Number(parts[1])*100 + Number((parts[2] || '').padEnd(2,'0')) : 0;
     let amountError = '';
@@ -233,7 +241,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
           act(busy?'Processing…':'Confirm simulated top up',async()=>{
             const saved=await submitOnce('fund',{saleReference:card.saleReference,cardNumber:card.cardNumber,grossCents:cents,retailBps:card.retailBps});
             onAccountChanged?.();
-            go(shop+'?funded='+encodeURIComponent(saved.reference));
+            go((Link ? addMoney : shop)+'?funded='+encodeURIComponent(saved.reference));
           },clsBtn,!valid || cents<=fee))));
   }
   function checkout() {
@@ -308,10 +316,11 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       owned)});
   }
   let content = null;
-  if (account) content = page==='cards' && (invoiceId||buy) ? checkout() : page==='cards' && funding ? topup() : home();
+  if (account) content = page==='cards' && (invoiceId||buy) ? checkout() : funding ? topup() : home();
   return h(Shell,null,h('div',{'data-surf-account':true},
     error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
-    !account && !error && h('p',{role:'status'},'Loading your account…'),
+    !account && !error && h('div',{className:H.loadingPanel,role:'status'},
+      h('span',{className:H.loadingSkeleton,'aria-hidden':true}),h('p',null,'Loading your account…')),
     query.has('funded') && account?.lastFundingReference===query.get('funded') && h('p',{role:'status'},'Top up recorded. Your card balance is up to date.'),
     content));
 }

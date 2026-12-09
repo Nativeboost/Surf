@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import FirstCardPanel from '../components/FirstCardPanel.jsx'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import Icon from '../components/Icon.jsx'
 import styles from './DashboardHomePage.module.css'
@@ -22,10 +23,18 @@ const initialCards = [
   { id: '4', name: 'Travel', last4: '2963', balance: '$890.42', theme: 'dark' },
 ]
 
-export default function DashboardHomePage() {
+export default function DashboardHomePage({ fundingPreview = false }) {
   const [isEmpty, setIsEmpty] = useState(false)
   const [expandedId, setExpandedId] = useState('2')
   const [showRequisite, setShowRequisite] = useState(false)
+
+  if (fundingPreview) return (
+    <DashboardLayout>
+      <h1>Add money</h1>
+      <p>Select the card you want to top up.</p>
+      <FirstCardPanel />
+    </DashboardLayout>
+  )
 
   return (
     <DashboardLayout>
@@ -59,7 +68,7 @@ export default function DashboardHomePage() {
             <span className={styles.actionCircle__icon}><Icon name="card" size={20} /></span>
             <span>Get a card</span>
           </Link>
-          <Link className={styles.actionCircle} to="/dashboard/cards?step=network">
+          <Link className={styles.actionCircle} to="/dashboard/add-money">
             <span className={styles.actionCircle__icon}><Icon name="wallet" size={20} /></span>
             <span>Add money</span>
           </Link>
@@ -71,15 +80,7 @@ export default function DashboardHomePage() {
       </section>
 
       {isEmpty ? (
-        <section className={styles.emptyState}>
-          <img
-            className={styles.emptyState__cards}
-            src="/images/cta-cards-overlay.png"
-            alt="Surf Card virtual and physical cards"
-          />
-          <h2 className={styles.emptyState__title}>Get your first card</h2>
-          <p className={styles.emptyState__text}>Get a card to start paying with Surf Card.</p>
-        </section>
+        <FirstCardPanel />
       ) : (
         <section className={styles.cardsPanel} aria-label="Your cards">
           <h2 className={styles.cardsPanel__title}>Cards</h2>
@@ -134,7 +135,7 @@ export default function DashboardHomePage() {
                       </div>
 
                       <div className={styles.quickActions}>
-                        <Link to="/dashboard/cards?step=network" className={styles.quickBtn}>Top up</Link>
+                        <Link to="/dashboard/add-money" className={styles.quickBtn}>Top up</Link>
                         <button type="button" className={styles.quickBtn}>Freeze card</button>
                         <button type="button" className={styles.quickBtn}>Activity</button>
                         <button type="button" className={`${styles.quickBtn} ${styles['quickBtn--danger']}`}>
