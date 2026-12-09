@@ -126,9 +126,9 @@ export default function DashboardLayout({ children }) {
             <img src="/images/surf-card-mark.png" alt="" width="30" height="30" />
             <span><strong>Surf</strong> Card</span>
           </Link>
-          <Link className={styles.mobileSupport} to="/dashboard/support" aria-label="Support">
+          <a className={styles.mobileSupport} href="https://t.me/surf_card" target="_blank" rel="noopener noreferrer" aria-label="Chat with Surf support on Telegram">
             <Icon name="support" size={20} />
-          </Link>
+          </a>
         </header>
         <main className={styles.content}>{children}</main>
       </div>

@@ -1,4 +1,4 @@
-export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory, FirstCardPanel, readOnlyFunding = false }) {
+export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory, FirstCardPanel, CardPlans, readOnlyFunding = false }) {
   const h = React.createElement;
   const { accessToken, user, withAccessToken } = useIdentity();
   const legacyToken = withAccessToken ? null : accessToken;
@@ -144,7 +144,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     link('← Back to cards',shop,C.backBtn));
   const iconLink = (text,name,href) => routeLink(href,H.actionCircle,h('span',{className:H.actionCircle__icon},h(Icon,{name,size:20})),h('span',null,text));
   const [openCard, setOpenCard] = React.useState(undefined);
-  const [showActivity, setShowActivity] = React.useState(false);
+  const [homeTab, setHomeTab] = React.useState('Overview');
+  const showActivity = homeTab === 'Activity';
   const transactions = card => [
     ...(account.fundingHistory ?? []).filter(r => r.saleReference === card.saleReference && r.cardNumber === card.cardNumber)
       .map(r => ({id:r.reference, label:'Top up', date:r.createdAt, amount:'+$'+currency(r.creditedCents)})),
@@ -167,8 +168,14 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         h('p',{className:H.walletBox__links},h('span',null,'Apple Wallet'),' · ',h('span',null,'Google Wallet')),
         h('p',{className:H.walletBox__hint},'Wallet provisioning becomes available when the issuer is connected.'),
         h('button',{...offline,className:H.walletBox__btn},'Get code')),
-      h('div',{className:H.quickActions},link('Top up',fundLink(card),H.quickBtn),
-        h('button',{...offline,className:H.quickBtn},'Freeze card'),
+      h('div',{className:H.quickActions},card.status === 'frozen' ? h('button',{type:'button',disabled:true,className:H.quickBtn},'Top up') : link('Top up',fundLink(card),H.quickBtn),
+        act(card.status === 'frozen' ? 'Activate card' : 'Freeze card', async () => {
+          const status = card.status === 'frozen' ? 'active' : 'frozen';
+          const result = await api('card-status', {saleReference:card.saleReference,cardNumber:card.cardNumber,status});
+          if (result.status !== status) throw new Error('Could not confirm card status. Refresh your cards.');
+          onAccountChanged?.();
+          retry();
+        }, H.quickBtn, !card.status),
         FundingHistory ? h('button',{type:'button',className:H.quickBtn,'aria-expanded':activityCard===cardKey(card),onClick:()=>setActivityCard(activityCard===cardKey(card)?null:cardKey(card))},'Activity') : link('Activity','#'+activityId,H.quickBtn),
         h('button',{...offline,className:H.quickBtn+' '+H['quickBtn--danger']},'Deactivate')),
       h('div',{className:H.requisiteBox},h('div',{className:H.requisiteBox__head},h('span',null,'Requisite'),
@@ -189,7 +196,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
           h('button',{type:'button',className:H.cardRow__header,'aria-expanded':expanded,onClick:()=>setOpenCard(expanded?null:key)},
             h('div',{className:H.cardRow__left},h('span',{className:H.miniCard+' '+H[index%2?'miniCard--dark':'miniCard--blue']},'Surf'),
               h('div',null,h('p',{className:H.cardRow__name},card.productName),
-                h('p',{className:H.cardRow__meta},'Sandbox · ',h('span',{className:H.activeBadge},'• Active')))),
+                h('p',{className:H.cardRow__meta},'Sandbox · ',h('span',{className:card.status === 'frozen' ? H.frozenBadge : H.activeBadge},card.status === 'frozen' ? 'Frozen' : '• Active')))),
             h('div',{className:H.cardRow__right},h('div',null,h('p',{className:H.cardRow__balance},'$'+currency(card.balanceCents)),h('p',{className:H.cardRow__balanceLabel},'Balance')),h(Icon,{name:'chevron',size:18}))),
           expanded && cardDetails(card));
       })));
@@ -197,19 +204,31 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   function home() {
     const cards=account.cards;
     return h(React.Fragment,null,
-      h('div',{className:H.stateSwitch},['Overview','Activity'].map((label,index)=>h('button',{
-        key:label,type:'button','aria-pressed':showActivity===Boolean(index),
-        className:H.stateBtn+(showActivity===Boolean(index)?' '+H['stateBtn--active']:''),
-        onClick:()=>setShowActivity(Boolean(index))},label))),
+      h('div',{className:H.stateSwitch},['Overview','Active'].map(label=>h('button',{
+        key:label,type:'button','aria-pressed':homeTab===label,
+        className:H.stateBtn+(homeTab===label?' '+H['stateBtn--active']:''),
+        onClick:()=>setHomeTab(label)},label))),
+      homeTab === 'Active' ? h(React.Fragment,null,
+        h('section',{className:H.cardsPanel,'aria-label':'My cards'},
+          h('h2',{className:H.cardsPanel__title},'My cards'),
+          cards.length ? h('div',{className:H.cardRail},cards.map(card => h('button',{
+            key:cardKey(card),type:'button',className:H.cardTile,'aria-pressed':cardKey(card)===(openCard??cardKey(cards[0])),
+            onClick:()=>setOpenCard(cardKey(card))},
+            h('img',{src:card.slug==='apple-google-pay'||card.productName==='Apple & Google Pay'?'/images/card-wallet.webp':'/images/card-virtual.webp',alt:''}),
+            h('strong',null,card.productName),h('span',null,'Card '+card.cardNumber+' · $'+currency(card.balanceCents)),
+            h('small',null,card.status==='frozen'?'Sandbox · Frozen':'Sandbox · Active')))) :
+            h('p',{className:H.emptyState__text},'Choose a plan below. Your card activates after payment confirmation.'),
+          cards.length > 0 && cardDetails(cards.find(c=>cardKey(c)===openCard)??cards[0])),
+        CardPlans ? h('section',null,h('h2',{className:H.cardsPanel__title},'Card plans'),h(CardPlans)) : link('View card plans',shop,H.quickBtn)) : h(React.Fragment,null,
       h('section',{className:H.balanceCard,'aria-label':'Total Balance'},
         h('p',{className:H.balanceCard__label},'Total Balance'),h('p',{className:H.balanceCard__amount},currency(account.balanceCents),' ',h('span',null,'USD')),
         h('p',{className:H.balanceCard__sub},cards.length+' '+(cards.length===1?'card':'cards')),
         h('div',{className:H.balanceCard__actions},iconLink('Get a card','card',shop),iconLink('Add money','wallet',addMoney),
-          h('button',{type:'button',className:H.actionCircle,'aria-expanded':showActivity,onClick:()=>setShowActivity(v=>!v)},
+          h('button',{type:'button',className:H.actionCircle,'aria-expanded':showActivity,onClick:()=>setHomeTab(showActivity?'Overview':'Activity')},
             h('span',{className:H.actionCircle__icon},h(Icon,{name:'repeat',size:20})),h('span',null,'Activity')))),
       showActivity && (cards.length && FundingHistory ? h(FundingHistory,{cards,currency,renderRows:activityRows}) : cards.length ? activityRows(cards.flatMap(transactions).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))) : h('p',null,'No transactions yet.')),
       showActivity ? null : cards.length ? cardList(cards) : FirstCardPanel ? h(FirstCardPanel) : h('section',{className:H.emptyState},h('img',{src:'/images/cta-cards-overlay.png',alt:'Surf Card virtual and physical cards',className:H.emptyState__cards}),
-        h('h2',{className:H.emptyState__title},'Get your first card'),h('p',{className:H.emptyState__text},link('Get a card to start paying with Surf Card.',shop,H.quickBtn))));
+        h('h2',{className:H.emptyState__title},'Get your first card'),h('p',{className:H.emptyState__text},link('Get a card to start paying with Surf Card.',shop,H.quickBtn)))));
   }
   function topup() {
     const cards=account.cards;
@@ -222,6 +241,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         : FirstCardPanel ? h(FirstCardPanel) : link('Get a new card',shop+'?step=plans',H.quickBtn);
       return h(React.Fragment,null,header('Add money',message),choices);
     }
+    if (card.status === 'frozen') return area('Card frozen',link('Manage card',shop+'#owned-cards',H.quickBtn));
     const parts = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(amount.trim());
     const cents = parts ? Number(parts[1])*100 + Number((parts[2] || '').padEnd(2,'0')) : 0;
     let amountError = '';

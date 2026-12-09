@@ -32,7 +32,7 @@ export async function portfolio(app: Core.Strapi, buyer: Buyer, summary = false)
   const owner = { accountSubject: buyer.subject };
   const [orders, funding, rates, catalog] = await Promise.all([
     app.db.query(sales).findMany({ where: { ...owner, paidAt: { $notNull: true } }, orderBy: { id: 'desc' },
-      select: ['reference','productName','quantity','totalCents','paidAt'], populate: { product: { select: ['slug'] } } }),
+      select: ['reference','productName','quantity','totalCents','paidAt','frozenCardNumbers'], populate: { product: { select: ['slug'] } } }),
     summary
       ? app.db.connection.from(app.db.connection(app.db.metadata.get(topups).tableName)
           .where('account_subject', buyer.subject)
@@ -53,6 +53,7 @@ export async function portfolio(app: Core.Strapi, buyer: Buyer, summary = false)
     const rate = rates.find(r => tariffs[r.purpose as keyof typeof tariffs].slug === order.product?.slug);
     return Array.from({length: order.quantity}, (_, i) => ({
       saleReference: order.reference, cardNumber: i + 1, productName: order.productName,
+      status: (order.frozenCardNumbers ?? []).includes(i + 1) ? 'frozen' : 'active',
       slug: order.product?.slug, activeSince: order.paidAt,
       balanceCents: balances.get(order.reference + '/' + (i + 1)) ?? 0,
       retailBps: rate?.retailBps ?? null,
@@ -65,6 +66,24 @@ export async function portfolio(app: Core.Strapi, buyer: Buyer, summary = false)
     ({reference,saleReference,cardNumber,creditedCents,createdAt}));
   return { ...snapshot, fundingHistory,
     issuanceRevenueCents: orders.reduce((sum,o) => sum+o.totalCents,0) };
+}
+
+export async function setSandboxCardStatus(app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>) {
+  const { saleReference, cardNumber, status } = input;
+  if (typeof saleReference !== 'string' || !/^[0-9a-f-]{36}$/.test(saleReference) ||
+      typeof cardNumber !== 'number' || !Number.isSafeInteger(cardNumber) || cardNumber < 1 ||
+      (status !== 'frozen' && status !== 'active')) throw invalid();
+  return app.db.transaction(async ({ trx }) => {
+    if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082346, hashtext(?))', [saleReference]);
+    const store = app.db.query(sales);
+    const sale = await store.findOne({ where: { reference: saleReference, accountSubject: buyer.subject, paidAt: { $notNull: true } } });
+    if (!sale || cardNumber > sale.quantity) return null;
+    const frozen = new Set<number>(sale.frozenCardNumbers ?? []);
+    if (status === 'frozen') frozen.add(cardNumber);
+    else frozen.delete(cardNumber);
+    await store.update({ where: { id: sale.id }, data: { frozenCardNumbers: Array.from(frozen) } });
+    return { status };
+  });
 }
 
 const fundingReference = (buyer: Buyer, nonce: string) =>
@@ -87,6 +106,7 @@ export async function simulateFunding(app: Core.Strapi, buyer: Buyer, input: Rec
   const reference = fundingReference(buyer,nonce);
   return app.db.transaction(async ({trx}) => {
     if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082345, hashtext(?))',[reference]);
+    if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082346, hashtext(?))', [saleReference]);
     const sale = await app.db.query(sales).findOne({where:{reference:saleReference,accountSubject:buyer.subject,paidAt:{$notNull:true}},
       populate:{product:{select:['slug']}}});
     if (!sale || cardNumber > sale.quantity) return null;
@@ -96,6 +116,7 @@ export async function simulateFunding(app: Core.Strapi, buyer: Buyer, input: Rec
       if (prior.grossCents !== grossCents || prior.saleReference !== saleReference || prior.cardNumber !== cardNumber || prior.retailBps !== retailBps) throw invalid();
       return prior;
     }
+    if ((sale.frozenCardNumbers ?? []).includes(cardNumber)) throw invalid();
     const rates = await listTopUpTariffs(app,false);
     const rate = rates.find(r => tariffs[r.purpose as keyof typeof tariffs].slug === sale.product?.slug);
     if (!rate || rate.retailBps !== retailBps) throw invalid();

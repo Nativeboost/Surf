@@ -5,7 +5,7 @@ import styles from './DashboardSupportPage.module.css'
 const faqs = [
   ['How to top up my card?', 'On Home, select Add money and choose the asset and network. Use the same network in your sending wallet.', 'wallet'],
   ['How to add a card to Apple Pay?', 'For Apple Pay or Google Pay, use the Apple & Google Pay card. Open it in your dashboard, select Get code, then add it in Apple Wallet or Google Wallet and choose Email to verify.', 'card'],
-  ['How to freeze or unfreeze my card?', 'Open your card on Home and choose Freeze card to pause new payments. To resume payments, open the same card and choose Unfreeze card.', 'shield'],
+  ['How to freeze or unfreeze my card?', 'Open your card on Home and choose Freeze card to pause new payments. To resume payments, open the same card and choose Activate card.', 'shield'],
   ['What billing address to enter?', 'Contact Surf Card support to confirm which billing address to enter at checkout.', 'globe'],
 ]
 
@@ -16,26 +16,24 @@ export default function DashboardSupportPage() {
 
       <div className={styles.contactGrid}>
         <article className={styles.contactCard}>
-          <span className={styles.contactCard__icon}><Icon name="list" size={20} /></span>
+          <span className={styles.contactCard__icon}><Icon name="support" size={20} /></span>
           <h2>Email us</h2>
-          <p>Email us for general queries, including marketing and partnership opportunities.</p>
-          <span className={styles.contactCard__label}>Sales</span>
-          <strong>hello@surfbank.co</strong>
+          <p>Email our team for help with your account or card.</p>
+          <a href="mailto:support@surf.cards"><strong>support@surf.cards</strong></a>
         </article>
 
         <article className={styles.contactCard}>
-          <span className={styles.contactCard__icon}><Icon name="globe" size={20} /></span>
-          <h2>Call us</h2>
-          <p>Call us to speak to a member of our team. We are always happy to help.</p>
-          <span className={styles.contactCard__label}>Office</span>
-          <strong>+1 006 920 70 88</strong>
+          <span className={styles.contactCard__icon}><Icon name="mail" size={20} /></span>
+          <h2>Telegram</h2>
+          <p>Message our support team on Telegram.</p>
+          <a href="https://t.me/surf_card" target="_blank" rel="noopener noreferrer"><strong>@surf_card</strong></a>
         </article>
 
         <article className={styles.contactCard}>
           <span className={styles.contactCard__icon}><Icon name="sparkle" size={20} /></span>
           <h2>Support</h2>
-          <p>Check our helpful resources, FAQs and sales tools.</p>
-          <button type="button" className={styles.supportBtn}>Support center</button>
+          <p>Need a hand? Start a chat with Surf Card support.</p>
+          <a className={styles.supportBtn} href="https://t.me/surf_card" target="_blank" rel="noopener noreferrer">Open Telegram</a>
         </article>
       </div>
 
