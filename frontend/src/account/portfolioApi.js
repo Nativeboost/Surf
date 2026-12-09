@@ -27,8 +27,8 @@ export const portfolioApi = createApi({
         // Older servers also return a full ledger. Keep just the dashboard fields.
         const { cards, catalog, balanceCents, lastFundingReference } = data
         return { data: {
-          cards: cards.map(({saleReference, cardNumber, productName, slug, activeSince, status, balanceCents, retailBps}) =>
-            ({saleReference, cardNumber, productName, slug, activeSince, status, balanceCents, retailBps})),
+          cards: cards.map(({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps}) =>
+            ({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps})),
           catalog: catalog.map(({slug, name, priceUsd}) => ({slug, name, priceUsd})),
           balanceCents, lastFundingReference,
           ...(Array.isArray(data.liveCards) ? {liveCards:data.liveCards.map(({reference,productName,last4,network,status,providerMode,origin,cardId}) => ({reference,productName,last4,network,status,providerMode,origin,cardId}))} : {}),

@@ -6,7 +6,7 @@ import type { Core } from '@strapi/strapi';
 import { createHmac } from 'node:crypto';
 import { errors } from '@strapi/utils';
 import { customerInvoice, checkoutLink } from '../finance/customer-invoice';
-import { fundingStatus, fundingHistory, portfolio, setSandboxCardStatus, simulateFunding } from './cards';
+import { fundingStatus, fundingHistory, portfolio, renameCard, setSandboxCardStatus, simulateFunding } from './cards';
 import { openTestSale, settleTestSale } from '../finance/sales';
 
 export interface Buyer {
@@ -45,6 +45,7 @@ export async function accountInvoices(
   if (action === 'live-tron') return createLiveDeposit(app,buyer,input);
   if (action === 'view' && typeof input.reference === 'string' && /^live-[0-9a-f]{32}$/.test(input.reference))
     return liveInvoice(app,buyer,input.reference);
+  if (action === 'card-name') return renameCard(app, buyer, input);
   if (action === 'card-status') return setSandboxCardStatus(app, buyer, input);
   if (action === 'fund') return simulateFunding(app, buyer, input);
   const store = app.db.query(uid);

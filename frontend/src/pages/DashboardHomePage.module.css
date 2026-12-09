@@ -639,3 +639,14 @@
 .rowFund:hover {text-decoration:underline}
 
 .balanceCard__amount, .cardRow__balance, .carouselCard strong { font-variant-numeric: tabular-nums; }
+
+.namedFundingRow { position: relative; --pad:clamp(12px,3vw,20px); --art:clamp(52px,17vw,88px); --gap:clamp(7px,2vw,16px); }
+.namedFundingRow .fundingIdentity { align-self: start; padding-top: 2px; }
+.namePencil { display:inline-flex; align-items:center; gap:5px; min-height:28px; max-width:100%; padding:2px 5px; background:transparent; color:#6147be; font:inherit; font-size:13px; overflow-wrap:anywhere; text-align:left; cursor:pointer; }
+.namePencil svg { flex:none; }
+.namedFundingRow .namePencil { margin:0 var(--pad) 8px calc(var(--pad) + var(--art) + var(--gap)); }
+.namedFundingRow { background:white; border:1px solid #e2e2ee; border-radius:18px; }
+.namedFundingRow .fundingChoice { border:0; box-shadow:none; padding-bottom:4px; }
+.nameEditor { display:flex; flex-wrap:wrap; gap:6px; padding:10px; align-items:center; }
+.nameEditor input { flex:1 1 120px; min-width:0; width:100%; padding:9px; border:1px solid #c9c4db; border-radius:8px; font-size:16px; }
+.nameEditor button { padding:9px; border-radius:8px; background:#efebff; color:#4f388e; cursor:pointer; }

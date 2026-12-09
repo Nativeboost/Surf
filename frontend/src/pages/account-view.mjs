@@ -371,7 +371,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
             h('span',{className:H.carouselName},card.productName),
             h('strong',{className:H.flipBalance},hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),
             h('span',{className:H.flipIdentifier},card.status==='frozen' && 'Frozen · ',
-              card.last4 ? '•••• '+card.last4 : 'Card '+card.cardNumber),
+              card.nickname || (card.last4 ? '•••• '+card.last4 : 'Card '+card.cardNumber)),
             h('img',{className:H.flipNetwork,src:'/images/visa-white.svg',alt:'Visa'})),
           h('span',{className:H.flipBack,'aria-hidden':!flipped,id:descriptionId},
             flipped && h(React.Fragment,null,
@@ -435,6 +435,27 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       showActivity ? null : cards.length ? (mobile ? mobileCards(cards) : cardList(cards)) : account.liveCards?.length ? null : FirstCardPanel ? h(FirstCardPanel) : h('section',{className:H.emptyState},h('img',{src:'/images/cta-cards-overlay.png',alt:'Surf Card virtual and physical cards',className:H.emptyState__cards}),
         h('h2',{className:H.emptyState__title},'Get your first card'),h('p',{className:H.emptyState__text},link('Get a card to start paying with Surf Card.',shop,H.quickBtn)))));
   }
+  const [editingName, setEditingName] = React.useState(null);
+  const [draftName, setDraftName] = React.useState('');
+  function nameEditor(card) {
+    const key = cardKey(card);
+    if (editingName !== key) return h('button',{type:'button',className:H.namePencil,
+      'aria-label':'Rename '+(card.nickname || card.productName), onClick:()=>{
+        setDraftName(card.nickname || ''); setEditingName(key);
+      }},h(Icon,{name:'pencil',size:16}),card.nickname || null);
+    return h('form',{className:H.nameEditor,onSubmit:event=>{
+      event.preventDefault();
+      if (busy) return;
+      run(async ()=>{
+        await api('card-name',{saleReference:card.saleReference,cardNumber:card.cardNumber,nickname:draftName.trim()});
+        onAccountChanged?.(); retry(); setEditingName(null);
+      });
+    }}, h('input',{type:'text','aria-label':'Card name',placeholder:'Card name',autoFocus:true,
+      value:draftName,maxLength:40,disabled:busy,onChange:event=>setDraftName(event.target.value),
+      onKeyDown:event=>{if(event.key==='Escape' && !busy)setEditingName(null)}}),
+      h('button',{type:'submit',disabled:busy},'Save'),
+      h('button',{type:'button',disabled:busy,onClick:()=>setEditingName(null)},'Cancel'));
+  }
   function topup() {
     const cards=account.cards;
     const card = query.has('fund') ? cards.find(c=>cardKey(c)===query.get('fund')) : cards.length===1 ? cards[0] : null;
@@ -442,13 +463,13 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       const message = cards.length ? 'Select the card you want to top up.' : 'Choose a card before adding money.';
       const choices = cards.length
         ? h('ul',{className:H.fundingChoices,'aria-label':'Choose a card to top up'},cards.map(c =>
-            h('li',{key:cardKey(c)},routeLink(fundLink(c),H.fundingChoice,
+            h('li',{key:cardKey(c),className:H.namedFundingRow},routeLink(fundLink(c),H.fundingChoice,
               h('img',{src:cardArtwork(c),alt:'',width:88,height:56}),
               h('span',{className:H.fundingIdentity},h('strong',null,c.productName),
-                h('small',null,(c.last4 ? '•••• '+c.last4 : 'Card '+c.cardNumber)+(c.status==='frozen'?' · Frozen':''))),
+                c.status==='frozen' && h('small',null,'Frozen')),
               h('span',{className:H.fundingBalance},h('small',null,'Balance'),
                 h('strong',null,hiddenAmounts?'••••••':'$'+currency(c.balanceCents))),
-              h(Icon,{name:'chevron',size:16})))))
+              h(Icon,{name:'chevron',size:16})),nameEditor(c))))
         : account.liveCards?.length ? null : FirstCardPanel ? h(FirstCardPanel) : link('Get a new card',shop+'?step=plans',H.quickBtn);
       return h(React.Fragment,null,header('Add money',message),choices);
     }
@@ -462,7 +483,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     const fee = valid ? Math.floor((cents*card.retailBps+5000)/10000) : 0;
     return h(React.Fragment,null,header('Top up','Add simulated USDT to your active card.',
       link('← Back to cards',shop,C.backLink)),
-      h('div',{className:C.grid},summary(card.productName,'Active · Sandbox','Card balance','$'+currency(card.balanceCents)),
+      h('div',{className:C.grid},summary(card.productName,'Active · Sandbox','Card balance','$'+currency(card.balanceCents),null,nameEditor(card)),
         area('Top up with USDT',h('label',{className:C.addressLabel},'Amount in USDT',
           h('input',{className:'surf-funding-amount',type:'text',inputMode:'decimal',placeholder:'0.00',value:amount,onChange:e=>setAmount(e.target.value),
             'aria-invalid':Boolean(amountError),'aria-describedby':amountError?'funding-amount-error':undefined})),

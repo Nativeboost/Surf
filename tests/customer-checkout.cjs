@@ -217,6 +217,12 @@ async function main() {
       assert.equal((await api(a,'fund',{...topUp,cardNumber:2})).status,404);
       assert.equal((await api(a,'fund',{...topUp,retailBps:100})).status,422);
       const control = {saleReference:first.reference, cardNumber:1, status:'frozen'};
+      const name = {...control, nickname:'Travel'};
+      assert.equal((await api(b,'card-name',name)).status,404);
+      assert.equal((await receipt(a,'card-name',name)).nickname,'Travel');
+      assert.equal((await wallet(a)).cards[0].nickname,'Travel');
+      assert.equal((await api(a,'card-name',{...name,nickname:'x'.repeat(41)})).status,422);
+      assert.equal((await receipt(a,'card-name',{...name,nickname:''})).nickname,'');
       assert.equal((await api(b,'card-status',control)).status,404);
       assert.equal((await api(a,'card-status',{...control,cardNumber:2})).status,404);
       assert.equal((await receipt(a,'card-status',control)).status,'frozen');
