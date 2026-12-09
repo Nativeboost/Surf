@@ -1,4 +1,5 @@
 import styles from './CardsForIGamingPage.module.css'
+import ServiceFan from '../components/ServiceFan.jsx'
 import Navbar from '../components/Navbar.jsx'
 import Footer from '../components/Footer.jsx'
 import {
@@ -8,7 +9,6 @@ import {
   PricingSection,
   FeesSection,
   StepsSection,
-  BrandStrip,
   ReviewsSection,
   FAQSection,
   CTASection,
@@ -40,13 +40,7 @@ export default function CardsForIGamingPage() {
         <PricingSection />
         <FeesSection />
         <StepsSection />
-        <div id="supported-sites">
-          <BrandStrip
-            src="/images/services-arc-igaming.png"
-            mobileSrc="/images/services-mobile-igaming.webp"
-            alt="Gaming services including PlayStation, Twitch, bet365, PokerStars, Steam, Epic Games and Discord"
-          />
-        </div>
+        <ServiceFan variant="igaming" id="supported-sites" />
         <ReviewsSection />
         <FAQSection />
         <section className={styles.guides} aria-labelledby="gaming-guides">

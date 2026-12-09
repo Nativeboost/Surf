@@ -1,3 +1,4 @@
+import ServiceFan from '../components/ServiceFan.jsx'
 import Navbar from '../components/Navbar.jsx'
 import Footer from '../components/Footer.jsx'
 import {
@@ -7,7 +8,6 @@ import {
   PricingSection,
   FeesSection,
   StepsSection,
-  BrandStrip,
   ReviewsSection,
   FAQSection,
   CTASection,
@@ -20,7 +20,7 @@ const defaultToasts = [
   { src: '/images/toast-meta-ads.png', alt: 'Meta Ads payment -$320.00', slot: 'br' },
 ]
 
-export default function ProductUseCasePage({ label, accent, description, secondaryText, arcSrc, mobileArcSrc, toasts = defaultToasts }) {
+export default function ProductUseCasePage({ label, accent, description, secondaryText, fanVariant, toasts = defaultToasts }) {
   return (
     <>
       <Navbar />
@@ -43,9 +43,7 @@ export default function ProductUseCasePage({ label, accent, description, seconda
         <PricingSection />
         <FeesSection />
         <StepsSection />
-        <div id="supported-services">
-          <BrandStrip src={arcSrc} mobileSrc={mobileArcSrc} alt={`Supported services for ${accent}`} />
-        </div>
+        <ServiceFan variant={fanVariant} id="supported-services" />
         <ReviewsSection />
         <FAQSection key={label} />
         <CTASection />

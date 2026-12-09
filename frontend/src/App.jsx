@@ -62,8 +62,7 @@ export default function App() {
             accent="AI tools"
             description="Pay for ChatGPT, Claude, Midjourney and any AI service with crypto. One card for every subscription and API bill, ready in 2 minutes."
             secondaryText="See supported tools"
-            arcSrc="/images/services-arc-ai.png"
-            mobileArcSrc="/images/services-mobile-ai.webp"
+            fanVariant="ai"
             toasts={[
               { src: '/images/toast-openai.png', alt: 'OpenAI API credits -$25.00', slot: 'tl' },
               { src: '/images/toast-midjourney.png', alt: 'Midjourney Monthly plan -$30.00', slot: 'tr' },
@@ -81,8 +80,7 @@ export default function App() {
             accent="ads"
             description="Run campaigns on Google, Meta and TikTok with crypto. A separate card for each ad account keeps budgets clear and payments stable."
             secondaryText="See ad platforms"
-            arcSrc="/images/services-arc-ads.png"
-            mobileArcSrc="/images/services-mobile-ads.webp"
+            fanVariant="ads"
             toasts={[
               { src: '/images/toast-ads-google.png', alt: 'Google Ads Campaign payment -$450.00', slot: 'tl' },
               { src: '/images/toast-ads-meta.png', alt: 'Meta Ads Ad account top-up -$320.00', slot: 'tr' },
@@ -100,7 +98,7 @@ export default function App() {
             accent="SaaS"
             description="Pay for Notion, Slack, AWS and every tool your team runs on. Crypto in, fiat out, with a clear limit for each service."
             secondaryText="See supported services"
-            arcSrc="/images/services-arc-saas.png"
+            fanVariant="saas"
             toasts={[
               { src: '/images/toast-saas-figma.png', alt: 'Figma Team plan -$72.00', slot: 'tl' },
               { src: '/images/toast-saas-notion.png', alt: 'Notion Workspace plan -$24.00', slot: 'tr' },
@@ -118,8 +116,7 @@ export default function App() {
             accent="subscriptions"
             description="Keep Netflix, Spotify, YouTube Premium and every recurring payment running on crypto. Set a limit and never get a surprise charge."
             secondaryText="See supported services"
-            arcSrc="/images/services-arc-subscriptions.png"
-            mobileArcSrc="/images/services-mobile-subscriptions.webp"
+            fanVariant="subscriptions"
             toasts={[
               { src: '/images/toast-sub-spotify.png', alt: 'Spotify Monthly plan -$11.99', slot: 'tl' },
               { src: '/images/toast-sub-netflix.png', alt: 'Netflix Subscription -$15.49', slot: 'tr' },

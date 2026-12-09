@@ -1,3 +1,4 @@
+import ServiceFan from '../components/ServiceFan.jsx'
 import Navbar from '../components/Navbar.jsx'
 import Footer from '../components/Footer.jsx'
 import {
@@ -7,7 +8,6 @@ import {
   PricingSection,
   FeesSection,
   StepsSection,
-  BrandStrip,
   ReviewsSection,
   FAQSection,
   CTASection,
@@ -40,7 +40,7 @@ export default function VirtualCardPage() {
         <PricingSection />
         <FeesSection />
         <StepsSection />
-        <BrandStrip mobileSrc="/images/services-mobile-virtual.webp" />
+        <ServiceFan variant="virtual" id="supported-services" />
         <ReviewsSection />
         <FAQSection />
         <CTASection />
