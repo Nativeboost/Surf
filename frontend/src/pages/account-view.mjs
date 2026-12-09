@@ -153,8 +153,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   }, [shownCard]);
   React.useEffect(() => {
     if (invoice?.state === 'paid' && invoiceId && page === 'cards') {
-      if (navigate) navigate(shop+'#owned-cards',{replace:true});
-      else window.location.replace(shop+'#owned-cards');
+      if (navigate) navigate('/dashboard',{replace:true});
+      else window.location.replace('/dashboard');
     }
   }, [invoice?.state,invoiceId,page,navigate]);
   const [openCard, setOpenCard] = React.useState(undefined);
@@ -333,7 +333,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
           h('span',null,sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
         h('div',{className:C.waitingBar,role:'status'},state==='paid'?'Payment confirmed · Active · Sandbox':awaiting?'Waiting for payment confirmation':state==='checking'?'Checking final blocks':'Invoice expired'),
         awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference;onAccountChanged?.();setReload(x=>x+1);},clsBtn),
-        state==='paid' && link('Open my cards',shop+'#owned-cards',C.backBtn));
+        state==='paid' && link('Go to Home','/dashboard',C.backBtn));
       body=h('div',{className:C.invoiceCol},selector,details);
     }
     const step=(label,active)=>h('span',{className:active?C['steps--active']:undefined},label);
