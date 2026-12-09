@@ -441,8 +441,14 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     if (!card) {
       const message = cards.length ? 'Select the card you want to top up.' : 'Choose a card before adding money.';
       const choices = cards.length
-        ? h('div',{className:H.fundingChoices},cards.map(c => h('div',{key:cardKey(c)},
-            link(c.productName+' · Card '+c.cardNumber+' · $'+currency(c.balanceCents),fundLink(c),H.fundingChoice))))
+        ? h('ul',{className:H.fundingChoices,'aria-label':'Choose a card to top up'},cards.map(c =>
+            h('li',{key:cardKey(c)},routeLink(fundLink(c),H.fundingChoice,
+              h('img',{src:cardArtwork(c),alt:'',width:88,height:56}),
+              h('span',{className:H.fundingIdentity},h('strong',null,c.productName),
+                h('small',null,(c.last4 ? '•••• '+c.last4 : 'Card '+c.cardNumber)+(c.status==='frozen'?' · Frozen':''))),
+              h('span',{className:H.fundingBalance},h('small',null,'Balance'),
+                h('strong',null,hiddenAmounts?'••••••':'$'+currency(c.balanceCents))),
+              h(Icon,{name:'chevron',size:16})))))
         : account.liveCards?.length ? null : FirstCardPanel ? h(FirstCardPanel) : link('Get a new card',shop+'?step=plans',H.quickBtn);
       return h(React.Fragment,null,header('Add money',message),choices);
     }

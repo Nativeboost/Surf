@@ -53,7 +53,8 @@ async function main() {
     const custody = await fetch(base+'/surf-finance/custody',{headers});
     assert.equal(custody.status,200);
     const ledger = await custody.json();
-    assert.equal(ledger.length,13);
+    assert.equal(ledger.length,14);
+    assert.ok(ledger.some(row=>row.chain==='BASE' && row.asset==='USDT'));
     assert.deepEqual(ledger.filter(r=>r.chain==='TRON').map(r=>r.asset),['USDT']);
     const deposit = await create('crypto-payment', {
       network: 'TRON',

@@ -29,6 +29,8 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
     const viewport = window.visualViewport
     if (!viewport) return
     const sync = () => {
+      overlay.current?.style.setProperty('--visible-width', viewport.width + 'px')
+      overlay.current?.style.setProperty('--visible-left', viewport.offsetLeft + 'px')
       overlay.current?.style.setProperty('--visible-height', viewport.height + 'px')
       overlay.current?.style.setProperty('--visible-top', viewport.offsetTop + 'px')
     }
