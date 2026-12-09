@@ -1,3 +1,4 @@
+import styles from './CardsForIGamingPage.module.css'
 import Navbar from '../components/Navbar.jsx'
 import Footer from '../components/Footer.jsx'
 import {
@@ -19,6 +20,7 @@ export default function CardsForIGamingPage() {
       <Navbar />
       <main>
         <Hero
+          className={styles.hero}
           label="CARDS FOR IGAMING"
           title="Crypto card"
           joiner="for"
@@ -29,12 +31,9 @@ export default function CardsForIGamingPage() {
           secondaryText="See supported sites"
           secondaryHref="#supported-sites"
           promises={['No KYC', 'Bank-grade security', 'Crypto & Fiat']}
-          toasts={[
-            { src: '/images/toast-bet365.png', alt: 'bet365 Sportsbook payment -$75.00', slot: 'tl' },
-            { src: '/images/toast-pokerstars.png', alt: 'PokerStars Online payment -$120.00', slot: 'tr' },
-            { src: '/images/toast-steam.png', alt: 'Steam Game purchase -$29.99', slot: 'bl' },
-            { src: '/images/toast-prize-payout.png', alt: 'Prize payout Funds received +$240.00', slot: 'br' },
-          ]}
+          imageSrc="/images/igaming-hero-desktop.webp"
+          mobileImageSrc="/images/igaming-hero-mobile.webp"
+          imageAlt="Surf Card wallet with bet365, PokerStars, Steam and prize payout notifications"
         />
         <FlowSection />
         <ComparisonSection />
@@ -44,11 +43,21 @@ export default function CardsForIGamingPage() {
         <div id="supported-sites">
           <BrandStrip
             src="/images/services-arc-igaming.png"
-            alt="Supported iGaming and entertainment platforms"
+            mobileSrc="/images/services-mobile-igaming.webp"
+            alt="Gaming services including PlayStation, Twitch, bet365, PokerStars, Steam, Epic Games and Discord"
           />
         </div>
         <ReviewsSection />
         <FAQSection />
+        <section className={styles.guides} aria-labelledby="gaming-guides">
+          <h2 id="gaming-guides">Guides</h2>
+          <div>
+            <a href="/virtual-card">What is a Surf virtual card?<span aria-hidden="true">↗</span></a>
+            <a href="#how-it-works">How to use a Surf Card<span aria-hidden="true">↗</span></a>
+            <a href="#supported-sites">Explore gaming platforms<span aria-hidden="true">↗</span></a>
+            <a href="#fees">Card fees and limits<span aria-hidden="true">↗</span></a>
+          </div>
+        </section>
         <CTASection />
       </main>
       <Footer />

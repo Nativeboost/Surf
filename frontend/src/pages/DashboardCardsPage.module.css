@@ -27,8 +27,9 @@
 }
 
 .grid {
+  min-width: 0;
   display: grid;
-  grid-template-columns: 300px 1fr;
+  grid-template-columns: minmax(210px, 300px) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
@@ -343,37 +344,10 @@
 }
 
 .cardPreview {
-  position: relative;
-  height: 150px;
-  padding: 16px;
-  border-radius: 12px;
-  color: #ffffff;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  margin-bottom: 18px;
+  display: grid; place-items: center; aspect-ratio: 365 / 208;
+  padding: 12px; margin-bottom: 18px; border-radius: 14px; background: #f5f5fb;
 }
-
-.cardPreview--blue {
-  background: linear-gradient(135deg, #2563eb, #6c53f5);
-}
-
-.cardPreview--dark {
-  background: linear-gradient(135deg, #161822, #2b244d);
-}
-
-.cardPreview__brand {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.cardPreview__visa {
-  align-self: flex-end;
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-}
-
+.cardPreview img { width: min(80%, 248px); height: auto; }
 .cardOption__title {
   margin: 0;
   font-size: 18px;
@@ -486,8 +460,31 @@
   color: #ffffff;
 }
 
-@media (max-width: 1024px) {
-  .cardsGrid {
-    grid-template-columns: 1fr;
+.mobilePlans, .mobileTitle, .myCards { display: none; }
+@media (max-width: 767px) {
+  .mobilePlans { display: grid; gap: 16px; }
+  .cardsGrid, .desktopTitle { display: none; }
+  .mobileTitle, .myCards { display: inline-block; }
+  .myCards { margin-bottom: 14px; color: var(--color-purple); font-size: 13px; }
+  .planPicker { min-width: 0; display: grid; gap: 8px; border: 0; margin: 0; padding: 0; }
+  .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .planChoice {
+    display: grid; grid-template-columns: clamp(56px, 19vw, 76px) minmax(0, 1fr) 18px;
+    gap: 12px; align-items: center; min-height: 96px; padding: 12px 14px;
+    border: 1px solid #dedff0; border-radius: 18px; background: white; cursor: pointer;
   }
+  .planChoice img { height: auto; }
+  .planChoice input { margin: 0; accent-color: var(--color-purple); width: 18px; height: 18px; }
+  .planChoice:has(:checked) { background: #f5f2ff; border-color: var(--color-purple); }
+  .planChoice:focus-within { outline: 2px solid var(--color-blue); outline-offset: 2px; }
+  .planChoice:has(:disabled) { opacity: .62; cursor: default; }
+  .planChoice strong, .choicePrice { display: block; font-size: 14px; font-weight: 600; }
+  .planChoice small, .mobilePlans > small { color: var(--color-muted); font-size: 12px; font-weight: 400; }
+  .selectionSummary { border-radius: 18px; padding: 16px; background: white; }
+  .selectionSummary p, .selectionTotal label { margin: 6px 0; color: var(--color-muted); font-size: 13px; }
+  .selectionTotal { display: flex; align-items: center; justify-content: space-between; }
+  .selectionTotal select { margin-inline-start: 6px; padding: 5px; font: inherit; }
+  .continuePlan { min-height: 48px; border-radius: 999px; background: var(--color-purple); color: white; font-weight: 600; cursor: pointer; }
+  .continuePlan:hover { background: #543dd9; }
+  .methodCard, .summaryCard { padding: 16px; min-width: 0; }
 }

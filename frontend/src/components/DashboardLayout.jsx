@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth.js'
 import Icon from './Icon.jsx'
@@ -7,7 +7,7 @@ import styles from './DashboardLayout.module.css'
 const navItems = [
   { label: 'Home', to: '/dashboard', icon: 'list', end: true },
   { label: 'Cards', to: '/dashboard/cards', icon: 'card' },
-  { label: 'Add money', to: '/dashboard/cards?step=network', icon: 'wallet' },
+  { label: 'Add money', to: '/dashboard/add-money', icon: 'wallet' },
   { label: 'Invite friends', to: '/dashboard/support', icon: 'sparkle' },
   { label: 'Support', to: '/dashboard/support', icon: 'shield' },
 ]
@@ -19,6 +19,22 @@ export default function DashboardLayout({ children }) {
   const [logoutError, setLogoutError] = useState('')
   const { logout } = useAuth()
   const navigate = useNavigate()
+
+  const menuButton = useRef(null)
+  const sidebar = useRef(null)
+
+  useEffect(() => {
+    if (!mobileOpen) return
+    sidebar.current?.querySelector('a[aria-current="page"], nav a')?.focus()
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') {
+        setMobileOpen(false)
+        menuButton.current?.focus()
+      }
+    }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [mobileOpen])
 
   const handleLogout = async () => {
     if (leaving) return
@@ -35,11 +51,11 @@ export default function DashboardLayout({ children }) {
 
   return (
     <div className={styles.layout}>
-      <aside className={`${styles.sidebar} ${mobileOpen ? styles['sidebar--open'] : ''}`}>
+      <aside ref={sidebar} id="dashboard-sidebar" className={`${styles.sidebar} ${mobileOpen ? styles['sidebar--open'] : ''}`}>
         <div className={styles.sidebar__top}>
           <Link className={styles.sidebar__brand} to="/">
             <img src="/images/surf-card-mark.png" alt="" width="34" height="34" />
-            <span>Surf Card</span>
+            <span><strong>Surf</strong> Card</span>
           </Link>
           <nav className={styles.sidebar__nav} aria-label="Dashboard navigation">
             {navItems.map((item) => (
@@ -92,21 +108,27 @@ export default function DashboardLayout({ children }) {
         </div>
       </aside>
 
+      {mobileOpen && <button type="button" className={styles.backdrop} aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
       <div className={styles.mainWrap}>
         <header className={styles.mobileBar}>
-          <Link className={styles.sidebar__brand} to="/">
-            <img src="/images/surf-card-mark.png" alt="" width="30" height="30" />
-            <span>Surf Card</span>
-          </Link>
           <button
             type="button"
             className={styles.mobileBar__toggle}
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+            ref={menuButton}
+            aria-controls="dashboard-sidebar"
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen((v) => !v)}
           >
             <Icon name={mobileOpen ? 'close' : 'menu'} size={22} />
           </button>
+          <Link className={styles.sidebar__brand} to="/">
+            <img src="/images/surf-card-mark.png" alt="" width="30" height="30" />
+            <span><strong>Surf</strong> Card</span>
+          </Link>
+          <Link className={styles.mobileSupport} to="/dashboard/support" aria-label="Support">
+            <Icon name="support" size={20} />
+          </Link>
         </header>
         <main className={styles.content}>{children}</main>
       </div>

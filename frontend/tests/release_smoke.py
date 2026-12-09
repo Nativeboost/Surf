@@ -254,6 +254,11 @@ def check(browser, width, height):
     expire_account = True
     page.goto(origin + '/dashboard')
     expect(page.get_by_role('region', name='Total Balance')).to_contain_text('0.00 USD')
+    expect(page.get_by_role('link', name='Choose your card')).to_be_visible()
+    expect(page.get_by_text('Updated ', exact=False)).to_have_count(0)
+    page.get_by_role('link', name='Add money', exact=True).last.click()
+    expect(page).to_have_url(origin + '/dashboard/add-money')
+    expect(page.get_by_text('Choose a card before adding money.')).to_be_visible()
     assert not expire_account
     for quantity in ['1.5', '0', '101', '', 'cards']:
         page.goto(origin + '/dashboard/cards?buy=virtual-card&quantity=' + quantity)
@@ -266,10 +271,16 @@ def check(browser, width, height):
         expect(summary).to_contain_text(label)
         expect(summary).to_contain_text(price)
     page.goto(origin + '/dashboard/cards')
-    plans = page.get_by_role('button', name='Get a new card', exact=True)
-    expect(plans).to_have_count(3)
-    expect(plans.last).to_be_disabled()
-    plans.first.click()
+    if width < 768:
+        expect(page.get_by_role('radio', name='Physical Crypto Card', exact=False)).to_be_disabled()
+        expect(page.get_by_role('radio', name='Apple & Google Pay', exact=False)).to_be_checked()
+        page.get_by_role('radio', name='Virtual Card', exact=False).check()
+        page.get_by_role('button', name='Continue →').click()
+    else:
+        plans = page.get_by_role('button', name='Get a new card', exact=True)
+        expect(plans).to_have_count(3)
+        expect(plans.last).to_be_disabled()
+        plans.first.click()
     methods = page.get_by_role('region', name='Choose payment method')
     expect(methods.get_by_role('button', name='TRON Nile testnet', exact=False)).to_be_enabled()
     methods.get_by_role('button', name='Simulation · No transfer', exact=False).click()
@@ -284,6 +295,7 @@ def check(browser, width, height):
     expect(page.get_by_text('Card activated',exact=True)).to_be_visible()
     assert calls.count('history') == 1
     page.goto(origin + '/dashboard/cards?step=network')
+    expect(page).to_have_url(origin + '/dashboard/add-money')
     amount = page.get_by_label('Amount in USDT')
     confirm = page.get_by_role('button', name='Confirm simulated top up')
     for raw in ['10.123', '1,000.00', '0', '21474836.48']:

@@ -1,4 +1,5 @@
 const paths = {
+  support: <><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1-4a8.5 8.5 0 1 1 16-4.5Z" /><path d="M8 10h8M8 13h5" /></>,
   chevron: <path d="m6 9 6 6 6-6" />,
   arrow: <path d="M5 12h14M13 5l7 7-7 7" />,
   check: <path d="m5 12 4.2 4.2L19 6.8" />,

@@ -65,14 +65,21 @@ function Hero({
   secondaryHref = '#how-it-works',
   promises = ['No monthly fees', 'Global acceptance', 'Crypto & Fiat'],
   mobilePromise,
+  mobileImageSrc,
+  className = '',
   imageSrc = '/images/hero-composition.png',
   imageAlt = 'Surf Card black payment card next to a phone showing a five thousand dollar account balance',
   toasts = null,
 }) {
   return (
-    <section className={styles.hero} aria-labelledby="hero-title">
+    <section className={`${styles.hero} ${className}`} aria-labelledby="hero-title">
       {toasts ? (
         <HeroVisual toasts={toasts} />
+      ) : mobileImageSrc ? (
+        <picture className={styles.hero__visual}>
+          <source media="(max-width: 767px)" srcSet={mobileImageSrc} />
+          <img src={imageSrc} alt={imageAlt} width="785" height="462" />
+        </picture>
       ) : (
         <img
           className={styles.hero__visual}

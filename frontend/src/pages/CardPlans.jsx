@@ -8,9 +8,9 @@ const cardOptions = [
     id: 'virtual',
     title: 'Virtual Card',
     subtitle: 'For online payments',
-    price: '$49.00',
     priceNote: 'one-time',
     variant: 'light',
+    priceUsd: 49,
     features: [
       'No monthly fees',
       'Accept local payments',
@@ -26,9 +26,9 @@ const cardOptions = [
     title: 'Apple & Google Pay',
     subtitle: 'For in-store and mobile payments',
     badge: 'Most popular',
-    price: '$59.00',
     priceNote: 'one-time',
     variant: 'purple',
+    priceUsd: 59,
     features: [
       'No monthly fees',
       'Accept local payments',
@@ -43,9 +43,9 @@ const cardOptions = [
     id: 'physical',
     title: 'Physical Crypto Card',
     subtitle: 'Premium metal card for everyday spend',
-    price: '$450.00',
     priceNote: 'Coming soon',
     variant: 'dark',
+    priceUsd: 450,
     features: [
       'No commissions',
       'Accept local payments',
@@ -57,36 +57,69 @@ const cardOptions = [
   },
 ]
 
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
+
 export default function CardPlans({ onPreviewBuy }) {
   const navigate = useNavigate()
   const [quantities, setQuantities] = useState({ virtual: 1, wallet: 1, physical: 1 })
+  const [selectedId, setSelectedId] = useState('wallet')
+  const selected = cardOptions.find(card => card.id === selectedId)
   const updateQty = (id, delta) => {
     setQuantities((prev) => ({ ...prev, [id]: Math.max(1, Math.min(100, prev[id] + delta)) }))
   }
 
   function buy(id) {
-    if (onPreviewBuy) return onPreviewBuy()
+    if (onPreviewBuy) return onPreviewBuy(cardOptions.find(card => card.id === id), quantities[id])
     const slug = id === 'virtual' ? 'virtual-card' : 'apple-google-pay'
     navigate('/dashboard/cards?' + new URLSearchParams({ buy: slug, quantity: String(quantities[id]) }))
   }
 
   return (
-        <div className={styles.cardsGrid}>
+    <>
+      <div className={styles.mobilePlans}>
+        <fieldset className={styles.planPicker}>
+          <legend className={styles.srOnly}>Choose a card</legend>
+          {cardOptions.map(card => (
+            <label key={card.id} className={styles.planChoice}>
+              <img src={'/images/card-' + card.id + '.webp'} alt="" width="76" height="48" />
+              <span>
+                <strong>{card.title}</strong>
+                <small>{card.subtitle}</small>
+                <span className={styles.choicePrice}>{usd.format(card.priceUsd)} <small>{card.priceNote}</small></span>
+              </span>
+              <input type="radio" name="card-plan" checked={selectedId === card.id}
+                disabled={card.id === 'physical'} onChange={() => setSelectedId(card.id)} />
+            </label>
+          ))}
+        </fieldset>
+        <div className={styles.selectionSummary}>
+          <strong>{selected.title}</strong>
+          <p>{selected.id === 'wallet' ? 'No monthly fees · Tap-to-Pay in stores' : 'No monthly fees · Online payments'}</p>
+          <div className={styles.selectionTotal}>
+            <label>Quantity <select value={quantities[selectedId]} onChange={event => setQuantities({...quantities, [selectedId]: Number(event.target.value)})}>
+              {Array.from({length: 100}, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+            </select></label>
+            <strong>{usd.format(selected.priceUsd * quantities[selectedId])}</strong>
+          </div>
+        </div>
+        <button className={styles.continuePlan} type="button" onClick={() => buy(selectedId)}>Continue →</button>
+        <small>Physical cards are coming soon.</small>
+      </div>
+      <div className={styles.cardsGrid}>
           {cardOptions.map((card) => (
             <article
               onPointerMove={highlightPlan}
               key={card.id}
               className={`${styles.cardOption} ${card.variant === 'purple' ? styles['cardOption--featured'] : ''}`}
             >
-              <div className={`${styles.cardPreview} ${card.id === 'virtual' ? styles['cardPreview--blue'] : styles['cardPreview--dark']}`}>
-                <span className={styles.cardPreview__brand}>Surf Card</span>
-                <span className={styles.cardPreview__visa}>VISA</span>
+              <div className={styles.cardPreview}>
+                <img src={'/images/card-' + card.id + '.webp'} alt="" width="248" height="156" />
               </div>
               <h2 className={styles.cardOption__title}>{card.title}</h2>
               <p className={styles.cardOption__sub}>{card.subtitle}</p>
               {card.badge ? <span className={styles.cardOption__badge}>{card.badge}</span> : <span className={styles.cardOption__badgeSpacer} />}
               <div className={styles.cardOption__priceRow}>
-                <strong>{card.price}</strong>
+                <strong>{usd.format(card.priceUsd)}</strong>
                 <span>{card.priceNote}</span>
               </div>
               <ul className={styles.cardOption__features}>
@@ -112,6 +145,7 @@ export default function CardPlans({ onPreviewBuy }) {
               </button>
             </article>
           ))}
-        </div>
+      </div>
+    </>
   )
 }
