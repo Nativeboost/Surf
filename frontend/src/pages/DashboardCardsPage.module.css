@@ -93,6 +93,27 @@
   line-height: 1.5;
 }
 
+.summaryCard__fee:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  margin-bottom: 8px;
+  color: var(--color-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.backLink:hover,
+.backLink:focus-visible {
+  color: var(--color-purple);
+  text-decoration: underline;
+}
+
 .backBtn {
   display: inline-flex;
   align-items: center;

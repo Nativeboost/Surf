@@ -142,15 +142,15 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   }
   const act = (text, fn, cls = H.quickBtn, disabled = false) => h('button',{type:'button',className:cls,disabled:busy || disabled,onClick:()=>run(fn)},text);
   const clsBtn = C.cardOption__btn+' '+C['cardOption__btn--purple'];
-  const header = (title, sub) => h('header',{className:C.header},h('h1',{className:C.title},title),sub && h('p',{className:C.subtitle},sub));
+  const header = (title, sub, beforeTitle) => h('header',{className:C.header},beforeTitle,h('h1',{className:C.title},title),sub && h('p',{className:C.subtitle},sub));
   const area = (title,...nodes) => h('section',{className:C.methodCard},h('h2',{className:C.methodCard__title},title),...nodes);
   const row = (label,value) => h('div',{className:C.invoiceMeta},h('span',null,label),h('strong',null,value));
-  const summary = (name, sub, valueLabel, value, note) => h('aside',{className:C.summaryCard},
+  const summary = (name, sub, valueLabel, value, note, footer) => h('aside',{className:C.summaryCard},
     h('div',{className:C.summaryCard__visual},h('img',{src:Link ? (name==='Virtual Card' ? '/images/card-virtual.webp' : '/images/card-wallet.webp') : '/images/pricing-physical.png',alt:''})),
     h('h2',{className:C.summaryCard__title},name),h('p',{className:C.summaryCard__meta},sub),
     h('div',{className:C.summaryCard__fee},h('span',null,valueLabel),h('strong',null,value)),
     note && h('p',{className:C.summaryCard__note},note),
-    link('← Back to cards',shop,C.backBtn));
+    footer);
   const iconLink = (text,name,href) => routeLink(href,H.actionCircle,h('span',{className:H.actionCircle__icon},h(Icon,{name,size:20})),h('span',null,text));
   const [shownCard, setShownCard] = React.useState(null);
   React.useEffect(() => {
@@ -169,11 +169,6 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   const mobile = React.useSyncExternalStore(subscribeMobile, () => mobileQuery().matches, () => false);
   const [hiddenAmounts, setHiddenAmounts] = React.useState(false);
   const [carouselIndex, setCarouselIndex] = React.useState(0);
-  const [mobileDetails, setMobileDetails] = React.useState(null);
-  const mobileRequisites = React.useRef(null);
-  React.useEffect(() => {
-    if (mobile && mobileDetails) mobileRequisites.current?.scrollIntoView({block:'nearest',behavior:'instant'});
-  }, [mobile, mobileDetails]);
   const [hoverCard, setHoverCard] = React.useState(null);
   const [openCard, setOpenCard] = React.useState(undefined);
   const [homeTab, setHomeTab] = React.useState('Overview');
@@ -191,40 +186,56 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         h('div',null,h('p',{className:H.txRow__title},item.label),h('p',{className:H.txRow__date},new Date(item.date).toLocaleDateString())),
         h('span',{className:H.txRow__amount},item.amount))));
   }
-  function requisites(card, ref) {
+  function requisites(card) {
     const revealed = shownCard === cardKey(card);
     const field = (title,value) => h('div',null,h('p',{className:H.requisiteBox__label},title),h('p',{className:H.requisiteBox__value},value));
-    return h('section',{ref,className:H.requisiteBox,'aria-label':'Card details'},
+    return h('section',{className:H.requisiteBox,'aria-label':'Card details'},
       h('div',{className:H.requisiteBox__head},h('h3',null,'Card details'),
         h('button',{type:'button',className:H.showBtn,'aria-pressed':revealed,onClick:()=>setShownCard(revealed?null:cardKey(card))},revealed?'Hide':'Show')),
       field('CARD NUMBER',revealed?'0000 0000 0000 0000':'•••• •••• •••• ••••'),
       h('div',{className:H.requisiteBox__row},field('VALID UNTIL',revealed?'12 / 30':'•• / ••'),field('CVV',revealed?'000':'•••')),
       h('small',{className:H.demoNote},'Sandbox · Demo details only'));
   }
-  function cardDetails(card, timeline = false) {
-    const offline = {type:'button',disabled:true,title:'Available after issuer connection'};
+  function cardTerms(card) {
     const term = (label,value) => h('div',null,h('dt',null,label),h('dd',null,value));
-    const activityId = 'surf-activity-'+cardKey(card).replace('/','-');
-    const controls = h(React.Fragment,null,
+    return h('dl',{className:H.termsList},term('Top up fee',card.retailBps == null ? '—' : card.retailBps/100+'%'),
+      term('Card maintenance','$0'),term('1 transaction limit','—'),term('Daily limit','—'));
+  }
+  function cardActions(card, activityControl) {
+    const frozen = card.status === 'frozen';
+    const label = (name, text) => mobile
+      ? h(React.Fragment,null,h(Icon,{name,size:18}),h('span',null,text)) : text;
+    const topUpLabel = label('plus','Top up');
+    const topUp = frozen ? h('button',{type:'button',disabled:true,className:H.quickBtn},topUpLabel)
+      : routeLink(fundLink(card),H.quickBtn,topUpLabel);
+    const deactivate = h('button',{type:'button',disabled:true,title:'Available after issuer connection',
+      className:H.quickBtn+' '+H['quickBtn--danger']},label('deactivate','Deactivate'));
+    const freeze = act(label(frozen?'check':'freeze',frozen?'Activate card':'Freeze card'), async () => {
+      const status = frozen ? 'active' : 'frozen';
+      const result = await api('card-status',{saleReference:card.saleReference,cardNumber:card.cardNumber,status});
+      if (result.status !== status) throw new Error('Could not confirm card status. Refresh your cards.');
+      onAccountChanged?.();
+      retry();
+    }, H.quickBtn, !card.status);
+    if (mobile) return h('details',{key:cardKey(card),className:H.cardActionPanel},
+      h('summary',null,'Card detail',h(Icon,{name:'chevron',size:16})),
+      h('div',{className:H.mobileActionRow},deactivate,topUp,freeze),cardTerms(card));
+    return h(React.Fragment,null,
       h('div',{className:H.walletBox},h('p',{className:H.walletBox__title},'Add to Wallet'),
         h('p',{className:H.walletBox__links},h('span',null,'Apple Wallet'),' · ',h('span',null,'Google Wallet')),
         h('p',{className:H.walletBox__hint},'Wallet provisioning becomes available when the issuer is connected.'),
-        h('button',{...offline,className:H.walletBox__btn},'Get code')),
-      h('div',{className:H.quickActions},card.status === 'frozen' ? h('button',{type:'button',disabled:true,className:H.quickBtn},'Top up') : link('Top up',fundLink(card),H.quickBtn),
-        act(card.status === 'frozen' ? 'Activate card' : 'Freeze card', async () => {
-          const status = card.status === 'frozen' ? 'active' : 'frozen';
-          const result = await api('card-status', {saleReference:card.saleReference,cardNumber:card.cardNumber,status});
-          if (result.status !== status) throw new Error('Could not confirm card status. Refresh your cards.');
-          onAccountChanged?.();
-          retry();
-        }, H.quickBtn, !card.status),
-        !timeline && (FundingHistory ? h('button',{type:'button',className:H.quickBtn,'aria-expanded':activityCard===cardKey(card),onClick:()=>setActivityCard(activityCard===cardKey(card)?null:cardKey(card))},'Activity') : link('Activity','#'+activityId,H.quickBtn)),
-        h('button',{...offline,className:H.quickBtn+' '+H['quickBtn--danger']},'Deactivate')),
-      h('dl',{className:H.termsList},term('Top up fee',card.retailBps == null ? '—' : card.retailBps/100+'%'),
-        term('Card maintenance','$0'),term('1 transaction limit','—'),term('Daily limit','—')));
-    return h('div',{className:H.cardDetails},requisites(card,timeline ? mobileRequisites : null),
-      timeline ? h('details',{className:H.manageCard},h('summary',null,'Manage card'),controls) : controls,
-      !timeline && h('div',{id:activityId},FundingHistory ? activityCard===cardKey(card) && h(FundingHistory,{key:cardKey(card),card,currency,renderRows:activityRows}) : activityRows(transactions(card))));
+        h('button',{type:'button',disabled:true,title:'Available after issuer connection',className:H.walletBox__btn},'Get code')),
+      h('div',{className:H.quickActions},topUp,freeze,activityControl,deactivate),cardTerms(card));
+  }
+  function cardDetails(card) {
+    const activityId = 'surf-activity-'+cardKey(card).replace('/','-');
+    const activityControl = FundingHistory
+      ? h('button',{type:'button',className:H.quickBtn,'aria-expanded':activityCard===cardKey(card),
+        onClick:()=>setActivityCard(activityCard===cardKey(card)?null:cardKey(card))},'Activity')
+      : link('Activity','#'+activityId,H.quickBtn);
+    return h('div',{className:H.cardDetails},requisites(card),cardActions(card,activityControl),
+      mobile && activityControl,
+      h('div',{id:activityId},FundingHistory ? activityCard===cardKey(card) && h(FundingHistory,{key:cardKey(card),card,currency,renderRows:activityRows}) : activityRows(transactions(card))));
   }
   function cardList(cards, catalog = false) {
     function renderRow(card) {
@@ -256,42 +267,55 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   function mobileCards(cards) {
     const current = cards[Math.min(carouselIndex,cards.length - 1)];
     const currentKey = cardKey(current);
-    const detailsOpen = mobileDetails === currentKey || hoverCard === currentKey;
+    const supportsWallet = current.slug === 'apple-google-pay' || current.productName === 'Apple & Google Pay';
     function selectIndex(index) {
-      const key = cardKey(cards[index]);
       setCarouselIndex(index);
-      setMobileDetails(previous => previous === key ? previous : null);
-      setShownCard(previous => previous === key ? previous : null);
-      setHoverCard(previous => previous === key ? previous : null);
+      setShownCard(previous => previous === cardKey(cards[index]) ? previous : null);
     }
-    function toggleCard(event, index) {
-      const tile = event.currentTarget;
-      const rail = tile.parentElement;
-      const key = cardKey(cards[index]);
-      rail.scrollTo({left:tile.offsetLeft - rail.firstElementChild.offsetLeft,behavior:'instant'});
-      selectIndex(index);
-      setHoverCard(null);
-      const next = mobileDetails === key ? null : key;
-      setMobileDetails(next);
-      setShownCard(next);
+    function renderCard(card, index) {
+      const key = cardKey(card);
+      const flipped = shownCard === key && currentKey === key;
+      const virtual = card.productName === 'Virtual Card' || card.slug === 'virtual-card';
+      const descriptionId = 'card-back-' + index;
+      const detail = (title, value) => h('span',{className:H.flipField},
+        h('span',null,title),h('b',null,value));
+      return h('button',{key,type:'button',className:H.carouselCard,
+        'data-wallet':!virtual || undefined,'aria-pressed':flipped,
+        'aria-label':card.productName+' · Card '+card.cardNumber+' · Card details',
+        'aria-describedby':flipped ? descriptionId : undefined,
+        onClick:event=>{
+          const tile = event.currentTarget;
+          const rail = tile.parentElement;
+          rail.scrollTo({left:tile.offsetLeft - rail.firstElementChild.offsetLeft,behavior:'instant'});
+          selectIndex(index);
+          setShownCard(flipped ? null : key);
+        }},
+        h('span',{className:H.flipBody},
+          h('span',{className:H.flipFront,'aria-hidden':flipped},
+            h('span',{className:H.flipBrand},h('img',{src:'/images/surf-card-mark.png',alt:''}), 'Surf Card'),
+            h('span',{className:H.carouselName},card.productName),
+            h('strong',{className:H.flipBalance},hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),
+            h('span',{className:H.flipIdentifier},card.status==='frozen' && 'Frozen · ',
+              card.last4 ? '•••• '+card.last4 : 'Card '+card.cardNumber),
+            h('img',{className:H.flipNetwork,src:'/images/visa-white.svg',alt:'Visa'})),
+          h('span',{className:H.flipBack,'aria-hidden':!flipped,id:descriptionId},
+            flipped && h(React.Fragment,null,
+              detail('Card number','0000 0000 0000 0000'),
+              h('span',{className:H.flipPair},detail('Valid until','12 / 30'),detail('CVV','000')),
+              h('span',{className:H.flipNote},'Sandbox · Demo details only')))));
     }
     return h('section',{id:'owned-cards',className:H.mobileCards,'aria-label':'Your cards'},
       h('header',null,h('h2',null,'My cards'),routeLink(shop,H.newCard,h(Icon,{name:'plus',title:'Get a new card'}))),
-      h('div',{onPointerLeave:()=>setHoverCard(null)},
       h('div',{className:H.carousel,onScroll:event=>{
         const rail = event.currentTarget;
         const pitch = rail.children[1]?.offsetLeft - rail.children[0].offsetLeft;
         if (pitch) selectIndex(Math.max(0, Math.min(cards.length - 1, Math.round(rail.scrollLeft / pitch))));
-      }},cards.map((card,index)=>h('button',{key:cardKey(card),type:'button',className:H.carouselCard,
-        'aria-label':card.productName+' · Card '+card.cardNumber+' · Card details',
-        'aria-expanded':cardKey(card)===currentKey && detailsOpen,
-        onPointerEnter:event=>{if (event.pointerType==='mouse' && cardKey(card)===currentKey) setHoverCard(currentKey);},
-        onClick:event=>toggleCard(event,index),
-        style:{backgroundImage:'url('+cardArtwork(card)+')'}},
-        h('span',{className:H.carouselName},card.productName),h('strong',null,hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),
-        h('small',null,card.last4 ? '•••• '+card.last4 : 'Card '+card.cardNumber)))),
-      h('p',{className:H.carouselMeta},current.productName+' · '+(current.status==='frozen'?'Frozen':'Active')),
-      detailsOpen && h('div',{key:currentKey},cardDetails(current,true))),
+      }},cards.map(renderCard)),
+      supportsWallet && h('div',{className:H.mobileWallet},
+        h('button',{type:'button',disabled:true,className:H.walletBadge,'aria-describedby':'wallet-availability'},
+          h('img',{src:'/images/add-to-apple-wallet.png',alt:'Add to Apple Wallet',width:357,height:61})),
+        h('small',{id:'wallet-availability'},'Unavailable in sandbox')),
+      cardActions(current),
       h('section',{className:H.cardActivity,'aria-labelledby':'selected-card-history'},
         h('h2',{id:'selected-card-history'},'Active'),
         FundingHistory ? h(FundingHistory,{key:currentKey,card:current,currency,renderRows:activityRows,timeline:true}) : activityRows(transactions(current),null)));
@@ -345,7 +369,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     else if (parts && (cents < 1 || cents > 2147483647)) amountError = 'Enter an amount between 0.01 and 21,474,836.47 USDT.';
     const valid = Boolean(parts) && !amountError && card.retailBps!=null;
     const fee = valid ? Math.floor((cents*card.retailBps+5000)/10000) : 0;
-    return h(React.Fragment,null,header('Top up','Add simulated USDT to your active card.'),
+    return h(React.Fragment,null,header('Top up','Add simulated USDT to your active card.',
+      link('← Back to cards',shop,C.backLink)),
       h('div',{className:C.grid},summary(card.productName,'Active · Sandbox','Card balance','$'+currency(card.balanceCents)),
         area('Top up with USDT',h('label',{className:C.addressLabel},'Amount in USDT',
           h('input',{className:'surf-funding-amount',type:'text',inputMode:'decimal',placeholder:'0.00',value:amount,onChange:e=>setAmount(e.target.value),
@@ -421,7 +446,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       h('p',{className:C.subtitle},invoice?'Payment details for your card order.':'Choose the asset and network you’ll pay with.'),
       h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!invoice),' — ',step('03 Done',!!invoice))),
       h('div',{className:C.grid},summary(name,'Virtual card · '+units+(units===1?' card':' cards'),'Issuance fee','$'+currency(total),
-        'Your card activates automatically once payment is confirmed.'),body));
+        'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),body));
   }
   if (page==='cards' && query.get('test')==='nile' && loc.hash) return h(Catalog);
   if (page==='cards' && !funding && !invoiceId && !buy) {
