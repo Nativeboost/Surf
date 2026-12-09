@@ -2,7 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { createHmac } from 'node:crypto';
 import { errors } from '@strapi/utils';
 import { customerInvoice, checkoutLink } from '../finance/customer-invoice';
-import { fundingStatus, fundingHistory, portfolio, simulateFunding } from './cards';
+import { fundingStatus, fundingHistory, portfolio, setSandboxCardStatus, simulateFunding } from './cards';
 import { openTestSale, settleTestSale } from '../finance/sales';
 
 export interface Buyer {
@@ -21,6 +21,7 @@ export async function accountInvoices(
   if (action === 'portfolio' && input.view === 'fund-status') return fundingStatus(app, buyer, input.nonce);
   if (action === 'portfolio' && input.view === 'history') return fundingHistory(app, buyer, input);
   if (action === 'portfolio') return portfolio(app, buyer, input.view === 'summary');
+  if (action === 'card-status') return setSandboxCardStatus(app, buyer, input);
   if (action === 'fund') return simulateFunding(app, buyer, input);
   const store = app.db.query(uid);
   if (action === 'list') {

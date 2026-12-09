@@ -215,6 +215,13 @@ async function main() {
       assert.equal((await api(b,'fund',topUp)).status,404);
       assert.equal((await api(a,'fund',{...topUp,cardNumber:2})).status,404);
       assert.equal((await api(a,'fund',{...topUp,retailBps:100})).status,422);
+      const control = {saleReference:first.reference, cardNumber:1, status:'frozen'};
+      assert.equal((await api(b,'card-status',control)).status,404);
+      assert.equal((await api(a,'card-status',{...control,cardNumber:2})).status,404);
+      assert.equal((await receipt(a,'card-status',control)).status,'frozen');
+      assert.equal((await wallet(a)).cards[0].status,'frozen');
+      assert.equal((await api(a,'fund',topUp)).status,422);
+      assert.equal((await receipt(a,'card-status',{...control,status:'active'})).status,'active');
       const funded = await receipt(a,'fund',topUp);
       assert.equal(funded.creditedCents,97000);
       const posted = await app.db.query('api::card-top-up.card-top-up').findOne({where:{reference:funded.reference}});
