@@ -53,7 +53,14 @@ async function main() {
         assert.match(data.html, /Customer ID: surf-account-[1-9][0-9]*/);
         assert.ok(data.text.includes('https://surf.cards/dashboard/cards'));
         welcomes.set(data.to, (welcomes.get(data.to) || 0) + 1);
-      } else mail.set(data.to, data.text.match(/\b\d{6}\b/)[0]);
+      } else {
+        assert.equal(data.subject, 'Your Surf Card sign-in code');
+        const code = data.text.match(/\b\d{6}\b/)[0];
+        assert.ok(data.html.includes('>' + code + '</p>'));
+        assert.ok(data.html.includes(data.text.match(/Valid until (.*?)\./)[1]));
+        assert.doesNotMatch(data.html, /{{/);
+        mail.set(data.to, code);
+      }
     };
     await app.server.mount();
     const handler = app.server.app.callback();

@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Core } from '@strapi/strapi';
 import { customerId } from '../customer/welcome';
 import { emailCodeSignupEnabled, emailIdentity, issueCode, redeemCode } from '../customer/email-code';
@@ -45,17 +47,20 @@ const middleware: Core.MiddlewareFactory =
           email,
           ctx.request.ip,
           async (to, code, expiresAt) => {
+            const template = await readFile(join(strapi.dirs.static.public, 'email', 'sign-in-code.html'), 'utf8');
+            const expiry = new Date(expiresAt).toUTCString();
             await strapi
               .plugin('email')
               .service('email')
               .send({
                 to,
                 subject: 'Your Surf Card sign-in code',
+                html: template.replace('{{code}}', code).replace('{{expiry}}', expiry),
                 text:
                   'Your Surf Card sign-in code is ' +
                   code +
                   '. Valid until ' +
-                  new Date(expiresAt).toUTCString() +
+                  expiry +
                   '. Use this code in any Surf Card sign-in tab opened for this email. If you did not request it, you can ignore this email.',
               });
           },
