@@ -1,3 +1,4 @@
+import { registerLiveDeposits } from './live-deposit';
 import { customerInvoice } from './customer-invoice';
 import { configureAutoSource } from './nile-addresses';
 import { guardNile, nileReadiness, nileToken, registerReceiver } from './nile';
@@ -23,6 +24,7 @@ function requireFinanceAdmin(ctx: Context) {
 }
 
 export function registerFinance(strapi: Core.Strapi) {
+  registerLiveDeposits(strapi);
   guardTreasuryPairs(strapi);
   guardNile(strapi);
   registerTopUpTariffs(strapi);

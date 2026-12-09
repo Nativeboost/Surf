@@ -1,5 +1,6 @@
 """Exercise the production bundle at the public origin with an isolated account API."""
 import os
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright, expect
@@ -208,7 +209,7 @@ def check(browser, width, height):
                 if expire_account:
                     expire_account = False
                     return reply({}, 401)
-                return reply(dict(catalog=[product], balanceCents=97000 if funded else 0,
+                return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=97000 if funded else 0,
                                   cards=([dict(card, balanceCents=97000 if funded else 0)] if paid else []) +
                                         ([dict(card, cardNumber=2, productName='Apple & Google Pay')] if extra_card else []),
                                   fundingHistory=[], lastFundingReference='funding-1' if funded else None))
@@ -344,6 +345,7 @@ def check(browser, width, height):
     if width < 768:
         expect(page.get_by_role('radio', name='Physical Crypto Card', exact=False)).to_be_disabled()
         expect(page.get_by_role('radio', name='Apple & Google Pay', exact=False)).to_be_checked()
+        expect(page.get_by_role('radio', name='Apple & Google Pay', exact=False)).to_have_accessible_name(re.compile(r'\$1\.00'))
         page.get_by_role('radio', name='Virtual Card', exact=False).check()
         page.get_by_role('button', name='Continue →').click()
     else:

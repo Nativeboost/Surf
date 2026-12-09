@@ -1,3 +1,4 @@
+import { canPilot, createLiveDeposit, liveInvoice, recentLiveDeposits } from '../finance/live-deposit';
 import type { Core } from '@strapi/strapi';
 import { createHmac } from 'node:crypto';
 import { errors } from '@strapi/utils';
@@ -20,7 +21,18 @@ export async function accountInvoices(
 ) {
   if (action === 'portfolio' && input.view === 'fund-status') return fundingStatus(app, buyer, input.nonce);
   if (action === 'portfolio' && input.view === 'history') return fundingHistory(app, buyer, input);
-  if (action === 'portfolio') return portfolio(app, buyer, input.view === 'summary');
+  if (action === 'portfolio') {
+    const data = await portfolio(app, buyer, input.view === 'summary');
+    if (!canPilot(buyer)) return data;
+    const pilotProducts = await app.db.query('api::card-product.card-product').findMany({
+      where:{slug:{$in:products},availability:'available'},select:['slug','pilotPriceUsd','priceUsd']});
+    return {...data, liveTronPilot:true,
+      livePrices:Object.fromEntries(pilotProducts.map(p=>[p.slug,p.pilotPriceUsd ?? p.priceUsd])),
+      livePurchases:await recentLiveDeposits(app,buyer)};
+  }
+  if (action === 'live-tron') return createLiveDeposit(app,buyer,input);
+  if (action === 'view' && typeof input.reference === 'string' && /^live-[0-9a-f]{32}$/.test(input.reference))
+    return liveInvoice(app,buyer,input.reference);
   if (action === 'card-status') return setSandboxCardStatus(app, buyer, input);
   if (action === 'fund') return simulateFunding(app, buyer, input);
   const store = app.db.query(uid);

@@ -1,0 +1,98 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_live_tron_deposits",
+  "info": {
+    "singularName": "live-deposit",
+    "pluralName": "live-deposits",
+    "displayName": "Live USDT deposits",
+    "description": "TRON mainnet card purchase pilot. Amount is in USD cents."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "reference": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      }
+    },
+    "address": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      }
+    },
+    "addressIndex": {
+      "type": "integer",
+      "required": true
+    },
+    "customerRef": {
+      "type": "string",
+      "required": true
+    },
+    "customerEmail": {
+      "type": "email",
+      "required": true,
+      "private": true
+    },
+    "productSlug": {
+      "type": "string",
+      "required": true
+    },
+    "productName": {
+      "type": "string",
+      "required": true
+    },
+    "totalCents": {
+      "type": "integer",
+      "required": true,
+      "min": 1
+    },
+    "openedAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "expiresAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "paymentState": {
+      "type": "enumeration",
+      "enum": [
+        "awaiting",
+        "expired",
+        "review",
+        "confirmed"
+      ],
+      "default": "awaiting"
+    },
+    "issuerState": {
+      "type": "enumeration",
+      "enum": [
+        "not_requested",
+        "issuer_pending"
+      ],
+      "default": "not_requested"
+    },
+    "txId": {
+      "type": "string"
+    },
+    "transferIndex": {
+      "type": "integer"
+    },
+    "receivedUnits": {
+      "type": "string"
+    },
+    "paidAt": {
+      "type": "datetime"
+    },
+    "nextCheckAt": {
+      "type": "datetime"
+    }
+  }
+}

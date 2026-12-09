@@ -23,7 +23,13 @@
     },
     "priceUsd": {
       "type": "decimal",
+      "min": 0.01,
       "required": true
+    },
+    "pilotPriceUsd": {
+      "type": "decimal",
+      "min": 0.01,
+      "private": true
     },
     "issuanceType": {
       "type": "enumeration",

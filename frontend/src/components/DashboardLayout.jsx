@@ -19,7 +19,7 @@ export default function DashboardLayout({ children }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [logoutError, setLogoutError] = useState('')
-  const { logout } = useAuth()
+  const { logout, user } = useAuth()
   const navigate = useNavigate()
   const inSupport = useMatch('/dashboard/support/*')
   const inSettings = useMatch('/dashboard/settings/*')
@@ -78,6 +78,12 @@ export default function DashboardLayout({ children }) {
             <img src="/images/surf-card-mark.png" alt="" width="34" height="34" />
             <span><strong>Surf</strong> Card</span>
           </Link>
+          {user?.email && (
+            <div className={styles.identity}>
+              <span aria-hidden="true" className={styles.avatar}>{user.email.slice(0, 1).toUpperCase()}</span>
+              <span className={styles.email} title={user.email}>{user.email}</span>
+            </div>
+          )}
           <nav className={styles.sidebar__nav} aria-label="Dashboard navigation">
             {navItems.map((item) => (
               <NavLink

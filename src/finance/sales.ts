@@ -1,3 +1,4 @@
+import { purchaseCents } from './product-price';
 import { ensureManagedNileSource } from './nile-addresses';
 import { nilePool, nileToken, reserveNile } from './nile';
 import { checkoutLink } from './customer-invoice';
@@ -187,13 +188,7 @@ export async function openTestSale(strapi: Core.Strapi, input: Record<string, un
     });
     if (!nile && !accountSubject && !treasury)
       throw new errors.ValidationError('Сохраните адрес казначейства для выбранной сети.');
-    const price = String(product.priceUsd);
-    if (!/^\d+(?:\.\d{1,2})?$/.test(price))
-      throw new errors.ValidationError('Проверьте цену продукта.');
-    const [whole, frac = ''] = price.split('.');
-    const totalCents = (Number(whole) * 100 + Number(frac.padEnd(2, '0'))) * quantity;
-    if (!Number.isSafeInteger(totalCents) || totalCents < 1 || totalCents > 2147483647)
-      throw new errors.ValidationError('Сумма заказа вне допустимого диапазона.');
+    const totalCents = purchaseCents(product.priceUsd, quantity);
     if (nile && strapi.db.dialect.client === 'postgres')
       await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 1)');
     if (nile && automaticWallet) await ensureManagedNileSource(strapi, nileToken);

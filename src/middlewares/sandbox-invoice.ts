@@ -1,3 +1,4 @@
+import { reconcileLiveDeposits } from '../finance/live-deposit';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { inspectActivationReceipt, relayPaidActivations } from '../finance/activation-receipt';
 import { processNileSweeps } from '../finance/nile-sweep';
@@ -18,15 +19,17 @@ const middleware: Core.MiddlewareFactory =
       return;
     }
     const activationJob = ctx.path === '/internal-activation-relay';
-    if (ctx.path === '/internal-nile-scan' || activationJob) {
+    const liveJob = ctx.path === '/internal-live-deposits';
+    if (ctx.path === '/internal-nile-scan' || activationJob || liveJob) {
       const secret = process.env.ADMIN_JWT_SECRET;
-      const header = ctx.get(activationJob ? 'X-Surf-Activation-Job' : 'X-Surf-Nile-Job');
+      const header = ctx.get(liveJob ? 'X-Surf-Live-Job' : activationJob ? 'X-Surf-Activation-Job' : 'X-Surf-Nile-Job');
       if (!secret || ctx.method !== 'POST' || !/^[0-9a-f]{64}$/.test(header) ||
-          !timingSafeEqual(Buffer.from(header,'hex'),createHmac('sha256',secret).update(activationJob ? 'surf-activation-relay-v1' : 'surf-nile-scan-v1').digest())) {
+          !timingSafeEqual(Buffer.from(header,'hex'),createHmac('sha256',secret).update(liveJob ? 'surf-live-deposits-v1' : activationJob ? 'surf-activation-relay-v1' : 'surf-nile-scan-v1').digest())) {
         ctx.status = 404;
         return;
       }
       ctx.set('Cache-Control','no-store');
+      if (liveJob) { await reconcileLiveDeposits(strapi); ctx.status = 204; return; }
       if (activationJob) { ctx.body = { pending: await relayPaidActivations(strapi) }; return; }
       // Finish matching incoming transfers before checking the outgoing queue, so the final
       // deposit cannot clear the worker wake-up marker ahead of its new sweep.
