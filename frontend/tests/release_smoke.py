@@ -106,7 +106,7 @@ def check_mobile_dock(page):
     menu.click()
     page.set_viewport_size({'width': 1366, 'height': 768})
     expect(dock).to_be_hidden()
-    expect(dock).to_have_attribute('data-open', 'false')
+    expect(page.locator('nav[aria-label="Mobile dashboard"]')).to_have_attribute('data-open', 'false')
     expect(panel).to_be_visible()
     page.set_viewport_size(original)
     expect(panel).to_be_hidden()
