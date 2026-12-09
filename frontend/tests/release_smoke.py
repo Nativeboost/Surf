@@ -90,7 +90,7 @@ def check_mobile_dock(page):
     original = page.viewport_size
     for width, height in ((320, 568), (390, 844), (844, 390), (1024, 768)):
         page.set_viewport_size({'width': width, 'height': height})
-        expect(dock.get_by_role('link')).to_have_text(['Cards', 'Add money', 'Home'])
+        expect(dock.locator('a, button')).to_have_text(['Home', 'Cards', 'Add money', 'Menu'])
         bounds = dock.bounding_box()
         assert 0 <= bounds['y'] and bounds['y'] + bounds['height'] <= height
         for item in dock.locator('button, a').all():
@@ -359,7 +359,14 @@ def check(browser, width, height):
         tile.click()
         page.get_by_role('button',name='Show',exact=True).click()
     expect(page.get_by_text('0000 0000 0000 0000')).to_be_visible()
-    page.get_by_role('button',name='Hide',exact=True).click()
+    if width < 768:
+        tile = page.get_by_role('button', name='Virtual Card · Card 1 · Card details')
+        expect(tile).to_contain_text('0000 0000 0000 0000')
+        tile.click()
+        expect(tile).to_have_attribute('aria-pressed', 'false')
+        expect(page.get_by_text('0000 0000 0000 0000')).to_have_count(0)
+    else:
+        page.get_by_role('button',name='Hide',exact=True).click()
     expect(page.locator('#owned-cards')).to_contain_text('Active')
     if width >= 768:
         assert 'history' not in calls
@@ -374,12 +381,14 @@ def check(browser, width, height):
         second.focus()
         second.press('Enter')
         expect(history).to_contain_text('+$12.34')
-        expect(second).to_have_attribute('aria-expanded', 'true')
-        expect(page.get_by_role('region', name='Card details')).to_contain_text('0000 0000 0000 0000')
+        expect(second).to_have_attribute('aria-pressed', 'true')
+        expect(second).to_contain_text('0000 0000 0000 0000')
+        expect(page.get_by_role('button', name='Add to Apple Wallet')).to_be_disabled()
         first.evaluate("tile => tile.parentElement.scrollTo({left:0,behavior:'instant'})")
         expect(history).not_to_contain_text('+$12.34')
         expect(history).to_contain_text('Card activated')
-        expect(page.get_by_role('region', name='Card details')).to_have_count(0)
+        expect(second).to_have_attribute('aria-pressed', 'false')
+        expect(page.get_by_text('0000 0000 0000 0000')).to_have_count(0)
         extra_card = False
     page.goto(origin + '/dashboard/cards?step=network')
     expect(page).to_have_url(origin + '/dashboard/add-money')

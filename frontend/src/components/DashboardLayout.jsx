@@ -7,7 +7,7 @@ import styles from './DashboardLayout.module.css'
 const home = { label: 'Home', to: '/dashboard', icon: 'home', end: true }
 const cards = { label: 'Cards', to: '/dashboard/cards', icon: 'card' }
 const addMoney = { label: 'Add money', to: '/dashboard/add-money', icon: 'wallet' }
-const mobileNavItems = [cards, addMoney, home]
+const mobileNavItems = [home, cards, addMoney]
 const navItems = [{ ...home, icon: 'list' }, cards, addMoney, { label: 'Support', to: '/dashboard/support', icon: 'shield' }]
 
 export default function DashboardLayout({ children }) {
@@ -137,6 +137,12 @@ export default function DashboardLayout({ children }) {
         </header>
         <main className={styles.content} inert={mobileOpen}>{children}</main>
         <nav aria-label="Mobile dashboard" className={styles.bottomNav} data-open={mobileOpen}>
+          {mobileNavItems.map(({ label, to, icon, end }) => (
+            <NavLink className={styles.tab} key={to} to={to} end={end} onClick={() => setMobileOpen(false)}>
+              <span className={styles.tabIcon}><Icon name={icon} size={22} /></span>
+              {label}
+            </NavLink>
+          ))}
           <button
             className={styles.tab}
             type="button"
@@ -150,12 +156,6 @@ export default function DashboardLayout({ children }) {
             <span className={styles.tabIcon}><Icon name={mobileOpen ? 'close' : 'menu'} size={22} /></span>
             Menu
           </button>
-          {mobileNavItems.map(({ label, to, icon, end }) => (
-            <NavLink className={styles.tab} key={to} to={to} end={end} onClick={() => setMobileOpen(false)}>
-              <span className={styles.tabIcon}><Icon name={icon} size={22} /></span>
-              {label}
-            </NavLink>
-          ))}
         </nav>
       </div>
     </div>
