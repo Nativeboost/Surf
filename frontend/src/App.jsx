@@ -6,6 +6,7 @@ import VirtualCardPage from './pages/VirtualCardPage.jsx'
 import AboutPage from './pages/AboutPage.jsx'
 import PricingPage from './pages/PricingPage.jsx'
 import ProductUseCasePage from './pages/ProductUseCasePage.jsx'
+import DashboardSettingsPage from './pages/DashboardSettingsPage.jsx'
 import DashboardHomePage from './pages/DashboardHomePage.jsx'
 import DashboardCardsPage from './pages/DashboardCardsPage.jsx'
 import DashboardSupportPage from './pages/DashboardSupportPage.jsx'
@@ -141,6 +142,7 @@ export default function App() {
         <Route path="/dashboard/cards" element={<CardsEntry />} />
         <Route path="/dashboard/add-money" element={import.meta.env.VITE_DESIGN_PREVIEW === true ? <DashboardHomePage fundingPreview /> : <AccountPage page="add-money" />} />
         <Route path="/dashboard/support" element={<DashboardSupportPage />} />
+        <Route path="/dashboard/settings" element={<DashboardSettingsPage />} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />
