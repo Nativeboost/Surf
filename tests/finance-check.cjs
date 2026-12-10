@@ -159,3 +159,5 @@ test('issuer sandbox keeps card lifecycle, fees and preview requests consistent 
   assert.throws(()=>run(new Array(49).fill(fund),fund),/Reset/);
   assert.equal(fetch.mock.callCount(),0);
 });
+
+require('./live-deposit-unit.cjs');
