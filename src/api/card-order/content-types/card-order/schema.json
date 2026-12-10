@@ -1,0 +1,92 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_card_orders",
+  "info": {
+    "singularName": "card-order",
+    "pluralName": "card-orders",
+    "displayName": "Card Order",
+    "description": "Order and sandbox product lifecycle"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {},
+  "attributes": {
+    "orderRef": {
+      "type": "string",
+      "required": true,
+      "unique": true
+    },
+    "customerRef": {
+      "type": "string",
+      "required": true
+    },
+    "product": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::card-product.card-product"
+    },
+    "priceUsd": {
+      "type": "decimal",
+      "required": true
+    },
+    "expectedAmount": {
+      "type": "decimal"
+    },
+    "asset": {
+      "type": "enumeration",
+      "enum": [
+        "USDT",
+        "USDC",
+        "BTC",
+        "ETH"
+      ]
+    },
+    "network": {
+      "type": "enumeration",
+      "enum": [
+        "TRON",
+        "ETHEREUM",
+        "BNB",
+        "POLYGON",
+        "SOLANA",
+        "BITCOIN",
+        "AVALANCHE",
+        "CELO",
+        "APTOS",
+        "ARBITRUM"
+      ]
+    },
+    "paymentStatus": {
+      "type": "enumeration",
+      "enum": [
+        "pending",
+        "partial",
+        "confirmed",
+        "expired",
+        "review",
+        "failed"
+      ],
+      "default": "pending",
+      "required": true
+    },
+    "productStatus": {
+      "type": "enumeration",
+      "enum": [
+        "inactive",
+        "sandbox_active",
+        "issuer_pending",
+        "issuer_active",
+        "blocked"
+      ],
+      "default": "inactive",
+      "required": true
+    },
+    "expiresAt": {
+      "type": "datetime"
+    },
+    "paidAt": {
+      "type": "datetime"
+    }
+  }
+}

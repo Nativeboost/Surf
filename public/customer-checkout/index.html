@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Test card checkout · Surf Card</title>
+    <link rel="stylesheet" href="/dashboard/payment-lab/ui.css" />
+    <script defer src="/dashboard/payment-lab/ui.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/dashboard">Surf Card</a
+      ><a href="/dashboard/cards">Back to cards</a>
+    </header>
+    <main>
+      <h1>Test card checkout</h1>
+      <p class="intro">
+        Try a card purchase with simulated USDT or a transfer on TRON Nile. Use
+        test funds only.
+      </p>
+      <p id="message" role="status">Checking your Surf account…</p>
+      <p id="signin" hidden><a href="/login">Log in to Surf Card</a></p>
+      <p id="customer-id" hidden></p>
+      <section id="shop" hidden>
+        <h2>Create an invoice</h2>
+        <form id="order">
+          <label>Card<select name="product" required></select></label
+          ><label
+            >Quantity<input
+              name="quantity"
+              type="number"
+              min="1"
+              max="100"
+              step="1"
+              value="1"
+              required /></label
+          ><label
+            >Payment method<select name="mode">
+              <option value="simulation">Simulated USDT · no transfer</option>
+              <option value="tron_nile">Test USDT · TRON Nile</option>
+            </select></label
+          ><button>Create test invoice</button>
+        </form>
+      </section>
+      <section id="invoice" aria-live="polite" hidden>
+        <h2 id="card"></h2>
+        <strong id="amount"></strong>
+        <p id="status"></p>
+        <code id="ref"></code>
+        <div id="receiver" hidden>
+          <img
+            id="qr"
+            width="160"
+            height="160"
+            alt="QR for this invoice"
+          /><label id="destination-label" for="destination"
+            >Invoice destination</label
+          >
+          <div class="copy">
+            <input id="destination" readonly /><button type="button" id="copy">
+              Copy
+            </button>
+          </div>
+          <p id="expiry"></p>
+        </div>
+        <section id="payment-receipt" hidden aria-labelledby="receipt-title">
+          <h3 id="receipt-title">Payment received</h3>
+          <p id="receipt-detail"></p>
+          <code id="receipt-ref"></code>
+        </section>
+        <button id="pay" type="button" hidden>Simulate USDT payment</button>
+      </section>
+      <section id="history" hidden>
+        <h2>Your recent test invoices</h2>
+        <ul id="sales"></ul>
+      </section>
+    </main>
+  </body>
+</html>

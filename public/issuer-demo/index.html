@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Card dashboard demo · Surf Card</title>
+    <link rel="stylesheet" href="/dashboard/issuer-demo/ui.css" />
+    <script defer src="/dashboard/issuer-demo/ui.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/dashboard" class="brand">Surf Card</a><span>Issuer demo</span
+      ><a href="/dashboard/cards">Buy a card</a>
+    </header>
+    <main>
+      <div class="heading">
+        <h1>Card dashboard</h1>
+        <button id="reset" type="button">Reset demo</button>
+      </div>
+      <p class="notice">
+        Demo cards and balances. Changes apply to this browser tab.
+      </p>
+      <section class="balance">
+        <small>Total card balance</small>
+        <h2 id="balance">—</h2>
+        <span id="count"></span
+        ><button type="button" data-action="issue">Issue a demo card</button>
+      </section>
+      <p id="status" role="status">Loading demo…</p>
+      <div class="columns">
+        <section>
+          <h2>Your cards</h2>
+          <div id="cards"></div>
+        </section>
+        <section id="detail" hidden>
+          <div class="heading">
+            <h2 id="title"></h2>
+            <span id="card-status"></span>
+          </div>
+          <p id="available"></p>
+          <div id="commands">
+            <button data-action="fund">Top up</button
+            ><button data-action="freeze" id="freeze">Freeze card</button
+            ><button data-action="transactions">Activity</button
+            ><button data-action="close">Deactivate</button>
+          </div>
+          <div class="line">
+            <div>
+              <h3>Card details</h3>
+              <p id="requisites">•••• •••• ••••</p>
+            </div>
+            <button data-action="details" id="show">Show</button>
+          </div>
+          <div class="line">
+            <div>
+              <h3>Apple Wallet · Google Wallet</h3>
+              <p id="wallet-support"></p>
+            </div>
+            <button data-action="wallet" id="wallet">Get code</button>
+          </div>
+          <div class="line">
+            <h3>3-D Secure purchases</h3>
+            <button data-action="threeDS">Check challenges</button>
+          </div>
+          <p id="fees"></p>
+        </section>
+      </div>
+      <dialog id="editor">
+        <form id="form">
+          <div class="heading">
+            <h2 id="form-title"></h2>
+            <button type="button" id="dismiss" aria-label="Close">×</button>
+          </div>
+          <p id="description"></p>
+          <label id="product-field"
+            >Card product<select id="product">
+              <option value="virtual">Virtual Card</option>
+              <option value="apple">Apple &amp; Google Pay</option>
+            </select></label
+          >
+          <label id="amount-field"
+            >Amount<input id="amount" type="number" min="0.01" step="0.01"
+          /></label>
+          <p id="quote"></p>
+          <p role="alert" id="form-error"></p>
+          <button type="submit" id="apply">Continue</button>
+        </form>
+      </dialog>
+    </main>
+  </body>
+</html>

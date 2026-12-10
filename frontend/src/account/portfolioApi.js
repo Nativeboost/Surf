@@ -1,0 +1,69 @@
+import { configureStore } from '@reduxjs/toolkit'
+import { createApi } from '@reduxjs/toolkit/query/react'
+
+export const freshSeconds = 30
+export const portfolioApi = createApi({
+  reducerPath: 'portfolioApi',
+  keepUnusedDataFor: 60,
+  refetchOnMountOrArgChange: freshSeconds,
+  tagTypes: ['Portfolio'],
+  async baseQuery(body, { extra, signal }) {
+    try {
+      const response = await extra.withAccessToken(async token => {
+        const res = await fetch('/dashboard/account-api/portfolio', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify(body),
+        })
+        if (!res.ok) throw Object.assign(new Error('Account data unavailable'), { status: res.status })
+        return res
+      })
+      const data = await response.json()
+      if (body.view === 'history' && !Array.isArray(data?.items)) return { error: { status: 'INVALID_RESPONSE' } }
+      if (body.view === 'summary') {
+        if (!Array.isArray(data?.cards) || !Array.isArray(data.catalog) || !Number.isSafeInteger(data.balanceCents)) {
+          return { error: { status: 'INVALID_RESPONSE' } }
+        }
+        // Older servers also return a full ledger. Keep just the dashboard fields.
+        const { cards, catalog, balanceCents, lastFundingReference } = data
+        return { data: {
+          cards: cards.map(({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps}) =>
+            ({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps})),
+          catalog: catalog.map(({slug, name, priceUsd}) => ({slug, name, priceUsd})),
+          balanceCents, lastFundingReference,
+          ...(Array.isArray(data.liveCards) ? {liveCards:data.liveCards.map(({reference,productName,last4,network,status,providerMode,origin,cardId}) => ({reference,productName,last4,network,status,providerMode,origin,cardId}))} : {}),
+          ...(data.liveTronPilot === true ? { liveTronPilot:true, livePrices:data.livePrices || {}} : {}),
+          ...(Array.isArray(data.livePurchases) ? {livePurchases:(data.livePurchases || []).map(({reference, productName, totalCents, paymentState}) =>
+              ({reference, productName, totalCents, paymentState})) } : {}),
+        } }
+      }
+      return { data }
+    } catch (error) {
+      return { error: { status: error.status ?? 'NETWORK_ERROR' } }
+    }
+  },
+  endpoints: build => ({
+    portfolio: build.query({
+      query: () => ({ view: 'summary' }),
+      providesTags: ['Portfolio'],
+    }),
+    fundingHistory: build.query({
+      query: filters => ({ ...filters, view: 'history' }),
+      providesTags: ['Portfolio'],
+    }),
+  }),
+})
+
+export function createAccountStore(withAccessToken) {
+  return configureStore({
+    reducer: { [portfolioApi.reducerPath]: portfolioApi.reducer },
+    middleware: defaults => defaults({ thunk: { extraArgument: { withAccessToken } } }).concat(portfolioApi.middleware),
+    devTools: false,
+  })
+}
+
+export function invalidatePortfolio(store) {
+  // A read started before the receipt must not overwrite the post-payment snapshot.
+  for (const read of store.dispatch(portfolioApi.util.getRunningQueriesThunk())) read.abort()
+  store.dispatch(portfolioApi.util.invalidateTags(['Portfolio']))
+}

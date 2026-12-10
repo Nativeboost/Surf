@@ -1,0 +1,283 @@
+import { setupReceivingWallet, walletStatus } from './receiving-wallet';
+import { activateTestCard, liveSales } from './manual-activation';
+import { registerLiveDeposits } from './live-deposit';
+import { customerInvoice } from './customer-invoice';
+import { configureAutoSource } from './nile-addresses';
+import { guardNile, nileReadiness, nileToken, registerReceiver } from './nile';
+import { registerTopUpTariffs } from './top-up-settings';
+import type { Core } from '@strapi/strapi';
+import type { Context } from 'koa';
+import { custodyStatus, guardTreasuryPairs } from './custody';
+import { attachCardholderEmail, getTestSale, matchTestReceipt, openTestSale, salesOverview, settleTestSale } from './sales';
+import { importUsdtReceivers } from './import-receivers';
+import { readProvider } from './provider';
+
+import { csv, parseQuery, report } from './report';
+import { networkStatus, validDestination } from './network';
+
+import { IssuerDemoError } from './issuer-sandbox';
+import { previewIssuer } from './issuer-preview';
+
+function requireFinanceAdmin(ctx: Context) {
+  ctx.set('Cache-Control', 'private, no-store');
+  if (!ctx.state.user?.roles?.some((role: { code: string }) => role.code === 'strapi-super-admin')) {
+    ctx.throw(403);
+  }
+}
+
+export function registerFinance(strapi: Core.Strapi) {
+  registerLiveDeposits(strapi);
+  guardTreasuryPairs(strapi);
+  guardNile(strapi);
+  registerTopUpTariffs(strapi);
+  const resources = ['balance', 'cards', 'transactions', 'bins', 'deposits', 'network', 'report', 'custody'] as const;
+  strapi.server.routes({
+    type: 'admin',
+    routes: [
+      {
+        method:'GET',path:'/surf-finance/receiving-wallet',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context){requireFinanceAdmin(ctx);ctx.body=await walletStatus(strapi);}
+      },
+      {
+        method:'POST',path:'/surf-finance/receiving-wallet/:action',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context){requireFinanceAdmin(ctx);ctx.body=await setupReceivingWallet(strapi,ctx.params.action,ctx.request.body??{});}
+      },
+      {
+        method:'GET', path:'/surf-finance/live-sales', info:{type:'admin'}, config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          const page = String(ctx.query.page ?? 1);
+          if (!/^[1-9]\d{0,5}$/.test(page)) return ctx.throw(400);
+          ctx.body = await liveSales(strapi,Number(page));
+        },
+      },
+      {
+        method:'POST', path:'/surf-finance/live-sales/:reference/activate',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          const result = await activateTestCard(strapi,{kind:'purchase',reference:ctx.params.reference},'admin:'+ctx.state.user.id);
+          if (!result) return ctx.throw(404);
+          ctx.body = result;
+        },
+      },
+      {
+        method:'POST', path:'/surf-finance/gift-activations',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          const {nonce,customerRef,slug} = ctx.request.body ?? {};
+          ctx.body = await activateTestCard(strapi,{kind:'gift',nonce,customerRef,slug},'admin:'+ctx.state.user.id);
+        },
+      },
+      {
+        method:'POST', path:'/surf-finance/issuer/preview',
+        info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          try { ctx.body=await previewIssuer(strapi,ctx.request.body); }
+          catch(error) { if(error instanceof IssuerDemoError) return ctx.throw(400,error.message); throw error; }
+        },
+      },
+      {
+        method: 'GET',
+        path: '/surf-finance/sales',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          const page = String(ctx.query.page ?? '1');
+          if (!/^[1-9]\d{0,5}$/.test(page)) return ctx.throw(400);
+          ctx.body = await salesOverview(strapi, Number(page));
+        },
+      },
+      {
+        method: 'POST',
+        path: '/surf-finance/sales/test',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await openTestSale(strapi, ctx.request.body ?? {}, 'simulation', false, true);
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/sales/nile-rpc-check',
+        info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await nileReadiness();
+        },
+      },
+      {
+        method:'POST', path:'/surf-finance/sales/nile-account',
+        info:{type:'admin'}, config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await configureAutoSource(strapi,ctx.request.body ?? {},nileToken);
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/sales/nile-first-invoice',
+        info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          const { account, firstAddress, reference } = ctx.request.body ?? {};
+          if (typeof reference !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(reference))
+            return ctx.throw(400, 'Неверный идентификатор резервной копии.');
+          ctx.body = await strapi.db.transaction(async ({ trx }) => {
+            // Match openTestSale's lock order when pairing races a checkout retry.
+            if (strapi.db.dialect.client === 'postgres')
+              await trx.raw('SELECT pg_advisory_xact_lock(1735082342, hashtext(?))', [reference]);
+            await configureAutoSource(strapi, { account, firstAddress }, nileToken);
+            const sale = await openTestSale(strapi, {
+              reference, customerRef: 'nile-wallet-setup', slug: 'apple-google-pay', network: 'TRON', quantity: 1,
+            }, 'tron_nile');
+            const view = await customerInvoice(strapi, new URL(sale.checkoutUrl).hash.slice(1), true);
+            if (!view) return ctx.throw(409, 'Не удалось сверить счёт покупателя.');
+            return { sale, view };
+          });
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/sales/nile-receivers',
+        info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await registerReceiver(strapi, ctx.request.body?.address);
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/sales/nile',
+        info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await openTestSale(strapi, ctx.request.body ?? {}, 'tron_nile', true, true);
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/sales/test/:reference/cardholder',
+        info: { type: 'admin' }, config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await attachCardholderEmail(strapi, ctx.params.reference, ctx.request.body?.cardholderEmail);
+        },
+      },
+      {
+        method: 'GET',
+        path: '/surf-finance/sales/test/:reference',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await getTestSale(strapi, ctx.params.reference);
+        },
+      },
+      {
+        method: 'POST',
+        path: '/surf-finance/sales/test-receipts',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await matchTestReceipt(strapi, ctx.request.body ?? {});
+        },
+      },
+      {
+        method: 'POST',
+        path: '/surf-finance/sales/test/:reference/confirm',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await settleTestSale(strapi, ctx.params.reference, ctx.request.body ?? {});
+        },
+      },
+      ...resources.map((resource) => ({
+        method: 'GET' as const,
+        info: { type: 'admin' as const },
+        path: '/surf-finance/' + resource,
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          if (resource === 'custody') {
+            ctx.body = await custodyStatus(strapi);
+            return;
+          }
+          if (resource === 'report') {
+            let query;
+            try {
+              query = parseQuery(ctx.query);
+            } catch {
+              return ctx.throw(400, 'Invalid report parameters');
+            }
+            const result = await report(strapi, query);
+            if (query.csv) {
+              ctx.attachment('surf-finance-' + query.section + '.csv');
+              ctx.type = 'text/csv; charset=utf-8';
+              ctx.body = csv([result.columns, ...result.rows]);
+            } else ctx.body = result;
+            return;
+          }
+          if (resource === 'deposits') {
+            const data = await strapi.documents('api::crypto-payment.crypto-payment').findMany({
+              fields: [
+                'amount',
+                'asset',
+                'network',
+                'entryStatus',
+                'toAddress',
+                'detectedAt',
+                'createdAt',
+              ],
+              sort: ['createdAt:desc'],
+              limit: 5,
+            });
+            ctx.body = {
+              source: 'strapi',
+              data: await Promise.all(
+                data.map(async ({ toAddress, entryStatus, ...row }) => ({
+                  ...row,
+                  status: entryStatus,
+                  validAddress: await validDestination(row.network, toAddress),
+                }))
+              ),
+            };
+            return;
+          }
+          try {
+            ctx.body = resource === 'network' ? await networkStatus() : await readProvider(resource, ctx.query.preview === '1');
+          } catch {
+            ctx.throw(502, 'Provider data unavailable');
+          }
+        },
+      })),
+      {
+        method: 'POST',
+        path: '/surf-finance/custody/import',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = await importUsdtReceivers(strapi, ctx.request.body?.addresses);
+        },
+      },
+      {
+        method: 'PUT',
+        path: '/surf-finance/pools/:documentId/rotation',
+        info: { type: 'admin' },
+        config: { policies: ['admin::isAuthenticatedAdmin'] },
+        async handler(ctx: Context) {
+          requireFinanceAdmin(ctx);
+          const { documentId } = ctx.params;
+          const enabled = ctx.request.body?.enabled;
+          if (!/^[a-z0-9]{24}$/.test(documentId) || typeof enabled !== 'boolean') return ctx.throw(400);
+          const updated = await strapi.db.query('api::treasury-wallet.treasury-wallet').update({
+            where: { documentId },
+            data: { rotationEnabled: enabled },
+          });
+          if (!updated) return ctx.throw(404);
+          ctx.body = { enabled };
+        },
+      },
+    ],
+  });
+}

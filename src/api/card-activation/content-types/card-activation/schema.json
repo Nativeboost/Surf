@@ -1,0 +1,65 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_card_activations",
+  "info": {
+    "singularName": "card-activation",
+    "pluralName": "card-activations",
+    "displayName": "Card activations"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "reference": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      }
+    },
+    "customerRef": {
+      "type": "string",
+      "required": true
+    },
+    "productSlug": {
+      "type": "string",
+      "required": true
+    },
+    "productName": {
+      "type": "string",
+      "required": true
+    },
+    "cardRef": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      }
+    },
+    "activatedBy": {
+      "type": "string",
+      "required": true
+    },
+    "origin": {
+      "type": "enumeration",
+      "enum": [
+        "purchase",
+        "gift"
+      ],
+      "required": true
+    },
+    "providerMode": {
+      "type": "enumeration",
+      "enum": [
+        "simulation"
+      ],
+      "required": true
+    },
+    "activatedAt": {
+      "type": "datetime",
+      "required": true
+    }
+  }
+}

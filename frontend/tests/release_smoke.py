@@ -1,0 +1,499 @@
+"""Exercise the production bundle at the public origin with an isolated account API."""
+import os
+import re
+from pathlib import Path
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright, expect
+
+dist = Path(__file__).resolve().parents[1] / 'dist'
+origin = 'https://surf.cards'
+reference = '56dccb55-93c0-4013-b944-38c259866270'
+challenge = 'c' * 48
+email = 'release@example.invalid'
+product = dict(name='Virtual Card', slug='virtual-card', priceUsd=49)
+card = dict(productName='Virtual Card', saleReference=reference, cardNumber=1,
+            balanceCents=0, retailBps=300, activeSince='2026-12-01T10:00:00Z')
+invoice = dict(reference=reference, productName='Virtual Card', quantity=1, totalCents=4900,
+               mode='simulation', address='SIM-56dccb55', qr='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+               expiresAt='2099-12-01T10:00:00Z')
+
+def check_responsive_storefront(page):
+    original = page.viewport_size
+    for width in (320, 390, 768, 1024):
+        page.set_viewport_size({'width': width, 'height': 844})
+        page.goto(origin)
+        mobile = width < 768
+        plans = page.locator('#pricing article')
+        expect(plans).to_have_count(3)
+        page.evaluate('document.fonts.ready')
+        boxes = plans.evaluate_all("""
+            cards => cards.map(card => {
+                const { x, y, bottom } = card.getBoundingClientRect()
+                return { x, y, bottom }
+            })
+        """)
+        for first, second in zip(boxes, boxes[1:]):
+            if mobile:
+                assert second['y'] >= first['bottom'], (width, boxes)
+            else:
+                assert abs(second['y'] - first['y']) < 1 and second['x'] > first['x'], (width, boxes)
+        assert page.get_by_role('button', name='Open navigation menu').is_visible() == mobile
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.get_by_role('link', name='About Us', exact=True).click()
+        expect(page).to_have_url(origin + '/about-us')
+        expect(page.get_by_role('heading', level=1)).to_contain_text('cryptocurrency payments')
+        page.get_by_role('link', name='See plans', exact=True).click()
+        expect(page.get_by_role('heading', level=1)).to_have_text('Choose Your Card')
+    page.set_viewport_size(original)
+
+
+def check_step_animations(page, reduced_motion):
+    page.emulate_media(reduced_motion=reduced_motion)
+    section = page.locator('#how-it-works')
+    expect(section.locator('button, [role="button"], video[controls]')).to_have_count(0)
+    for slug in ('create-account', 'top-up-crypto', 'pay-anytime'):
+        image = section.locator(f'img[src="/images/how-it-works/{slug}.gif"]')
+        image.scroll_into_view_if_needed()
+        image.evaluate('image => image.decode()')
+        first = image.screenshot()
+        for _ in range(8):
+            page.wait_for_timeout(250)
+            if image.screenshot() != first:
+                break
+        else:
+            raise AssertionError(f'{slug} stayed on one frame ({reduced_motion})')
+    page.emulate_media(reduced_motion='no-preference')
+
+
+def check_public_waves(page):
+    paths = ('/', '/virtual-card', '/cards-for-igaming', '/cards-for-ai-tools',
+             '/cards-for-ads', '/cards-for-saas', '/cards-for-subscriptions')
+    for path in paths:
+        page.goto(origin + path)
+        for heading in ('#flow-title', '#steps-title'):
+            intro = page.locator(heading).locator('..')
+            intro.wait_for(state='visible')
+            page.evaluate('document.fonts.ready')
+            intro.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+            first = intro.screenshot()
+            for _ in range(4):
+                page.wait_for_timeout(250)
+                if first != intro.screenshot():
+                    break
+            else:
+                raise AssertionError(f'Wave stayed still at {path} {heading}')
+
+
+def check_mobile_dock(page):
+    dock = page.get_by_role('navigation', name='Mobile dashboard')
+    menu = dock.get_by_role('button', name='Open menu')
+    panel = page.get_by_role('complementary', name='Account menu')
+    original = page.viewport_size
+    for width, height in ((320, 568), (390, 844), (844, 390), (1024, 768)):
+        page.set_viewport_size({'width': width, 'height': height})
+        expect(dock.locator('a, button')).to_have_text(['Home', 'Cards', 'Add money', 'Menu'])
+        bounds = dock.bounding_box()
+        assert 0 <= bounds['y'] and bounds['y'] + bounds['height'] <= height
+        for item in dock.locator('button, a').all():
+            box = item.bounding_box()
+            assert box['width'] >= 44 and box['height'] >= 44
+        menu.click()
+        expect(panel.get_by_role('link', name='Support')).to_be_focused()
+        assert panel.bounding_box()['y'] + panel.bounding_box()['height'] <= bounds['y']
+        page.keyboard.press('Escape')
+        expect(menu).to_be_focused()
+        expect(panel).to_be_hidden()
+    menu.click()
+    page.set_viewport_size({'width': 1366, 'height': 768})
+    expect(dock).to_be_hidden()
+    expect(page.locator('nav[aria-label="Mobile dashboard"]')).to_have_attribute('data-open', 'false')
+    expect(panel).to_be_visible()
+    page.set_viewport_size(original)
+    expect(panel).to_be_hidden()
+    menu.click()
+    dock.get_by_role('link', name='Home').click()
+    expect(dock.get_by_role('link', name='Home')).to_have_attribute('aria-current', 'page')
+    expect(panel).to_be_hidden()
+
+    balance = page.get_by_role('region', name='Total Balance')
+    style = 'e => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]'
+    get_card = balance.get_by_role('link', name='Get a card', exact=True)
+    assert get_card.evaluate(style) == balance.get_by_role('link', name='Add money').evaluate(style)
+    assert get_card.evaluate(style) == balance.get_by_role('button', name='Activity').evaluate(style)
+    dismiss = page.get_by_role('button', name='Dismiss new card offer')
+    dismiss.click()
+    expect(dismiss).to_have_count(0)
+    menu.click()
+    panel.get_by_role('link', name='Settings').click()
+    offer = page.get_by_role('checkbox', name='Show the new card offer on mobile Home')
+    expect(offer).not_to_be_checked()
+    offer.check()
+    dock.get_by_role('link', name='Home').click()
+    expect(dismiss).to_be_visible()
+    menu.click()
+    panel.get_by_role('link', name='Support').click()
+    expect(page.get_by_role('heading', name='Support', exact=True).first).to_be_visible()
+    expect(menu).to_have_attribute('aria-expanded', 'false')
+
+
+def check(browser, width, height):
+    context = browser.new_context(viewport=dict(width=width, height=height), device_scale_factor=1)
+    page = context.new_page()
+    errors = []
+    calls = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    signed_in = paid = funded = False
+    extra_card = False
+    expire_code = fail_restore = expire_account = fail_logout = False
+    rotations = 0
+
+    live_ref = 'live-' + 'a' * 32
+    received = False
+    simulation_active = False
+    issued_card = False
+    def serve(route):
+        nonlocal signed_in, paid, funded, rotations, fail_restore, expire_account, fail_logout
+        request = route.request
+        nonlocal simulation_active
+        url = urlparse(request.url)
+        def reply(data, status=200):
+            route.fulfill(status=status, json=data)
+        if url.hostname == 'api.surf.cards':
+            body = request.post_data_json or {}
+            if url.path == '/api/auth/email-code/request':
+                calls.append('request-code')
+                assert body == {'email': email}
+                if calls.count('request-code') == 1:
+                    expect(page.get_by_role('dialog').get_by_label('Email', exact=True)).not_to_be_editable()
+                return reply({'challenge': challenge})
+            if url.path == '/api/auth/email-code/verify':
+                assert body['challenge'] == challenge and body['email'] == email
+                calls.append('verify-code')
+                if expire_code:
+                    return reply({'code': 'request_new_code'}, 401)
+                if body['code'] != '748291':
+                    return reply({'code': 'incorrect_code'}, 401)
+                signed_in = True
+                return reply({'customerId': 'surf-account-7'})
+            if url.path == '/api/auth/refresh':
+                if not signed_in:
+                    return reply({}, 401)
+                if fail_restore:
+                    fail_restore = False
+                    return reply({}, 503)
+                rotations += 1
+                return reply({'jwt': f'fixture-token-{rotations}'})
+            if url.path == '/api/auth/logout':
+                if fail_logout:
+                    fail_logout = False
+                    return reply({}, 503)
+                assert request.headers['authorization'] == f'Bearer fixture-token-{rotations}'
+                signed_in = False
+                return reply({'ok': True})
+            if url.path == '/api/users/me' and signed_in:
+                return reply({'id': 7, 'email': email})
+            return reply({}, 404)
+        if url.hostname != 'surf.cards':
+            return route.abort()
+        if url.path.startswith('/dashboard/account-api/'):
+            action = url.path.split('/')[-1]
+            assert signed_in and request.headers['authorization'] == f'Bearer fixture-token-{rotations}'
+            data = request.post_data_json
+            calls.append(action)
+            if action == 'view' and received and data.get('reference') == live_ref:
+                return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', totalCents=100, state='simulated_active' if simulation_active else 'payment_received', address=None))
+            if action == 'activate' and received:
+                assert data == {'reference':live_ref}
+                simulation_active = True
+                return reply(dict(invoice,reference=live_ref,mode='tron_mainnet',totalCents=100,state='simulated_active',address=None))
+            if action == 'test-card-details' and simulation_active:
+                assert data == {'reference':live_ref}
+                return reply(dict(pan='0000000000000042',cvv='000',expMonth=12,expYear=2030))
+            if action == 'card-code' and issued_card:
+                assert data == {'reference': live_ref}
+                return reply(dict(challenge=challenge))
+            if action == 'card-details' and issued_card:
+                assert data == dict(reference=live_ref, challenge=challenge, code='123456')
+                return reply(dict(pan='4000000000000042', cvv='000', expMonth=10, expYear=2030))
+            if action == 'view' and data.get('reference') == live_ref and issued_card:
+                return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', state='issued', address=None))
+            if action == 'portfolio':
+                if data.get('view') == 'history':
+                    calls.append('history')
+                    assert data['saleReference'] == reference
+                    if data['cardNumber'] == 2:
+                        return reply(dict(items=[dict(reference='second-top-up', createdAt='2026-12-06',
+                                                      creditedCents=1234)], nextBefore=None))
+                    assert data['cardNumber'] == 1
+                    return reply(dict(items=[], nextBefore=None))
+                if data.get('view') == 'fund-status':
+                    calls.append('fund-status')
+                    return reply(dict(receipt={'reference':'funding-1'} if funded else None))
+                if expire_account:
+                    expire_account = False
+                    return reply({}, 401)
+                return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=97000 if funded else 0,
+                                  cards=([dict(card, balanceCents=97000 if funded else 0)] if paid else []) +
+                                        ([dict(card, cardNumber=2, productName='Apple & Google Pay')] if extra_card else []),
+                                  liveCards=([dict(reference=live_ref,productName='Virtual Card',last4='0042',network='Demo',status='active',providerMode='simulation',origin='purchase')] if simulation_active else [dict(reference=live_ref,productName='Virtual Card',last4='0042',network='visa',status='active')] if issued_card else []),
+                                  fundingHistory=[], lastFundingReference='funding-1' if funded else None))
+            if action == 'create':
+                assert data['slug'] == 'virtual-card' and data['quantity'] == 1 and data['nonce']
+                return reply(dict(reference=reference))
+            if action in ('view','simulate'):
+                assert data['reference'] == reference
+                if action == 'simulate':
+                    paid = True
+                return reply(dict(invoice, state='paid' if paid else 'awaiting'))
+            if action == 'fund':
+                assert paid and data['saleReference'] == reference and data['grossCents'] == 100000 and data['retailBps'] == 300
+                funded = True
+                # Server recorded the top-up but the response was lost.
+                return route.abort()
+            return reply({}, 404)
+        path = dist / url.path.lstrip('/')
+        if not path.is_file() and request.is_navigation_request():
+            path = dist / 'index.html'
+        if not path.is_file():
+            errors.append('Missing asset: ' + url.path)
+            return route.fulfill(status=404, body='missing')
+        return route.fulfill(path=path)
+
+    context.route('**/*', serve)
+    check_public_waves(page)
+    page.goto(origin)
+    faq = page.locator('#faq')
+    expect(faq.locator('[aria-expanded="true"]')).to_have_count(0)
+    question = faq.get_by_role('button').first
+    answer = faq.locator('#' + question.get_attribute('aria-controls'))
+    expect(answer).to_be_hidden()
+    question.press('Enter')
+    expect(answer).to_be_visible()
+    question.press('Space')
+    expect(answer).to_be_hidden()
+    check_step_animations(page, 'reduce' if width < 768 else 'no-preference')
+    if width == 390:
+        check_responsive_storefront(page)
+        page.goto(origin)
+    expect(page.locator('#markets #exchange-title')).to_have_text('Pay for business across borders')
+    expect(page.locator('#markets li')).to_have_text(['USD', 'USDT', 'USDC'])
+    expect(page.locator('#pricing a', has_text='Get a new card')).to_have_count(3)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    page.get_by_role('link', name='Sign up', exact=True).click()
+    dialog = page.get_by_role('dialog')
+    expect(dialog.get_by_role('heading')).to_have_text('Create your Surf Card account')
+    page.goto(origin + '/dashboard/cards')
+    expect(dialog.get_by_role('heading')).to_have_text('Log in to Surf Card')
+    phone = dialog.locator('img[src="/images/hero-phone-frame.png"]')
+    assert phone.count() == 1 and phone.is_visible() == (width >= 768)
+    dialog.get_by_label('Email', exact=True).fill(email)
+    submit = dialog.get_by_role('button', name='Continue')
+    if width == 1366:
+        submit.hover()
+        expect(submit).to_have_css('transform', 'matrix(1, 0, 0, 1, 0, -1)')
+        page.emulate_media(reduced_motion='reduce')
+        expect(submit).to_have_css('transform', 'none')
+        page.emulate_media(reduced_motion='no-preference')
+    submit.evaluate('(button) => { button.form.requestSubmit(); button.form.requestSubmit() }')
+    expect(dialog.get_by_label('Verification code')).to_be_visible()
+    expect(dialog.get_by_text(email, exact=True)).to_be_visible()
+    assert calls.count('request-code') == 1
+    page.reload()
+    expect(dialog.get_by_text(email, exact=True)).to_be_visible()
+    code = dialog.get_by_label('Verification code')
+    code.focus()
+    page.keyboard.insert_text('123 4567')
+    expect(code).to_have_value('')
+    expect(dialog.get_by_role('alert')).to_contain_text('six digits')
+    code.fill('123')
+    expect(dialog.get_by_role('button', name='Log in')).to_be_disabled()
+    dialog.get_by_label('Verification code').fill('000000')
+    dialog.get_by_role('button', name='Log in').click()
+    expect(dialog.get_by_role('alert')).to_contain_text('digits do not match')
+    expire_code = True
+    code.fill('')
+    code.focus()
+    page.keyboard.insert_text('748-291')
+    expect(code).to_have_value('748291')
+    dialog.get_by_role('button', name='Log in').click()
+    expect(dialog.get_by_role('alert')).to_contain_text('expired')
+    expect(dialog.get_by_role('button', name='Log in')).to_be_disabled()
+    expire_code = False
+    dialog.get_by_role('button', name='Resend code').click()
+    expect(dialog.get_by_label('Verification code')).to_have_value('')
+    code.focus()
+    page.keyboard.insert_text('748 291')
+    expect(code).to_have_value('748291')
+    fail_restore = True
+    dialog.get_by_role('button', name='Log in').click()
+    expect(dialog.get_by_role('alert')).to_contain_text('Email verified')
+    verified = calls.count('verify-code')
+    dialog.get_by_role('button', name='Log in').click()
+    page.wait_for_url(origin + '/dashboard/cards')
+    expect(page.locator('[data-surf-owned]')).to_be_attached()
+    assert calls.count('verify-code') == verified
+    page.wait_for_function("!sessionStorage.getItem('surf.email-code.pending.v1')")
+    assert 'fixture-token-' not in page.evaluate('JSON.stringify([localStorage,sessionStorage])')
+    expire_account = True
+    page.goto(origin + '/dashboard')
+    expect(page.get_by_role('region', name='Total Balance')).to_contain_text('0.00')
+    expect(page.get_by_role('link', name='Choose your card')).to_be_visible()
+    page.get_by_role('button',name='Active',exact=True).click()
+    expect(page.get_by_role('heading',name='Card plans')).to_be_visible()
+    expect(page.get_by_role('region',name='My cards')).to_contain_text('Choose a plan')
+    if width < 768:
+        expect(page.get_by_role('link',name='Chat with Surf support on Telegram')).to_have_attribute('href','https://t.me/surf_card')
+    page.goto(origin + '/dashboard/support')
+    expect(page.get_by_role('link',name='Open Telegram')).to_have_attribute('href','https://t.me/surf_card')
+    expect(page.get_by_role('link',name='@surf_card')).to_have_attribute('href','https://t.me/surf_card')
+    expect(page.get_by_role('link',name='support@surf.cards')).to_have_attribute('href','mailto:support@surf.cards')
+    if width < 768:
+        check_mobile_dock(page)
+    page.goto(origin + '/dashboard')
+    expect(page.get_by_text('Updated ', exact=False)).to_have_count(0)
+    page.get_by_role('link', name='Add money', exact=True).last.click()
+    expect(page).to_have_url(origin + '/dashboard/add-money')
+    expect(page.get_by_text('Choose a card before adding money.')).to_be_visible()
+    assert not expire_account
+    for quantity in ['1.5', '0', '101', '', 'cards']:
+        page.goto(origin + '/dashboard/cards?buy=virtual-card&quantity=' + quantity)
+        expect(page.get_by_role('alert')).to_contain_text('1 to 100')
+        expect(page.get_by_role('region', name='Choose payment method')).to_have_count(0)
+    page.get_by_role('link', name='Back to card plans').click()
+    for query, label, price in [('', '1 card', '$49.00'), ('&quantity=100', '100 cards', '$4,900.00')]:
+        page.goto(origin + '/dashboard/cards?buy=virtual-card' + query)
+        summary = page.get_by_role('complementary').filter(has_text='Issuance fee')
+        expect(summary).to_contain_text(label)
+        expect(summary).to_contain_text(price)
+    page.goto(origin + '/dashboard/cards')
+    if width < 768:
+        expect(page.get_by_role('radio', name='Physical Crypto Card', exact=False)).to_be_disabled()
+        expect(page.get_by_role('radio', name='Apple & Google Pay', exact=False)).to_be_checked()
+        expect(page.get_by_role('radio', name='Apple & Google Pay', exact=False)).to_have_accessible_name(re.compile(r'\$1\.00'))
+        page.get_by_role('radio', name='Virtual Card', exact=False).check()
+        page.get_by_role('button', name='Continue →').click()
+    else:
+        plans = page.get_by_role('button', name='Get a new card', exact=True)
+        expect(plans).to_have_count(3)
+        expect(plans.last).to_be_disabled()
+        plans.first.click()
+    methods = page.get_by_role('region', name='Choose payment method')
+    expect(methods.get_by_role('button', name='TRON Nile testnet', exact=False)).to_be_enabled()
+    methods.get_by_role('button', name='Simulation · No transfer', exact=False).click()
+    expect(page.get_by_role('img', name='Invoice QR')).to_be_visible()
+    expect(page.get_by_text('SIM-56dccb55')).to_be_visible()
+    page.get_by_role('button', name='Simulate USDT payment').click()
+    page.wait_for_url(origin + '/dashboard')
+    balance = page.get_by_role('region', name='Total Balance')
+    expect(balance).to_contain_text('0.00')
+    expect(balance).to_contain_text('1 card')
+    if width < 768:
+        balance.get_by_role('button', name='Hide balances').click()
+        expect(balance).to_contain_text('••••••')
+        balance.get_by_role('button', name='Show balances').click()
+        history = page.get_by_role('region', name='Active', exact=True)
+        expect(history.get_by_text('Card activated', exact=True)).to_be_visible()
+        page.get_by_role('button', name='Virtual Card · Card 1 · Card details').click()
+    else:
+        tile = page.locator('#owned-cards').get_by_role('button', name='Virtual Card', exact=False)
+        tile.hover()
+        expect(page.get_by_role('region', name='Card details')).to_be_visible()
+        tile.click()
+        page.get_by_role('button',name='Show',exact=True).click()
+    expect(page.get_by_text('0000 0000 0000 0000')).to_be_visible()
+    if width < 768:
+        tile = page.get_by_role('button', name='Virtual Card · Card 1 · Card details')
+        expect(tile).to_contain_text('0000 0000 0000 0000')
+        tile.click()
+        expect(tile).to_have_attribute('aria-pressed', 'false')
+        expect(page.get_by_text('0000 0000 0000 0000')).to_have_count(0)
+    else:
+        page.get_by_role('button',name='Hide',exact=True).click()
+    expect(page.locator('#owned-cards')).to_contain_text('Active')
+    if width >= 768:
+        assert 'history' not in calls
+        page.locator('#owned-cards').get_by_role('button',name='Activity',exact=True).click()
+    expect(page.get_by_text('Card activated',exact=True)).to_be_visible()
+    assert calls.count('history') == 1
+    if width < 768:
+        extra_card = True
+        page.reload()
+        first = page.get_by_role('button', name='Virtual Card · Card 1 · Card details')
+        second = page.get_by_role('button', name='Apple & Google Pay · Card 2 · Card details')
+        second.focus()
+        second.press('Enter')
+        expect(history).to_contain_text('+$12.34')
+        expect(second).to_have_attribute('aria-pressed', 'true')
+        expect(second).to_contain_text('0000 0000 0000 0000')
+        expect(page.get_by_role('button', name='Add to Apple Wallet')).to_be_disabled()
+        first.evaluate("tile => tile.parentElement.scrollTo({left:0,behavior:'instant'})")
+        expect(history).not_to_contain_text('+$12.34')
+        expect(history).to_contain_text('Card activated')
+        expect(second).to_have_attribute('aria-pressed', 'false')
+        expect(page.get_by_text('0000 0000 0000 0000')).to_have_count(0)
+        extra_card = False
+    page.goto(origin + '/dashboard/cards?step=network')
+    expect(page).to_have_url(origin + '/dashboard/add-money')
+    amount = page.get_by_label('Amount in USDT')
+    confirm = page.get_by_role('button', name='Confirm simulated top up')
+    for raw in ['10.123', '1,000.00', '0', '21474836.48']:
+        amount.fill(raw)
+        expect(amount).to_have_attribute('aria-invalid', 'true')
+        expect(page.locator('#funding-amount-error')).to_be_visible()
+        expect(confirm).to_be_disabled()
+        expect(page.get_by_text('—', exact=True)).to_be_visible()
+    for raw in ['10.50', '10,50']:
+        amount.fill(raw)
+        expect(confirm).to_be_enabled()
+        expect(page.get_by_text('3% · $0.32')).to_be_visible()
+        expect(page.get_by_text('$10.18')).to_be_visible()
+    amount.fill('1000,00')
+    expect(page.get_by_text('3% · $30.00')).to_be_visible()
+    expect(page.get_by_text('$970.00')).to_be_visible()
+    page.get_by_role('button', name='Confirm simulated top up').click()
+    expect(page.get_by_role('status')).to_contain_text('Top up recorded')
+    issued_card = True
+    page.goto(origin + '/dashboard/cards?invoice=' + live_ref)
+    expect(page.get_by_text('Payment received · Card issued')).to_be_visible()
+    page.get_by_role('link', name='View issued cards').click()
+    live = page.get_by_role('region', name='Issued cards')
+    live.get_by_role('button', name='Show card details').click()
+    live.get_by_label('Code sent to your email').fill('123456')
+    live.get_by_role('button', name='Verify and show details').click()
+    expect(live.get_by_text('4000 0000 0000 0042')).to_be_visible()
+    live.get_by_role('button', name='Hide details').click()
+    expect(page.get_by_text('4000 0000 0000 0042')).to_have_count(0)
+    issued_card = False
+    received = True
+    page.goto(origin + '/dashboard/cards?invoice=' + live_ref)
+    expect(page.get_by_text('Payment received · Ready to activate')).to_be_visible()
+    page.get_by_role('button', name='Activate', exact=True).click()
+    expect(page.get_by_text('Payment received · Test card active')).to_be_visible()
+    page.get_by_role('link', name='View issued cards').click()
+    live.get_by_role('button', name='Show card details').click()
+    expect(live.get_by_text('0000 0000 0000 0042')).to_be_visible()
+    expect(live.get_by_text('Test card · Demo details only')).to_be_visible()
+    if width < 768:
+        page.get_by_role('button', name='Open menu').click()
+    fail_logout = True
+    page.get_by_role('button', name='Log out').click()
+    expect(page.get_by_role('alert')).to_contain_text('Could not confirm sign-out')
+    page.get_by_role('button', name='Log out').click()
+    expect(dialog.get_by_role('heading')).to_have_text('Log in to Surf Card')
+    page.goto(origin + '/dashboard')
+    expect(dialog.get_by_label('Email', exact=True)).to_be_visible()
+    assert not signed_in
+    assert calls.count('fund') == 1 and calls.count('fund-status') == 1
+    assert not errors, errors
+    assert {'portfolio','create','view','simulate','fund'}.issubset(calls)
+    context.close()
+    print(f'{width}×{height}: OTP, retry after expiry or interruption, account refresh, logout, cards and simulated funding passed')
+
+if __name__ == '__main__':
+    from portfolio_cache import check_cache
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or '/usr/bin/chromium')
+        for viewport in [(1366, 768), (390, 844)]:
+            check(browser, *viewport)
+            check_cache(browser, dist, origin, viewport[0])
+        browser.close()

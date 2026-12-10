@@ -1,0 +1,31 @@
+name: Storefront release
+on:
+  pull_request:
+    branches: [main, dev, feature/surf-wallet-mvp]
+    paths: ['frontend/**', 'cloudflare/**', 'wrangler.jsonc', '.github/workflows/frontend-release.yml']
+permissions:
+  contents: read
+jobs:
+  pages-dist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci && npm run build
+      - name: Check production routes with an isolated account
+        run: |
+          python -m pip install playwright==1.56.0
+          CHROME_BIN="$(command -v google-chrome)" python tests/release_smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: surf-pages-dist
+          path: frontend/dist/
+          if-no-files-found: error

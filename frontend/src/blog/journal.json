@@ -1,0 +1,2453 @@
+{
+  "index": [
+    {
+      "items": [
+        "how-to-add-a-card-to-apple-wallet",
+        "from-euros-to-stablecoins-follow-the-whole-journey",
+        "corporate-bitcoin-treasuries-beyond-the-headline-balance",
+        "what-an-xrp-ledger-lending-proposal-would-change",
+        "big-card-purchases-and-everyday-reliability",
+        "the-crypto-neobank-is-already-a-stack"
+      ],
+      "lead": "Set up Apple Pay on your iPhone, then confirm the card is ready before your first tap.",
+      "summaries": [
+        "The quoted token price is only one part of the cost of moving money.",
+        "A large holding tells you little without the liabilities and liquidity behind it.",
+        "A proposed protocol connects onchain assets with a different kind of credit process.",
+        "The largest transaction makes a good story. Consistent small payments build the product."
+      ]
+    },
+    {
+      "items": [
+        "nubank-and-revolut-different-routes-to-scale",
+        "nigerias-digital-money-debate-map-the-functions-first",
+        "when-liquidity-pressure-reaches-every-market",
+        "a-valid-iban-can-still-point-to-the-wrong-outcome",
+        "what-paytech-funding-reveals-about-the-product-stack",
+        "why-latin-american-fintech-is-more-than-one-market"
+      ],
+      "lead": "Digital banks can grow through very different products and markets.",
+      "summaries": [
+        "Issuance, custody and payments raise different regulatory questions.",
+        "Bitcoin, gold and other assets can move together when cash becomes the priority.",
+        "A passing checksum does not confirm the customer’s intended recipient.",
+        "Investment is spreading across payments, infrastructure and digital assets."
+      ]
+    },
+    {
+      "items": [
+        "how-conversational-ai-changes-brand-discovery",
+        "two-ai-strategies-inside-digital-banking",
+        "the-ai-transformation-stack-models-are-only-one-layer",
+        "finance-agents-need-clear-jobs-and-review-points",
+        "ai-wallets-approval-tokens-and-accountability",
+        "card-networks-look-beyond-the-logo"
+      ],
+      "lead": "Being easy to find now includes being easy for an assistant to explain accurately.",
+      "summaries": [
+        "Credit decisions and customer support create very different tests for a model.",
+        "A useful deployment also needs company knowledge, integration and people.",
+        "A catalogue of agents is a starting point for designing a controlled workflow.",
+        "A shopping assistant needs a payment flow with an explicit human decision."
+      ]
+    },
+    {
+      "items": [
+        "chargeback-evidence-starts-before-the-dispute",
+        "stablecoin-funding-from-tokens-to-payment-infrastructure",
+        "why-stablecoin-issuers-resemble-a-financial-institution",
+        "building-a-stablecoin-neobank-starts-with-one-money-route",
+        "a-drawdown-is-a-question-about-survival",
+        "crypto-security-the-weak-link-is-not-always-the-chain"
+      ],
+      "lead": "Clear consent and complete transaction records make a payment easier to investigate.",
+      "summaries": [
+        "Investment stories increasingly include the businesses connecting digital value to real workflows.",
+        "Reserves and redemption matter as much as the ledger carrying the token.",
+        "A focused corridor can be a better starting point than a long feature list.",
+        "Price recovery and business recovery are different stories."
+      ]
+    },
+    {
+      "items": [
+        "why-crypto-companies-still-cluster-in-financial-centres",
+        "bulgarias-gambling-advertising-proposal-read-the-status-first",
+        "europes-crypto-talent-and-capital-gap",
+        "stablecoins-are-changing-how-card-payments-settle",
+        "how-to-add-a-card-to-google-wallet",
+        "find-services-by-category"
+      ],
+      "lead": "A digital industry continues to depend on people, partners and institutions in physical places.",
+      "summaries": [
+        "A draft can change the debate before it changes the rules.",
+        "Developer activity and funding measure different parts of an ecosystem.",
+        "The payment at the checkout looks familiar. The infrastructure moving money behind it is evolving.",
+        "A step-by-step guide to adding a payment card and checking contactless readiness."
+      ]
+    }
+  ],
+  "articles": [
+    {
+      "slug": "stablecoins-are-changing-how-card-payments-settle",
+      "title": "Stablecoins are changing how card payments settle",
+      "standfirst": "The payment at the checkout looks familiar. The infrastructure moving money behind it is evolving.",
+      "byline": "Surf Card Editorial  ·  4 min read",
+      "label": "STABLECOINS",
+      "category": "Stablecoins",
+      "cover": "/images/journal/01.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "The settlement layer behind the tap",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A card payment has a visible moment: you tap, the payment is approved, and you carry on. Settlement happens behind that moment, when the financial institutions involved exchange the funds needed to complete their obligations.\n\nStablecoin settlement changes that back-end movement of value. The familiar card experience can stay in place while participating institutions gain another way to transfer funds."
+            },
+            {
+              "type": "quote",
+              "text": "“Moving institutional settlement onto stablecoin rails lets card programs settle 24/7 — without changing how checkout feels.”",
+              "source": "Card infrastructure brief"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Why seven-day settlement matters",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Traditional banking hours can affect when institutions move money. Stablecoin-based rails can give participating banks more flexibility over weekends and holidays. That matters for businesses whose customers keep paying outside office hours.\n\nIn a live UK pilot, $750,000 of payment obligations moved using USDC over seven days. Funds reached the receiving institution in under an hour, including during the weekend. The trial tested settlement between institutions; it was not a promise about the timing of every consumer payment."
+            },
+            {
+              "type": "table",
+              "rows": [
+                [
+                  "Rail",
+                  "Settlement window",
+                  "Weekend availability"
+                ],
+                [
+                  "SWIFT / Wire",
+                  "1–3 business days",
+                  "Closed on weekends"
+                ],
+                [
+                  "Legacy clearing",
+                  "T+1 to T+2",
+                  "Batched on Monday"
+                ],
+                [
+                  "Stablecoin rails",
+                  "Minutes (24/7)",
+                  "Always open"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "What changes for payment operations",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "For a finance team, the practical questions are about availability, visibility and reconciliation. When can funds move? Which network is supported? How will the transfer appear in the records?\n\nA faster settlement option can reduce the time funds spend waiting for a banking window. Its usefulness still depends on the participating institutions, the supported networks and the process for moving between bank money and tokens."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Real-time treasury visibility instead of Monday batch reports.",
+                "Predictable weekend liquidity when ad spend or SaaS renewals spike.",
+                "Cleaner reconciliation with on-chain settlement IDs matched to card spend."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "What to check before choosing a card",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Start with the product you will actually use. Compare issuance and top-up fees, supported assets and networks, wallet compatibility, and the services where you plan to spend.\n\nKeep the payment experience and the underlying settlement rails separate when comparing providers. An institutional pilot does not automatically describe the capabilities of every card issued on a payment network."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Supported top-up assets and networks (USDT, USDC on TRC-20 / ERC-20).",
+                "Transparent issuance and conversion fees with zero monthly surprises.",
+                "Apple Pay and Google Wallet compatibility for daily spend."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "from-euros-to-stablecoins-follow-the-whole-journey",
+      "title": "From euros to stablecoins: follow the whole journey",
+      "standfirst": "The quoted token price is only one part of the cost of moving money.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "PAYMENTS",
+      "category": "Payments",
+      "cover": "/images/journal/02.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "Start with the bank balance",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Moving euros into a token can involve several services: a bank transfer, an exchange, an issuer and a receiving wallet. Each hand-off may have its own price and processing window. A token tracking one euro does not make every route free."
+            },
+            {
+              "type": "quote",
+              "text": "“A headline exchange rate never tells the whole story — check the net spendable balance after every hop.”",
+              "source": "FX & Treasury Note"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Separate price from fees",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A spread, a service charge or a network fee can reduce what arrives even when the token maintains its intended reference price."
+            },
+            {
+              "type": "table",
+              "rows": [
+                [
+                  "Stage",
+                  "What happens",
+                  "Hidden cost risk"
+                ],
+                [
+                  "1. Bank transfer",
+                  "SEPA / Wire into on-ramp",
+                  "Bank wire fee & cut-off"
+                ],
+                [
+                  "2. Conversion",
+                  "EUR to EURC / USDC",
+                  "Spread over mid-market"
+                ],
+                [
+                  "3. Redemption",
+                  "Token back to bank fiat",
+                  "Minimums & payout fee"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Check the route back",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Entry is only half the journey. Look at redemption eligibility, minimum amounts, withdrawal charges and the bank account that can receive the funds. Direct issuer redemption and selling through an intermediary are different routes with different conditions."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Record the exact EUR amount leaving your bank account.",
+                "Track the net token balance received after spread and network fees.",
+                "Test a small round-trip before moving larger treasury volume."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Compare like for like",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Write down the starting amount and the spendable or withdrawable amount at the end. Use the same currency and the same moment in time. This simple comparison makes a payment route easier to assess than a list of isolated percentage fees."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Verify redemption eligibility and minimum withdrawal thresholds.",
+                "Confirm which local rails (SEPA, SWIFT) receive the payout.",
+                "Compare two providers using the same currency and timestamp."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "corporate-bitcoin-treasuries-beyond-the-headline-balance",
+      "title": "Corporate Bitcoin treasuries: beyond the headline balance",
+      "standfirst": "A large holding tells you little without the liabilities and liquidity behind it.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "CRYPTO",
+      "category": "Crypto",
+      "cover": "/images/journal/03.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "A treasury is a structure",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Corporate Bitcoin announcements often lead with the size of a holding. The source discussion of Trump Media illustrates why that figure is only a starting point: assets can be purchased, financed, pledged or held through different arrangements."
+            },
+            {
+              "type": "quote",
+              "text": "“A headline Bitcoin balance tells you what a company holds — not how much of it is actually unencumbered.”",
+              "source": "Corporate Treasury Review"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Pledged is different from available",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Coins used as collateral may not be freely available to fund operations. To understand liquidity, examine the borrowing terms, repayment dates and any restrictions on selling or moving the assets. A gross holding is not the same as an unrestricted cash reserve."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Separate unencumbered coins from collateral pledged to lenders.",
+                "Review margin call triggers and repayment dates under sharp drawdowns.",
+                "Distinguish mark-to-market accounting swings from core operating cashflow."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Accounting can move earnings",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Reported profits can reflect changes in the value of digital assets as well as operating performance. Separate the company’s commercial cash flow from gains associated with its treasury. The two answer different questions about the health of the underlying business."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Custody setup (qualified custodian vs. self-custody multisig).",
+                "Debt covenants and LTV thresholds tied to the treasury.",
+                "Cash reserves available for payroll and vendor obligations."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Read the complete balance sheet",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A useful review connects assets, debt, custody arrangements and spending commitments. Ask how a sharp price move could affect each of them. Treat a treasury announcement as a reason to read the filings, rather than a complete explanation of the company."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "what-an-xrp-ledger-lending-proposal-would-change",
+      "title": "What an XRP Ledger lending proposal would change",
+      "standfirst": "A proposed protocol connects onchain assets with a different kind of credit process.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "DEFI",
+      "category": "Crypto",
+      "cover": "/images/journal/04.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "A proposal moving through governance",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Vote counts are snapshots, not permanent product status. A proposal approaching a threshold should not be described as a service that has already launched."
+            },
+            {
+              "type": "quote",
+              "text": "“On-chain lending shifts the question from token liquidity to underwriting, collateral rules, and default recovery.”",
+              "source": "Protocol Governance Brief"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Pools and fixed terms",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The design described in the discussion combines pooled assets with fixed-term lending. That shifts the questions from trading a token to understanding a credit arrangement: who borrows, how the loan is assessed and what happens if repayment fails."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Check validator approval status — vote counts are snapshots, not final activation.",
+                "Review how fixed-term pools handle early withdrawals and maturity.",
+                "Examine off-chain underwriting and legal recovery when a borrower defaults."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Credit risk remains",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Putting a loan on a ledger does not remove the borrower’s ability to default. Offchain underwriting, servicing and recovery processes can remain essential. Smart-contract execution and a sound credit decision solve different parts of the problem."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Final technical specification and audit reports.",
+                "Pool utilization caps and liquidation rules.",
+                "Jurisdiction and licensing of the lending operator."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Follow the implementation",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Before evaluating a live product, check the final technical specification, activation status and provider terms. Look for clear information about access, asset custody, withdrawal timing and loss allocation. The useful comparison is between complete lending arrangements, not blockchain labels."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "big-card-purchases-and-everyday-reliability",
+      "title": "Big card purchases and everyday reliability",
+      "standfirst": "The largest transaction makes a good story. Consistent small payments build the product.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "CARDS",
+      "category": "Payments",
+      "cover": "/images/journal/05.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "A question about the largest purchase",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "It is an interesting way to explore how cards are used, but a collection of providers is not a verified table of universal limits or approval rates."
+            },
+            {
+              "type": "quote",
+              "text": "“A single high-ticket purchase makes a great headline, but everyday reliability is won on routine subscriptions and refunds.”",
+              "source": "Card Operations"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Limits have several layers",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A card can have account limits, merchant restrictions, security checks and available-balance requirements. A transaction that worked for one customer does not establish what another account can spend. Currency conversion can also affect the amount required to complete a purchase."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Account-level daily and monthly spend limits.",
+                "Merchant category restrictions and regional risk filters.",
+                "Instant 3DS approval and clear decline reasons in the app."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Small payments reveal friction",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Recurring subscriptions, ordinary checkout payments and refunds test different parts of the experience. Clear decline messages and accessible support matter when a payment fails. These repeated interactions often tell you more than a single unusually large purchase."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Verify single-transaction caps before paying large SaaS or ad invoices.",
+                "Check how refunds and partial captures settle back to your balance.",
+                "Test recurring billing on key tools before switching your primary card."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Match the card to the job",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Start with the services and amounts you expect to pay. Check current limits, fees, supported merchants and refund handling before committing funds. Keep records of the payment and any support conversation so a problem can be investigated efficiently."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "the-crypto-neobank-is-already-a-stack",
+      "title": "The crypto neobank is already a stack",
+      "standfirst": "Storage, spending, yield and borrowing often come from different providers.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "BANKING",
+      "category": "Banking",
+      "cover": "/images/journal/06.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "Four jobs behind one app",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Customers may see one interface while several providers deliver the underlying services. Understanding those connections makes the product easier to compare."
+            },
+            {
+              "type": "quote",
+              "text": "“Customers see one sleek app, but behind the scenes a crypto neobank is a stack of four distinct financial partners.”",
+              "source": "Fintech Architecture"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Custody is the foundation",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Start by identifying who holds the assets and who controls access. Recovery arrangements and withdrawal procedures belong here too. A convenient dashboard cannot replace clear answers about ownership, permissions and the process for moving funds away."
+            },
+            {
+              "type": "table",
+              "rows": [
+                [
+                  "Layer",
+                  "What it does",
+                  "Who usually runs it"
+                ],
+                [
+                  "Custody",
+                  "Holds keys & balances",
+                  "Qualified custodian / MPC"
+                ],
+                [
+                  "Card issuing",
+                  "Authorizes tap & online spend",
+                  "Licensed BIN sponsor"
+                ],
+                [
+                  "Yield & Credit",
+                  "Generates return or loans",
+                  "Separate lending desk"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Each service adds a dependency",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Spending can rely on a card issuer and payment partners. Yield products introduce their own counterparties and asset strategies. Borrowing adds collateral and liquidation conditions. Combining these functions in one place does not make their risks interchangeable."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Identify who holds custody and controls withdrawal approvals.",
+                "Check which licensed issuer backs the virtual and physical cards.",
+                "Verify how disputes or failed top-ups are routed between partners."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Look through the interface",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Map each important action to the provider responsible for it. Check which terms apply, where balances sit and who resolves a failed transaction. The strongest comparison follows the full service chain, including what happens when one part is unavailable."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Clear separation of client funds from operating balances.",
+                "Transparent fee schedule across top-up, FX, and card spend.",
+                "Responsive support when a merchant payment needs manual review."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "nubank-and-revolut-different-routes-to-scale",
+      "title": "Nubank and Revolut: different routes to scale",
+      "standfirst": "Digital banks can grow through very different products and markets.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "BANKING",
+      "category": "Banking",
+      "cover": "/images/journal/07.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "One category, different businesses",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Both are associated with digital banking, yet their market exposure and product mixes differ. A shared label can hide important differences in how revenue is earned."
+            },
+            {
+              "type": "quote",
+              "text": "“Scale in digital banking is never one-size-fits-all: credit-led growth and fee-led expansion follow completely different playbooks.”",
+              "source": "Banking Strategy"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Where revenue comes from",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Lending, account services, foreign exchange, subscriptions and wealth products create different economics. Credit income requires attention to funding and loan performance. Subscription and transaction revenue raises different questions about usage, pricing and customer retention."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Credit-driven models rely on underwriting quality and local funding costs.",
+                "Subscription and FX models depend on active usage and cross-border volume.",
+                "Regional competition dictates how fast customer acquisition pays back."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Geography affects the picture",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Currencies, local competition and the needs of customers shape a bank’s opportunity. Regional concentration can influence growth and financial reporting. Compare these factors alongside customer numbers, rather than assuming that every new account has the same economic value."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Compare public market multiples separately from private round valuations.",
+                "Check revenue mix: net interest income vs. interchange and fees.",
+                "Look at active monthly users rather than total registered accounts."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Use comparable measures",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Public market capitalisation and a private funding valuation are not measured in the same way. Consider the date, ownership basis and financial results behind each number. A more useful comparison connects growth, profitability and the risks of the underlying business."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "nigerias-digital-money-debate-map-the-functions-first",
+      "title": "Nigeria’s digital-money debate: map the functions first",
+      "standfirst": "Issuance, custody and payments raise different regulatory questions.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "POLICY",
+      "category": "Banking",
+      "cover": "/images/journal/08.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "Several activities, several questions",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Its central lesson is structural: creating a token, holding customer assets and processing payments are different functions, even when one app combines them."
+            },
+            {
+              "type": "quote",
+              "text": "“Calling a product a wallet or stablecoin does not define its permissions — map the actual regulated functions first.”",
+              "source": "Regulatory Briefing"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Follow the money and the operator",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A practical map identifies the issuer, wallet operator, exchange and payment provider. Banks and other financial institutions may add further roles. This makes it easier to see which entity promises redemption and which entity is responsible for moving a payment."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Separate issuance, custody, exchange, and merchant settlement roles.",
+                "Check which local license covers each step of the money flow.",
+                "Track official central bank circulars rather than draft summaries."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Names are not a permission",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Calling something a wallet or stablecoin does not establish that it has approval for every intended use. Equally, a description of a proposed framework does not prove that its conditions are already in force. Status and scope need separate verification."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Entity name and registration number of the local operator.",
+                "Permitted customer segments (retail vs. corporate treasury).",
+                "Reporting and KYC/KYB obligations for cross-border transfers."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Read the current official text",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "For an operational decision, use the responsible authorities’ current publications and the provider’s own authorisations. This article is a way to organise the questions, not a list of legal deadlines, capital requirements or permissions for launching a service."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "when-liquidity-pressure-reaches-every-market",
+      "title": "When liquidity pressure reaches every market",
+      "standfirst": "Bitcoin, gold and other assets can move together when cash becomes the priority.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "MARKETS",
+      "category": "Crypto",
+      "cover": "/images/journal/09.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "Correlations can change",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Assets that seem unrelated can fall together during periods of pressure. Investors may be raising cash, reducing leverage or meeting obligations across several positions at once."
+            },
+            {
+              "type": "quote",
+              "text": "“During a liquidity crunch, assets that look uncorrelated in calm markets suddenly move in lockstep.”",
+              "source": "Macro & Liquidity Note"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "The funding channel",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Borrowing conditions affect how much risk a participant can carry. A stronger funding currency or higher financing costs can make positions harder to maintain. Selling one liquid asset may help fund a commitment elsewhere, even without a change in its long-term story."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Higher funding costs force leveraged desks to trim risk across the board.",
+                "Collateral drops trigger margin calls, turning one sell-off into broader deleveraging.",
+                "Cash and short-term dollar liquidity set the floor before fundamentals matter again."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Leverage can amplify a move",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "When collateral loses value, a leveraged position can face additional margin demands or liquidation. That creates more trading activity during an already stressed period. Price moves alone do not reveal how much of this mechanism is present in a particular market."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Watch funding rates and open interest alongside spot prices.",
+                "Separate structural explanations from short-term price predictions.",
+                "Keep operating cash buffers outside volatile collateral pools."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Separate explanation from prediction",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A liquidity framework helps explain possible connections; it does not provide a reliable next price. Compare several data points and distinguish observed movements from an interpretation of their cause. Avoid treating a temporary correlation as a permanent rule."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "a-valid-iban-can-still-point-to-the-wrong-outcome",
+      "title": "A valid IBAN can still point to the wrong outcome",
+      "standfirst": "A passing checksum does not confirm the customer’s intended recipient.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "PAYMENTS",
+      "category": "Payments",
+      "cover": "/images/journal/10.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "What the checksum proves",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A checksum tests the structure of an identifier. It does not prove that the account exists, belongs to the expected person or matches the sender’s intention."
+            },
+            {
+              "type": "quote",
+              "text": "“A valid IBAN checksum only proves the numbers fit a formula — it never guarantees the routing matches the bank.”",
+              "source": "Payments Operations"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Routing is another layer",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Payment systems may enrich instructions with bank or routing details. That can improve processing, but an automated correction also needs clear rules. Replacing one field silently can conceal a conflict that deserves investigation before the payment is released."
+            },
+            {
+              "type": "table",
+              "rows": [
+                [
+                  "Check",
+                  "What it catches",
+                  "What it misses"
+                ],
+                [
+                  "IBAN checksum",
+                  "Typos in account digits",
+                  "Wrong bank or closed account"
+                ],
+                [
+                  "BIC / Routing lookup",
+                  "Mismatched bank branch",
+                  "Wrong beneficiary name"
+                ],
+                [
+                  "Name verification",
+                  "Account holder mismatch",
+                  "Wrong invoice or currency"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Confirmation has limits too",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A recipient-name check adds useful information about the account being paid. It cannot independently know why the sender chose that account. Treat technical validity, routing consistency and the customer’s intent as separate checks rather than interchangeable green lights."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Keep the original beneficiary instruction alongside any enriched routing data.",
+                "Flag BIC/IBAN mismatches for manual review instead of silent auto-correction.",
+                "Verify beneficiary name and currency before releasing high-value wires."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Make exceptions visible",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A good workflow records the original instruction, any changes and the reason for them. Route mismatches to an explicit review step, with appropriate permissions and an audit trail. Clear exception handling is more useful than making every incomplete payment appear automatically correct."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Clear audit trail of every instruction edit.",
+                "Automated pre-flight checks before funds leave the account.",
+                "Defined fallback path for returned or held cross-border wires."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "what-paytech-funding-reveals-about-the-product-stack",
+      "title": "What paytech funding reveals about the product stack",
+      "standfirst": "Investment is spreading across payments, infrastructure and digital assets.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "FINTECH",
+      "category": "Banking",
+      "cover": "/images/journal/11.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "A wider payments category",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The source’s funding map places established payment companies beside newer infrastructure businesses. Some combine conventional payment services with stablecoin or crypto capabilities. This suggests that the boundaries between product categories are becoming less tidy."
+            },
+            {
+              "type": "quote",
+              "text": "“Capital buys runway and distribution, but durable paytech businesses are built on repeat settlement volume.”",
+              "source": "Paytech Market Map"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Follow the problem being solved",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A company can work on acceptance, fraud, treasury, settlement or developer tools. These are different markets with different buyers. Grouping them all under paytech is useful for orientation, but less useful for understanding why customers would switch."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Acquiring & acceptance tools compete on conversion rates and local methods.",
+                "Treasury & settlement infrastructure wins on speed, FX cost, and reliability.",
+                "Fraud & compliance layers succeed by cutting false declines without adding friction."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Capital is an input",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A large funding round can support hiring, distribution and product development. It does not establish sustainable revenue or reliable operations. Announced investment and actual customer adoption should be measured separately when assessing the progress of a business."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Look for retention and repeat transaction volume, not just GMV.",
+                "Check unit economics after interchange and network fees.",
+                "Verify uptime and reconciliation quality during peak hours."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Look for operating evidence",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Useful signals include repeat usage, retention, service reliability and a clear explanation of the product’s costs. Ask whether the new infrastructure removes a concrete source of friction. That question remains relevant regardless of the technology or the size of a funding announcement."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "why-latin-american-fintech-is-more-than-one-market",
+      "title": "Why Latin American fintech is more than one market",
+      "standfirst": "Payments, lending and infrastructure grow around local customer needs.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "FINTECH",
+      "category": "Banking",
+      "cover": "/images/journal/12.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "A regional headline hides variety",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The region contains different payment habits, banking systems and currencies. A product that gains traction in one country does not automatically have the same route to customers in another."
+            },
+            {
+              "type": "quote",
+              "text": "“Latin America is not a single fintech market — payment habits, instant rails, and regulations change at every border.”",
+              "source": "Regional Fintech Note"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Several paths to demand",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Consumer accounts, merchant payments, credit and business infrastructure solve different problems. Some products improve access; others reduce operational friction for companies that already have bank accounts. The customer’s starting point matters when comparing growth stories."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Brazil’s Pix created instant, near-zero-cost domestic rails.",
+                "Mexico and Colombia still blend cash networks with growing digital wallets.",
+                "Argentina and cross-border corridors lean heavily on dollar stablecoins."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Distribution changes the economics",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Partnerships and local operating knowledge can influence how a provider reaches people and supports them. An investment announcement may signal confidence in that opportunity, but it does not show the cost of acquiring and serving each customer."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Match the product to local payout rails and currency controls.",
+                "Build local partnerships for compliance and customer support.",
+                "Measure active retention per country rather than regional totals."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Compare the practical details",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Look at the country, target customer and activity behind a funding headline. Then examine usage, revenue and service quality over time. This creates a more grounded view of the market than assuming that a single regional trend describes every fintech business."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "how-conversational-ai-changes-brand-discovery",
+      "title": "How conversational AI changes brand discovery",
+      "standfirst": "Being easy to find now includes being easy for an assistant to explain accurately.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "AI",
+      "category": "AI",
+      "cover": "/images/journal/13.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "From a list to a conversation",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Instead of scanning a results page, someone may refine a request through follow-up questions. That creates a different context for how a brand is encountered."
+            },
+            {
+              "type": "quote",
+              "text": "“When buyers ask an AI assistant to compare cards, vague marketing copy loses to clear, structured facts.”",
+              "source": "Product Discovery"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Clarity becomes useful infrastructure",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A product needs understandable information about features, eligibility and price. Contradictory pages make comparison harder for people and automated systems alike. Keeping essential facts current is a practical starting point that does not depend on predicting one platform’s ranking method."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Publish exact fees, limits, and supported countries in plain text.",
+                "Keep pricing pages and FAQ answers consistent across every product page.",
+                "Test real buyer prompts to see which sources AI assistants actually cite."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Measure the actual questions",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Test the kinds of questions customers ask, including alternatives, restrictions and total cost. Record which sources an assistant cites and whether the answers are accurate. A single favourable response is not a stable measure of visibility across products or models."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Clear comparison tables for Virtual, Apple/Google Pay, and Physical cards.",
+                "Explicit list of supported currencies and top-up networks.",
+                "Up-to-date help guides with real setup steps."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Keep the feedback loop",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Use recurring errors to improve documentation and customer-facing explanations. Monitor changes over time, alongside conventional search and direct customer feedback. Conversational discovery adds another channel to understand; it does not make every existing source of demand disappear overnight."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "two-ai-strategies-inside-digital-banking",
+      "title": "Two AI strategies inside digital banking",
+      "standfirst": "Credit decisions and customer support create very different tests for a model.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "AI",
+      "category": "AI",
+      "cover": "/images/journal/14.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "The use case comes first",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The useful distinction is between the jobs being automated: assessing financial information, supporting customers and helping teams operate. These tasks require different evidence of success."
+            },
+            {
+              "type": "quote",
+              "text": "“The real difference in banking AI is not the model — it is whether you automate credit risk or customer support.”",
+              "source": "Digital Banking AI"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Credit models need outcome checks",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A lending workflow connects predictions to decisions that affect both a bank and its customers. Model performance needs to be assessed with appropriate data, monitoring and human responsibility. A larger model does not automatically produce a better lending decision."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Credit models must be judged on default rates, calibration, and auditability.",
+                "Support assistants win by resolving routine card and transfer issues in seconds.",
+                "Every automated flow needs a clean handoff to a human specialist for edge cases."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Support needs a route to resolution",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A service assistant can help explain a process or handle a routine request. The experience still depends on correct information and escalation when the request falls outside its scope. Conversation volume alone does not show whether a customer’s problem was resolved."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Measure resolution time and error rates, not just chat volume.",
+                "Keep human approval in the loop for limit increases and compliance holds.",
+                "Log every decision so finance and risk teams can audit outcomes."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Compare results carefully",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Useful measures connect the AI system to quality, time, cost and error handling for a specific task. Keep marketing descriptions separate from demonstrated operating results. The important question is what improved for the customer and how that improvement was checked."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "the-ai-transformation-stack-models-are-only-one-layer",
+      "title": "The AI transformation stack: models are only one layer",
+      "standfirst": "A useful deployment also needs company knowledge, integration and people.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "AI",
+      "category": "AI",
+      "cover": "/images/journal/15.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "A map of different roles",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The source groups companies working on AI transformation into several parts of a growing ecosystem. Model developers, platforms and implementation services can all appear in the same discussion, even though they deliver different pieces of the final workflow."
+            },
+            {
+              "type": "quote",
+              "text": "“A strong foundation model is only one layer — real value comes from clean data, tool access, and exception handling.”",
+              "source": "Enterprise AI Stack"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Connect the system to the work",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A model needs the right context and access to the tools required for a task. Company information may be fragmented or outdated. Integration work includes organising that information and deciding which actions the system is allowed to take."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Connect the model to live, verified internal data.",
+                "Build clear escalation routes when outputs are uncertain.",
+                "Start with one bounded workflow and measure time saved."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "People own the exceptions",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Processes need a route for uncertain answers, failed actions and unexpected inputs. Teams also need to know how to review outputs and correct the underlying workflow. These responsibilities remain important when the interface makes an automated task look effortless."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Data freshness and access permissions.",
+                "Human review checkpoints for financial actions.",
+                "Cost and latency per completed task."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Start with a measurable job",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Choose a bounded process, define a useful result and compare it with the current approach. Track quality and operational effort alongside speed. A focused improvement is easier to evaluate than a broad promise to transform every function at once."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "finance-agents-need-clear-jobs-and-review-points",
+      "title": "Finance agents need clear jobs and review points",
+      "standfirst": "A catalogue of agents is a starting point for designing a controlled workflow.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "AI",
+      "category": "AI",
+      "cover": "/images/journal/16.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "A list is not an operating team",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "It is a useful way to divide tasks. It is not evidence that those tasks can all run autonomously with dependable results."
+            },
+            {
+              "type": "quote",
+              "text": "“Drafting an analysis and approving a money movement are two completely different permissions.”",
+              "source": "Finance Automation"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Define a small deliverable",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "An agent might gather a fixed set of disclosures, draft a reconciliation explanation or flag missing information. The result should have an explicit format and a traceable source. This makes it easier to review than a broad instruction to manage finance."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Give the agent a narrow, repeatable deliverable (e.g. reconciliation draft).",
+                "Attach source inputs and assumptions to every output.",
+                "Keep final payment sign-off strictly with the finance owner."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Separate analysis from authority",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Producing an analysis and approving a consequential action are different permissions. A workflow can allow an agent to prepare a recommendation while retaining review for moving money or changing records. Permissions should match the task rather than the agent’s label."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Clear audit trail of inputs and prompts.",
+                "Automated anomaly flags before human review.",
+                "Zero autonomous payout authority without limits."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Keep evidence with the output",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Record inputs, assumptions and unresolved questions alongside the result. Review errors by their impact and use them to improve the process. Useful automation reduces repetitive work while preserving a clear path to verification and correction."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "ai-wallets-approval-tokens-and-accountability",
+      "title": "AI wallets: approval, tokens and accountability",
+      "standfirst": "A shopping assistant needs a payment flow with an explicit human decision.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "AI",
+      "category": "AI",
+      "cover": "/images/journal/17.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "An assistant reaches checkout",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "ChatGPT Wallet is one example of a payment flow built into an AI shopping experience. OpenAI’s published guidance describes a gradual rollout to eligible US Pro subscribers. Availability and accepted cards depend on the product’s current requirements."
+            },
+            {
+              "type": "quote",
+              "text": "“AI shopping assistants can find the product, but tokenized credentials and biometric approval keep checkout safe.”",
+              "source": "Agentic Commerce"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "The approval remains visible",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "According to the official guidance, each payment requires biometric approval. This creates a distinct step between an assistant helping with a purchase and the customer authorising the payment. A suggested product is not itself permission to spend."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "The assistant prepares the cart and summarizes total cost.",
+                "Tokenized card credentials prevent raw card numbers from leaking.",
+                "The user confirms the payment with Face ID or device biometrics."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Tokens limit credential exposure",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The product uses tokenised payment credentials so the agent and merchant do not receive the customer’s actual card details through the described flow. Tokenisation addresses credential handling; it does not replace checking the merchant, amount and purchase terms."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Verify card and wallet eligibility before enabling AI checkout.",
+                "Set per-transaction spend caps for assistant-initiated carts.",
+                "Review instant transaction notifications in your card app."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Check compatibility directly",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Review current account, device and card eligibility before setting up an AI wallet. Do not infer acceptance from a card’s general online-payment capability. The useful questions are practical: what is being bought, who approves it and how a problem is resolved."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "card-networks-look-beyond-the-logo",
+      "title": "Card networks: look beyond the logo",
+      "standfirst": "Network reach, issuing arrangements and product terms shape different parts of a payment.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "CARDS",
+      "category": "Payments",
+      "cover": "/images/journal/18.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "The network is one participant",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The source compares several international card networks. Their names are familiar at checkout, but the payment also involves an issuer, a merchant and the services connecting them. Understanding these roles is more useful than treating a card logo as the whole product."
+            },
+            {
+              "type": "quote",
+              "text": "“The logo on the front of the card is only half the story — issuing terms, FX fees, and wallet support define the experience.”",
+              "source": "Card Infrastructure"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Models can differ",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Some arrangements separate issuing and merchant acquiring across different institutions. Others combine more roles or use a hybrid structure. Those organisational differences help explain the industry, but do not automatically tell a customer the price or restrictions of a particular card."
+            },
+            {
+              "type": "table",
+              "rows": [
+                [
+                  "Participant",
+                  "Role in payment",
+                  "What it affects"
+                ],
+                [
+                  "Card network",
+                  "Routes & clears transactions",
+                  "Global merchant acceptance"
+                ],
+                [
+                  "Card issuer",
+                  "Issues card & holds balances",
+                  "Fees, limits & Apple/Google Pay"
+                ],
+                [
+                  "Acquirer",
+                  "Processes merchant checkout",
+                  "Local currency & 3DS rules"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Acceptance is contextual",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A network’s overall reach and a specific merchant’s acceptance decision are related but different. Region, transaction type and product settings can affect the experience. An online subscription, a cash withdrawal and an in-store purchase may each involve different conditions."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Compare issuer fees and top-up spreads, not just network logos.",
+                "Check whether virtual cards support Apple Pay and Google Wallet.",
+                "Test acceptance with the specific SaaS or ad platforms you use."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Compare the issued product",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Check the issuer’s current fees, currencies, limits and wallet support. Review the merchant types you actually intend to use. The practical card comparison connects network coverage with the terms and service provided by the company issuing your account."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Issuance fee and top-up cost.",
+                "Supported funding currencies and networks.",
+                "Dashboard controls for team spend and freezes."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "chargeback-evidence-starts-before-the-dispute",
+      "title": "Chargeback evidence starts before the dispute",
+      "standfirst": "Clear consent and complete transaction records make a payment easier to investigate.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "PAYMENTS",
+      "category": "Payments",
+      "cover": "/images/journal/19.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "The dispute is the final stage",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The source discusses the challenge of fraud-related card disputes. By the time a chargeback arrives, much of the useful evidence has already been created or lost. A good response begins with how the original transaction was recorded."
+            },
+            {
+              "type": "quote",
+              "text": "“By the time a chargeback lands, the outcome is usually decided by what you logged at checkout.”",
+              "source": "Dispute Operations"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Capture meaningful consent",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Keep a clear record of what the customer agreed to purchase, the displayed price and any recurring arrangement. The record should be understandable in context. A technical event without an explanation of the customer experience can be difficult to interpret later."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Capture clear customer consent, pricing, and recurring terms at checkout.",
+                "Link every payment ID to delivery logs, IP, or service usage.",
+                "Keep refund and support threads attached to the order record."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Connect payment and fulfilment",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Link the transaction to the order, delivery or access provided, as applicable. Keep relevant customer communication and refund records together. Consistent identifiers make it easier to reconstruct what happened without searching across unrelated systems during a response deadline."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Timestamped proof of authorization.",
+                "Clear billing descriptor customers recognize.",
+                "Fast refund path to stop disputes before they escalate."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Use the applicable process",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Dispute requirements vary by scheme, reason and provider. Check the current instructions for the specific case rather than relying on a general social post about new rules. A strong evidence process supports investigation; it does not guarantee that every dispute will be won."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "stablecoin-funding-from-tokens-to-payment-infrastructure",
+      "title": "Stablecoin funding: from tokens to payment infrastructure",
+      "standfirst": "Investment stories increasingly include the businesses connecting digital value to real workflows.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "STABLECOINS",
+      "category": "Stablecoins",
+      "cover": "/images/journal/20.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "The infrastructure attracts attention",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The category includes more than token issuance: companies can build transfers, orchestration, compliance tools and connections to local payment systems. Each serves a different part of the money journey."
+            },
+            {
+              "type": "quote",
+              "text": "“On-chain volume headlines often mix internal rebalancing with real commerce — look at repeat business demand instead.”",
+              "source": "Stablecoin Infrastructure"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Volume needs a definition",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A large onchain number may include transfers that are unrelated to customer purchases or business payments. Before comparing providers, ask what is being counted, over which period and with what treatment of repeated movements of the same funds."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Separate speculative trading volume from B2B and card settlement.",
+                "Check how funds enter and exit local banking rails.",
+                "Measure customer retention and repeat corridor volume."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Connections create practical value",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A payment product needs ways to receive funds, deliver the intended currency and explain its records. Customers care about total cost, availability and predictable handling of exceptions. A fast transfer between wallets is one part of that complete experience."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Transparent total cost from fiat/crypto in to spendable balance.",
+                "Reliable payout uptime across target corridors.",
+                "Clean accounting exports for finance teams."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Look for repeated demand",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Capital can help build infrastructure, but useful evidence comes from customers returning to solve the same problem. Compare retention and economics with reported volumes. This keeps the discussion focused on working payment services rather than funding totals alone."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "why-stablecoin-issuers-resemble-a-financial-institution",
+      "title": "Why stablecoin issuers resemble a financial institution",
+      "standfirst": "Reserves and redemption matter as much as the ledger carrying the token.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "STABLECOINS",
+      "category": "Stablecoins",
+      "cover": "/images/journal/21.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "A technology with financial promises",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The comparison highlights a familiar set of questions: what backs the liability, who can redeem it and how the issuer manages the assets supporting that promise."
+            },
+            {
+              "type": "quote",
+              "text": "“Stablecoin issuers look increasingly like narrow banks: everything hinges on reserve quality and redemption speed.”",
+              "source": "Issuer Economics"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "The reserve is part of the product",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A token’s reference value does not explain the composition or availability of its reserves. Disclosures, attestations and redemption arrangements provide different kinds of information. Read what each document actually establishes rather than treating them as interchangeable guarantees."
+            },
+            {
+              "type": "table",
+              "rows": [
+                [
+                  "Feature",
+                  "Commercial Bank",
+                  "Stablecoin Issuer"
+                ],
+                [
+                  "Asset backing",
+                  "Fractional loans & bonds",
+                  "1:1 cash & short-term T-bills"
+                ],
+                [
+                  "Transfer speed",
+                  "Banking hours / T+1",
+                  "24/7 on-chain in minutes"
+                ],
+                [
+                  "Redemption",
+                  "Direct fiat account",
+                  "Through authorized partners"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Redemption connects the two sides",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A transfer on a blockchain and a claim to receive bank money are distinct steps. Eligibility, timing and intermediaries can affect that connection. The ability to trade a token on a market is also different from direct redemption with its issuer."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Review independent reserve attestations and asset composition.",
+                "Check who can redeem directly for bank fiat and at what minimums.",
+                "Understand the legal distinction between a deposit and a token claim."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Use the analogy carefully",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A useful comparison explains the economics without assigning an unverified legal status. Bank deposits and stablecoins can have different protections and obligations. Evaluate the particular issuer and product terms instead of assuming that a shared economic feature makes them identical."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Reserve custody and transparency cadence.",
+                "Redemption fees and settlement cut-offs.",
+                "Supported blockchains and liquidity depth."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "building-a-stablecoin-neobank-starts-with-one-money-route",
+      "title": "Building a stablecoin neobank starts with one money route",
+      "standfirst": "A focused corridor can be a better starting point than a long feature list.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "BANKING",
+      "category": "Banking",
+      "cover": "/images/journal/22.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "Choose a concrete job",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A defined customer, starting currency and destination make the problem easier to understand. A broad promise to replace banking leaves too many operating questions unanswered."
+            },
+            {
+              "type": "quote",
+              "text": "“Winning stablecoin neobanks do not try to boil the ocean — they nail one high-friction money corridor first.”",
+              "source": "Neobank Playbook"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Map the complete corridor",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Include account funding, conversion, transfer, recipient access and the final payout. Identify the partners responsible for each step. Customers experience the whole journey, including delays at a bank or an intermediary, even when the onchain segment completes quickly."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Pick one clear customer job and currency corridor.",
+                "Map every step: funding, conversion, transfer, and final payout.",
+                "Design explicit exception handling for name mismatches and delays."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Build for exceptions",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Name mismatches, unsupported deposits, unavailable partners and failed payouts need an explicit process. Customer support and reconciliation should be designed alongside the main flow. A product is easier to operate when the team can see where a payment stopped and why."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Unit economics that work without relying on high interest rates.",
+                "Reliable local payout partners in the destination market.",
+                "Simple UX that hides blockchain complexity from the user."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Test the economics honestly",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Compare the total customer cost and the provider’s cost to serve the route. Do not assume that interest on balances will make the business work. A focused pilot can reveal whether the corridor offers a repeatable improvement before more features are added."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "a-drawdown-is-a-question-about-survival",
+      "title": "A drawdown is a question about survival",
+      "standfirst": "Price recovery and business recovery are different stories.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "MARKETS",
+      "category": "Crypto",
+      "cover": "/images/journal/23.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "Not every crash is the same",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A large percentage loss describes a price movement, but it does not explain the cause. Broad market stress, a product failure and a permanent loss of trust can look similar on a chart."
+            },
+            {
+              "type": "quote",
+              "text": "“A 70% drawdown is a chart event; survival depends on real users, active revenue, and liquidity depth.”",
+              "source": "Market Resilience"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Look beyond the chart",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A project can still have users, functioning infrastructure and ongoing development during a sell-off. It can also lose those foundations while its token continues to trade. Price alone is an incomplete measure of whether the system remains useful."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Check whether product usage and developer activity continue during sell-offs.",
+                "Separate quoted market cap from actual exit liquidity.",
+                "Never hold short-term operating cash in illiquid volatile assets."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Liquidity changes the experience",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A quoted market value is different from the amount that can be sold at a given moment. Thin trading and withdrawal restrictions can make an already difficult period harder to navigate. Operational access deserves attention alongside the published price."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Active user retention vs. token price.",
+                "Order-book depth and withdrawal limits.",
+                "Runway and treasury diversification."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Recovery is not a rule",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Some assets recover and others do not. Historical examples are useful for understanding possible outcomes, not for promising a rebound. A careful assessment asks what remains functional, what obligations exist and which assumptions would need to hold for the project to continue."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "crypto-security-the-weak-link-is-not-always-the-chain",
+      "title": "Crypto security: the weak link is not always the chain",
+      "standfirst": "Credentials, devices and operating processes can fail before consensus does.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "SECURITY",
+      "category": "Crypto",
+      "cover": "/images/journal/24.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "Different failures share a headline",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The broad label hack can cover compromised credentials, bridge controls, vulnerable code and manipulation of external data. Distinguishing the mechanism is the first step toward a useful response."
+            },
+            {
+              "type": "quote",
+              "text": "“Most major crypto losses happen around keys, permissions, and bridges — not bugs in the base blockchain.”",
+              "source": "Security Operations"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Keys are an operating responsibility",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Access protection depends on how credentials are created, stored and used. Approval processes and separation of duties can matter as much as the wallet interface. A secure protocol cannot compensate for an attacker obtaining authority to sign a valid transaction."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Enforce hardware keys and multi-party approval for treasury moves.",
+                "Separate daily spending balances from cold reserve storage.",
+                "Monitor external bridges, oracles, and third-party APIs continuously."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Connections add dependencies",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Bridges, price feeds and external services introduce assumptions beyond the base chain. A system may work as coded while receiving bad information or accepting compromised authority. Map these dependencies when evaluating how a product protects customer assets."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Role-based access control for team members.",
+                "Instant card freeze and spend limits for operational wallets.",
+                "Documented incident response and pause procedures."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Plan the recovery path",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Maintain clear procedures for suspicious activity, access loss and service interruption. Check who can pause an operation and how customers receive updates. Security is easier to assess through specific controls and responsibilities than through an unsupported claim that a technology cannot be hacked."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "why-crypto-companies-still-cluster-in-financial-centres",
+      "title": "Why crypto companies still cluster in financial centres",
+      "standfirst": "A digital industry continues to depend on people, partners and institutions in physical places.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "FINTECH",
+      "category": "Banking",
+      "cover": "/images/journal/25.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "A map with a physical pattern",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The observation is a useful reminder that a globally accessible product can still develop around a local network of firms, advisers and financial services."
+            },
+            {
+              "type": "quote",
+              "text": "“Crypto products are borderless, yet teams still cluster in financial hubs for talent, banking partners, and trust.”",
+              "source": "Industry Geography"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Proximity has practical value",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Hiring, partnerships and access to specialist knowledge can influence where companies build teams. Financial centres can bring several of these resources together. A digital distribution model does not remove the everyday work of building a regulated or partner-dependent service."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Proximity speeds up hiring for compliance, risk, and engineering.",
+                "Face-to-face relationships remain critical with banking and card partners.",
+                "Always check legal incorporation and licensing separately from office location."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "An address has limits",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "An office location does not by itself establish the company’s place of incorporation, licensing or customer eligibility. Groups may operate through several entities across countries. These details require their own evidence rather than an inference from a city on a website."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Talent density in engineering and fintech.",
+                "Access to institutional liquidity and legal counsel.",
+                "Clear distinction between HQ address and regulated entity."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Read clusters as a signal",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "A concentration of companies can help explain the industry’s relationships and talent pools. It is a starting point for research, not a complete map of where value is created. Compare physical presence with the company’s actual customers, products and operating structure."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "bulgarias-gambling-advertising-proposal-read-the-status-first",
+      "title": "Bulgaria’s gambling advertising proposal: read the status first",
+      "standfirst": "A draft can change the debate before it changes the rules.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "POLICY",
+      "category": "Banking",
+      "cover": "/images/journal/26.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "A proposal enters the discussion",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Its subject is a policy debate, not evidence that every described change has already become law. Keeping that distinction visible is essential to an accurate account."
+            },
+            {
+              "type": "quote",
+              "text": "“Draft policy proposals move the conversation early, but operational rules depend on the final enacted text.”",
+              "source": "Compliance Watch"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "More than one activity is affected",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Advertising, affiliate promotion, licensing and payment relationships can involve different businesses. A proposed restriction in one area should not be simplified into a claim that gambling itself has been universally banned. Scope matters as much as the headline."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Verify whether a rule is a draft proposal or enacted law.",
+                "Map which teams are affected: marketing, affiliates, or payment partners.",
+                "Track transition deadlines and official regulator guidance."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Operational effects depend on the text",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Businesses need to understand which activities, channels and entities a final measure covers. Transition arrangements and implementation dates can also affect the practical result. Those details should come from the adopted official text rather than a secondary summary."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Exact scope of covered channels and entities.",
+                "Effective dates and grace periods.",
+                "Alignment with card program and merchant terms."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Track the next official step",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Use the original discussion as a pointer to the issue, then follow the responsible institutions’ publications. This article explains how to read the proposal’s status. It does not set out current legal permissions, fees or deadlines for a particular operator."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "europes-crypto-talent-and-capital-gap",
+      "title": "Europe’s crypto talent and capital gap",
+      "standfirst": "Developer activity and funding measure different parts of an ecosystem.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "FINTECH",
+      "category": "Banking",
+      "cover": "/images/journal/27.webp",
+      "sections": [
+        {
+          "type": "section",
+          "title": "Two maps of the same industry",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The figures are an author’s snapshot, but the underlying question is useful: why might a region produce technical talent without capturing a matching share of investment?"
+            },
+            {
+              "type": "quote",
+              "text": "“Engineering talent alone does not scale a fintech ecosystem — late-stage capital and distribution close the gap.”",
+              "source": "European Tech Note"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Talent does not fund itself",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Building a product requires time, distribution and operational resources alongside engineering. Funding conditions can influence where companies form and expand. A developer’s location also does not always match the jurisdiction of the company or the source of its capital."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Europe produces strong engineering talent across major tech hubs.",
+                "Growth-stage funding and enterprise distribution often lag US peers.",
+                "Cross-border regulatory clarity helps startups scale faster across markets."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Clusters help connect the pieces",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Local networks can bring founders, specialists and investors into contact. Their value depends on turning those relationships into functioning businesses. Looking at individual hubs is more informative than assuming that Europe offers one uniform environment for every team."
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Developer activity vs. venture capital deployment.",
+                "Time-to-market for licensed financial products.",
+                "Commercial adoption and revenue traction."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Measure commercial progress too",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Developer counts show participation, while funding reflects investor decisions at a point in time. Add product adoption, revenue and company formation to understand the connection between them. The useful goal is a durable route from technical work to services people choose to use."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "how-to-add-a-card-to-apple-wallet",
+      "title": "How to add a card to Apple Wallet",
+      "standfirst": "",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "WALLET GUIDES",
+      "category": "Payments",
+      "cover": "/images/journal/28.webp",
+      "sections": [
+        {
+          "type": "walkthrough",
+          "title": "Follow the setup on your phone",
+          "steps": [
+            "Confirm Apple Pay",
+            "Choose device",
+            "Card Added"
+          ],
+          "family": "apple"
+        },
+        {
+          "type": "section",
+          "title": "Before you add your card",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Adding a Surf Card to Apple Wallet takes about a minute. Before you tap, make sure these four things are ready:"
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Your card is issued on the Apple & Google Pay tier (not Virtual-only).",
+                "Your iPhone has Face ID, Touch ID, or a passcode enabled.",
+                "You are signed in to your Apple Account on the device you want to use.",
+                "Your Surf Card balance is topped up so you can test a live checkout right away."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "How provisioning works in three steps",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "You can start directly from your Surf Card dashboard or inside the Apple Wallet app:"
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Tap Add to Apple Wallet in your card details (or open Wallet, tap +, and pick Debit or Credit Card).",
+                "Confirm the Apple Pay prompt, review your card details, and select iPhone or Apple Watch.",
+                "Enter the one-time verification code sent to your email or phone to activate contactless payments."
+              ]
+            },
+            {
+              "type": "quote",
+              "text": "“Seeing the card artwork in Wallet is step one — completing the one-time verification is what turns on tap-to-pay.”",
+              "source": "Apple Pay setup tip"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Quick fixes if something stalls",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Most setup hiccups come down to card tier, region settings, or an expired verification code:"
+            },
+            {
+              "type": "table",
+              "rows": [
+                [
+                  "Issue",
+                  "Why it happens",
+                  "How to fix it"
+                ],
+                [
+                  "Card not eligible",
+                  "Virtual-only card tier",
+                  "Use an Apple & Google Pay Surf Card"
+                ],
+                [
+                  "No verification code",
+                  "Delay or spam filter",
+                  "Request a new code in Wallet after 60s"
+                ],
+                [
+                  "Declined at terminal",
+                  "Card frozen or low balance",
+                  "Check status & balance in Surf Card"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Where you can pay right away",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Once Wallet shows Card Added, your Surf Card works anywhere Apple Pay is accepted:"
+            },
+            {
+              "type": "ul",
+              "items": [
+                "In stores & cafes: double-click the side button, confirm with Face ID, and hold near the reader.",
+                "In iOS apps & Safari: choose Apple Pay at checkout without typing your card number.",
+                "Across devices: repeat step 2 to add the same card to your Apple Watch or Mac."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "how-to-add-a-card-to-google-wallet",
+      "title": "How to add a card to Google Wallet",
+      "standfirst": "",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "WALLET GUIDES",
+      "category": "Payments",
+      "cover": "/images/journal/29.webp",
+      "sections": [
+        {
+          "type": "walkthrough",
+          "title": "Follow the setup on your phone",
+          "steps": [
+            "Scan or add card",
+            "Enter card details",
+            "Ready to tap to pay"
+          ],
+          "family": "google"
+        },
+        {
+          "type": "section",
+          "title": "Before you add your card",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Setting up Google Wallet takes under two minutes. Run through this quick checklist first:"
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Your card is issued on the Apple & Google Pay tier in Surf Card.",
+                "Your Android phone has NFC turned on in system settings.",
+                "Screen lock (PIN, pattern, or fingerprint) is active on your device.",
+                "You have access to the email or phone number linked to your Surf Card account."
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Three steps to activate tap-to-pay",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "Open Google Wallet on your Android phone and follow the flow shown above:"
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Tap + Add to Wallet at the bottom of the screen and choose Payment card.",
+                "Scan your card or enter the 16-digit number, expiry date, and CVC manually.",
+                "Accept the issuer terms and enter the one-time verification code to mark the card active."
+              ]
+            },
+            {
+              "type": "quote",
+              "text": "“A card can be saved to your Google Account for online checkout before contactless NFC is active — always check for the Ready to tap to pay badge.”",
+              "source": "Google Wallet tip"
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Common setup issues & fixes",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "If Google Wallet pauses during verification or at a terminal, check these three items:"
+            },
+            {
+              "type": "table",
+              "rows": [
+                [
+                  "Issue",
+                  "Why it happens",
+                  "How to fix it"
+                ],
+                [
+                  "Tap-to-pay disabled",
+                  "NFC or screen lock is off",
+                  "Enable NFC & screen lock in Android settings"
+                ],
+                [
+                  "Card stays pending",
+                  "Issuer code not confirmed",
+                  "Complete the OTP step inside Google Wallet"
+                ],
+                [
+                  "Terminal error",
+                  "Default payment app conflict",
+                  "Set Google Wallet as default NFC payment app"
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Where your card works next",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "As soon as you see Card is ready to tap to pay, you are good to go everywhere:"
+            },
+            {
+              "type": "ul",
+              "items": [
+                "Contactless terminals: simply unlock your Android phone and hold the back near the reader.",
+                "Online & Android apps: select Google Pay at checkout for one-tap payments.",
+                "Travel & subscriptions: manage limits or freeze the card anytime in Surf Card."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "find-services-by-category",
+      "title": "Find services by category",
+      "standfirst": "A practical directory for planning online payments with Surf Card.",
+      "byline": "Surf Card Editorial  ·  3 min read",
+      "label": "SERVICES",
+      "category": "Payments",
+      "cover": "/images/journal/30.webp",
+      "sections": [
+        {
+          "type": "directory",
+          "items": [
+            [
+              "AI tools",
+              "ChatGPT Plus · Claude Pro\nMidjourney · Perplexity\nCursor · ElevenLabs"
+            ],
+            [
+              "Advertising platforms",
+              "Google Ads · Meta Ads\nTikTok Ads · LinkedIn Ads\nX · Reddit · Pinterest"
+            ],
+            [
+              "SaaS and cloud",
+              "Notion · Slack · Figma\nAWS · Google Cloud\nGitHub · Atlassian"
+            ],
+            [
+              "Subscriptions",
+              "Netflix · Spotify · YouTube Premium\nApple · Adobe · Canva\nChatGPT"
+            ],
+            [
+              "Gaming and iGaming",
+              "Steam · PlayStation Store\nEpic Games · bet365\nPokerStars · Betfair"
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

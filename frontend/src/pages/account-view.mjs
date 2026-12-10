@@ -1,0 +1,609 @@
+const mobileQuery = () => window.matchMedia('(max-width: 767px)');
+function subscribeMobile(listener) {
+  const query = mobileQuery();
+  query.addEventListener('change', listener);
+  return () => query.removeEventListener('change', listener);
+}
+const cardArtwork = card => card.productName === 'Virtual Card' || card.slug === 'virtual-card'
+  ? '/images/card-virtual.webp' : '/images/card-wallet.webp';
+
+function IssuedCard({React, card, api, styles}) {
+  const h = React.createElement;
+  const [challenge, setChallenge] = React.useState(null);
+  const [code, setCode] = React.useState('');
+  const [details, setDetails] = React.useState(null);
+  const [message, setMessage] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const request = React.useRef(null);
+  const clear = React.useCallback(() => {
+    request.current?.abort();
+    request.current = null;
+    setBusy(false); setChallenge(null); setCode(''); setDetails(null); setMessage('');
+  }, []);
+  React.useEffect(() => {
+    const onVisibility = () => { if (document.hidden) clear(); };
+    document.addEventListener('visibilitychange',onVisibility);
+    window.addEventListener('pagehide',clear);
+    return () => {
+      request.current?.abort();
+      document.removeEventListener('visibilitychange',onVisibility);
+      window.removeEventListener('pagehide',clear);
+    };
+  }, [clear]);
+  React.useEffect(() => {
+    if (!details) return;
+    const timer = setTimeout(clear,30000);
+    return () => clearTimeout(timer);
+  }, [details,clear]);
+  async function submit(event) {
+    event.preventDefault();
+    if (request.current || document.hidden) return;
+    const ac = new AbortController();
+    request.current = ac;
+    setBusy(true); setMessage('');
+    try {
+      const demo = card.providerMode === 'simulation';
+      const data = await api(demo ? 'test-card-details' : challenge ? 'card-details' : 'card-code',
+        {reference:card.reference,...(challenge ? {challenge,code} : {})},ac.signal);
+      if (ac.signal.aborted || document.hidden) return;
+      if (challenge || demo) { setDetails(data); setChallenge(null); setCode(''); }
+      else setChallenge(data.challenge);
+    } catch (error) {
+      if (!ac.signal.aborted) {
+        setCode('');
+        setMessage(challenge && error.status === 422 ? 'Check the code or request a new one.' : 'Card details are unavailable. Please try again.');
+      }
+    } finally {
+      if (request.current === ac) { request.current = null; setBusy(false); }
+    }
+  }
+  return h('article',{className:styles.methodCard},
+    h('h3',null,card.productName),h('p',null,card.network.toUpperCase()+' •••• '+card.last4+' · '+card.status),
+    card.providerMode === 'simulation' && h('p',null,card.origin === 'gift' ? 'Gift · Test card' : 'Test card', ' · Demo details only'),
+    details ? h('div',null,h('p',null,'Card number ',h('strong',null,details.pan.match(/.{1,4}/g).join(' '))),
+      h('p',null,'Valid until ',h('strong',null,String(details.expMonth).padStart(2,'0')+' / '+details.expYear)),
+      h('p',null,'CVV ',h('strong',null,details.cvv))) :
+      card.status === 'active' && h('form',{onSubmit:submit},
+        challenge && h('label',null,'Code sent to your email',h('input',{type:'text',inputMode:'numeric',autoComplete:'one-time-code',
+          pattern:'[0-9]{6}',maxLength:6,required:true,value:code,onChange:e=>setCode(e.target.value.replace(/[^0-9]/g,''))})),
+        h('button',{type:'submit',className:styles.changeMethodBtn,disabled:busy || Boolean(challenge && code.length!==6)},
+          busy?'Please wait…':challenge?'Verify and show details':'Show card details')),
+    (details || challenge || busy) && h('button',{type:'button',className:styles.backBtn,onClick:clear},details?'Hide details':'Cancel'),
+    message && h('p',{role:'alert'},message));
+}
+
+export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory, FirstCardPanel, CardPlans, showCardOffer = true, dismissCardOffer, readOnlyFunding = false }) {
+  const h = React.createElement;
+  const { accessToken, user, withAccessToken } = useIdentity();
+  const legacyToken = withAccessToken ? null : accessToken;
+  const loc = useLocation();
+  const query = new URLSearchParams(loc.search);
+  const shop = '/dashboard/cards';
+  const addMoney = Link ? '/dashboard/add-money' : shop + '?step=network';
+  const fundLink = card => (Link ? addMoney + '?' : shop + '?') + new URLSearchParams({fund:cardKey(card)});
+  const login = '/dashboard/email-code?next=dashboard';
+  const [legacyAccount, setAccount] = React.useState(null);
+  const account = portfolio ? portfolio.currentData : legacyAccount;
+  const managed = Boolean(portfolio);
+  const mounted = React.useRef(false);
+  React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const [invoice, setInvoice] = React.useState(null);
+  const [actionError, setError] = React.useState('');
+  const updatedAt = portfolio?.fulfilledTimeStamp && new Date(portfolio.fulfilledTimeStamp).toLocaleTimeString();
+  const error = actionError || (portfolio?.isError && (account ? 'Could not refresh. Showing the last known balance.' : 'Could not load your account.'));
+  const [busy, setBusy] = React.useState(false);
+  const [amount, setAmount] = React.useState('');
+  const [clock, setClock] = React.useState(Date.now);
+  const [reload, setReload] = React.useState(0);
+  const lock = React.useRef(false);
+  const settled = React.useRef(null);
+  const invoiceId = query.get('invoice');
+  const buy = query.get('buy');
+  const funding = page === 'add-money' || query.has('fund') || query.get('step') === 'network';
+  const currency = cents => (cents / 100).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+  const cardKey = card => card.saleReference + '/' + card.cardNumber;
+  const routeLink = (href, className, ...children) => Link && !href.startsWith('#')
+    ? h(Link,{to:href,className},...children) : h('a',{href,className},...children);
+  const link = (text, href, className) => routeLink(href,className,text);
+  const go = href => { if (mounted.current) navigate ? navigate(href) : location.assign(href); };
+  const retry = () => { portfolio?.refetch(); setReload(x=>x+1); };
+  const api = React.useCallback(async (action, body = {}, signal) => {
+    const send = async token => {
+      const response = await fetch('/dashboard/account-api/' + action, {
+        method:'POST', cache:'no-store', credentials:'same-origin', signal,
+        headers:{'Content-Type':'application/json',Authorization:'Bearer ' + token},body:JSON.stringify(body)
+      });
+      if (response.status === 401) {
+        if (!withAccessToken) location.assign(login);
+        throw Object.assign(new Error('Please sign in again.'), {status:401});
+      }
+      return response;
+    };
+    const res = withAccessToken ? await withAccessToken(send) : await send(legacyToken);
+    if (!res.ok) throw Object.assign(new Error(res.status === 404 ? 'This card or invoice is unavailable in this account.' :
+      res.status === 422 ? 'The amount, rate or invoice has changed. Refresh and try again.' : 'Could not load your account. Please try again.'), {status:res.status});
+    return res.json();
+  }, [withAccessToken, legacyToken]);
+  React.useEffect(() => {
+    if (managed) return;
+    const ac = new AbortController();
+    setAccount(null); setError(''); setAmount('');
+    api('portfolio', {}, ac.signal).then(data => { if (!ac.signal.aborted) setAccount(data); })
+      .catch(e => { if (!ac.signal.aborted) setError(e.message); });
+    return () => ac.abort();
+  }, [api, user.id, reload, loc.search, page, managed]);
+  React.useEffect(() => {
+    setInvoice(null);
+    if (!invoiceId || page !== 'cards') return;
+    const ac = new AbortController();
+    let poll, previousState, reading = false, terminal = false;
+    async function update() {
+      if (reading || terminal || ac.signal.aborted || document.hidden) return;
+      clearTimeout(poll);
+      reading = true;
+      let delay = 10000;
+      try {
+        const data = await api('view', {reference:invoiceId}, ac.signal);
+        if (ac.signal.aborted) return;
+        setInvoice(data); setError('');
+        terminal = !['awaiting','checking','received','payment_received','issuer_pending','issuing','issuer_review'].includes(data.state);
+        if (['received','payment_received','issuer_pending','issuing','issuer_review'].includes(data.state)) delay = 30000;
+        const changed = data.state === 'paid' || (previousState === 'awaiting' && ['payment_received','simulated_active','issuer_pending','review'].includes(data.state));
+        previousState = data.state;
+        if (changed && settled.current !== invoiceId+data.state) {
+          settled.current = invoiceId+data.state;
+          onAccountChanged?.();
+        }
+      } catch(e) {
+        if (!ac.signal.aborted) setError(e.message);
+        delay = 15000;
+      } finally {
+        reading = false;
+        if (!ac.signal.aborted && !terminal && !document.hidden) poll = setTimeout(update,delay);
+      }
+    }
+    function visibility() {
+      clearTimeout(poll);
+      if (!document.hidden) update();
+    }
+    update();
+    document.addEventListener('visibilitychange',visibility);
+    return () => {ac.abort(); clearTimeout(poll); document.removeEventListener('visibilitychange',visibility);};
+  }, [api, invoiceId, page, reload, onAccountChanged]);
+  React.useEffect(() => {
+    if (!account || !['issued','simulated_active'].includes(invoice?.state) || invoice.reference !== invoiceId ||
+        account.liveCards?.some(card => card.reference === invoiceId) || settled.current === invoiceId+'issued') return;
+    settled.current = invoiceId+'issued';
+    if (managed) onAccountChanged?.();
+    else setReload(value=>value+1);
+  }, [account,invoice,invoiceId,managed,onAccountChanged]);
+  React.useEffect(() => {
+    if (invoice?.state !== 'awaiting') return;
+    const timer = setInterval(() => setClock(Date.now()),1000);
+    return () => clearInterval(timer);
+  }, [invoice?.state]);
+  React.useEffect(() => {
+    if (loc.hash === '#owned-cards' && account?.cards.length) {
+      document.getElementById('owned-cards')?.scrollIntoView({block:'start'});
+    }
+  }, [loc.hash, account]);
+  async function run(work) {
+    if (lock.current) return;
+    lock.current = true; setBusy(true); setError('');
+    try { await work(); } catch(e) { setError(e.message); }
+    finally {lock.current = false; setBusy(false);}
+  }
+  async function submitOnce(action, body) {
+    // Retain the same nonce across a lost response or reload. Different users
+    // and operations cannot share a pending attempt.
+    const key = 'surf.pending.' + user.id + '.' + action + '.' + JSON.stringify(body);
+    const nonce = sessionStorage.getItem(key) || crypto.randomUUID().replaceAll('-','');
+    sessionStorage.setItem(key,nonce);
+    let result;
+    try {
+      result = await api(action,{...body,nonce});
+    } catch (e) {
+      if (['fund','live-tron'].includes(action) && managed && e.status === 422 && mounted.current) {
+        await portfolio.refetch();
+        throw new Error('Review the current amount and fee before confirming again.');
+      }
+      if (action !== 'fund' || !managed || (e.status && e.status < 500) || !mounted.current) throw e;
+      const status = await api('portfolio',{view:'fund-status',nonce});
+      if (!status.receipt) throw e;
+      result = status.receipt;
+    }
+    sessionStorage.removeItem(key);
+    return result;
+  }
+  const act = (text, fn, cls = H.quickBtn, disabled = false) => h('button',{type:'button',className:cls,disabled:busy || disabled,onClick:()=>run(fn)},text);
+  const clsBtn = C.cardOption__btn+' '+C['cardOption__btn--purple'];
+  const header = (title, sub, beforeTitle) => h('header',{className:C.header},beforeTitle,h('h1',{className:C.title},title),sub && h('p',{className:C.subtitle},sub));
+  const area = (title,...nodes) => h('section',{className:C.methodCard},h('h2',{className:C.methodCard__title},title),...nodes);
+  const row = (label,value) => h('div',{className:C.invoiceMeta},h('span',null,label),h('strong',null,value));
+  const summary = (name, sub, valueLabel, value, note, footer) => h('aside',{className:C.summaryCard},
+    h('div',{className:C.summaryCard__visual},h('img',{src:Link ? (name==='Virtual Card' ? '/images/card-virtual.webp' : '/images/card-wallet.webp') : '/images/pricing-physical.png',alt:''})),
+    h('h2',{className:C.summaryCard__title},name),h('p',{className:C.summaryCard__meta},sub),
+    h('div',{className:C.summaryCard__fee},h('span',null,valueLabel),h('strong',null,value)),
+    note && h('p',{className:C.summaryCard__note},note),
+    footer);
+  const iconLink = (text,name,href) => routeLink(href,H.actionCircle,h('span',{className:H.actionCircle__icon},h(Icon,{name,size:20})),h('span',null,text));
+  const [shownCard, setShownCard] = React.useState(null);
+  React.useEffect(() => {
+    if (!shownCard) return;
+    const hide = () => setShownCard(null);
+    const timer = setTimeout(hide, 30000);
+    document.addEventListener('visibilitychange',hide);
+    return () => {clearTimeout(timer);document.removeEventListener('visibilitychange',hide);};
+  }, [shownCard]);
+  React.useEffect(() => {
+    if (invoice?.state === 'paid' && invoiceId && page === 'cards') {
+      if (navigate) navigate('/dashboard',{replace:true});
+      else window.location.replace('/dashboard');
+    }
+  }, [invoice?.state,invoiceId,page,navigate]);
+  const mobile = React.useSyncExternalStore(subscribeMobile, () => mobileQuery().matches, () => false);
+  const [hiddenAmounts, setHiddenAmounts] = React.useState(false);
+  const [carouselIndex, setCarouselIndex] = React.useState(0);
+  const [hoverCard, setHoverCard] = React.useState(null);
+  const [openCard, setOpenCard] = React.useState(undefined);
+  const [homeTab, setHomeTab] = React.useState('Overview');
+  const showActivity = homeTab === 'Activity';
+  const transactions = card => [
+    ...(account.fundingHistory ?? []).filter(r => r.saleReference === card.saleReference && r.cardNumber === card.cardNumber)
+      .map(r => ({id:r.reference, label:'Top up', date:r.createdAt, amount:'+$'+currency(r.creditedCents)})),
+    {id:cardKey(card), label:'Card activated', date:card.activeSince, amount:'—'},
+  ];
+  const [activityCard, setActivityCard] = React.useState(null);
+  function activityRows(items, heading = 'Last transactions') {
+    if (!heading && !items.length) return h('p',{className:H.cardActivityEmpty},'No activity yet.');
+    return h('div',{className:H.txSection},heading && h('div',{className:H.txSection__head},h('h3',null,heading)),
+      items.map(item => h('div',{key:item.id,className:H.txRow},
+        h('div',null,h('p',{className:H.txRow__title},item.label),h('p',{className:H.txRow__date},new Date(item.date).toLocaleDateString())),
+        h('span',{className:H.txRow__amount},item.amount))));
+  }
+  function requisites(card) {
+    const revealed = shownCard === cardKey(card);
+    const field = (title,value) => h('div',null,h('p',{className:H.requisiteBox__label},title),h('p',{className:H.requisiteBox__value},value));
+    return h('section',{className:H.requisiteBox,'aria-label':'Card details'},
+      h('div',{className:H.requisiteBox__head},h('h3',null,'Card details'),
+        h('button',{type:'button',className:H.showBtn,'aria-pressed':revealed,onClick:()=>setShownCard(revealed?null:cardKey(card))},revealed?'Hide':'Show')),
+      field('CARD NUMBER',revealed?'0000 0000 0000 0000':'•••• •••• •••• ••••'),
+      h('div',{className:H.requisiteBox__row},field('VALID UNTIL',revealed?'12 / 30':'•• / ••'),field('CVV',revealed?'000':'•••')),
+      h('small',{className:H.demoNote},'Sandbox · Demo details only'));
+  }
+  function cardTerms(card) {
+    const term = (label,value) => h('div',null,h('dt',null,label),h('dd',null,value));
+    return h('dl',{className:H.termsList},term('Top up fee',card.retailBps == null ? '—' : card.retailBps/100+'%'),
+      term('Card maintenance','$0'),term('1 transaction limit','—'),term('Daily limit','—'));
+  }
+  function cardActions(card, activityControl) {
+    const frozen = card.status === 'frozen';
+    const label = (name, text) => mobile
+      ? h(React.Fragment,null,h(Icon,{name,size:18}),h('span',null,text)) : text;
+    const topUpLabel = label('plus','Top up');
+    const topUp = frozen ? h('button',{type:'button',disabled:true,className:H.quickBtn},topUpLabel)
+      : routeLink(fundLink(card),H.quickBtn,topUpLabel);
+    const deactivate = h('button',{type:'button',disabled:true,title:'Available after issuer connection',
+      className:H.quickBtn+' '+H['quickBtn--danger']},label('deactivate','Deactivate'));
+    const freeze = act(label(frozen?'check':'freeze',frozen?'Activate card':'Freeze card'), async () => {
+      const status = frozen ? 'active' : 'frozen';
+      const result = await api('card-status',{saleReference:card.saleReference,cardNumber:card.cardNumber,status});
+      if (result.status !== status) throw new Error('Could not confirm card status. Refresh your cards.');
+      onAccountChanged?.();
+      retry();
+    }, H.quickBtn, !card.status);
+    if (mobile) return h('details',{key:cardKey(card),className:H.cardActionPanel},
+      h('summary',null,'Card detail',h(Icon,{name:'chevron',size:16})),
+      h('div',{className:H.mobileActionRow},deactivate,topUp,freeze),cardTerms(card));
+    return h(React.Fragment,null,
+      h('div',{className:H.walletBox},h('p',{className:H.walletBox__title},'Add to Wallet'),
+        h('p',{className:H.walletBox__links},h('span',null,'Apple Wallet'),' · ',h('span',null,'Google Wallet')),
+        h('p',{className:H.walletBox__hint},'Wallet provisioning becomes available when the issuer is connected.'),
+        h('button',{type:'button',disabled:true,title:'Available after issuer connection',className:H.walletBox__btn},'Get code')),
+      h('div',{className:H.quickActions},topUp,freeze,activityControl,deactivate),cardTerms(card));
+  }
+  function cardDetails(card) {
+    const activityId = 'surf-activity-'+cardKey(card).replace('/','-');
+    const activityControl = FundingHistory
+      ? h('button',{type:'button',className:H.quickBtn,'aria-expanded':activityCard===cardKey(card),
+        onClick:()=>setActivityCard(activityCard===cardKey(card)?null:cardKey(card))},'Activity')
+      : link('Activity','#'+activityId,H.quickBtn);
+    return h('div',{className:H.cardDetails},requisites(card),cardActions(card,activityControl),
+      mobile && activityControl,
+      h('div',{id:activityId},FundingHistory ? activityCard===cardKey(card) && h(FundingHistory,{key:cardKey(card),card,currency,renderRows:activityRows}) : activityRows(transactions(card))));
+  }
+  function cardList(cards, catalog = false) {
+    function renderRow(card) {
+        const key=cardKey(card), expanded=key===openCard;
+        return h('div',{key,className:H.cardRow,
+          onPointerEnter:event=>{ if (!catalog && !openCard && event.pointerType==='mouse') setHoverCard(key); },
+          onPointerLeave:()=>setHoverCard(null)},
+          h('div',{className:H.cardRow__header},
+            h('div',{className:H.cardRow__left},h('img',{className:H.rowArt,src:cardArtwork(card),alt:''}),
+              h('div',null,h('button',{type:'button',className:H.rowToggle,'aria-expanded':expanded || (!catalog && hoverCard===key),onClick:()=>{
+                setHoverCard(null);
+                setShownCard(null);
+                setOpenCard(expanded?null:key);
+              }},card.productName),
+                h('p',{className:H.cardRow__meta},catalog
+                  ? card.status !== 'frozen' && link('Add money',fundLink(card),H.rowFund)
+                  : 'Sandbox · ',h('span',{className:card.status === 'frozen' ? H.frozenBadge : H.activeBadge},card.status === 'frozen' ? 'Frozen' : '• Active')))),
+            h('div',{className:H.cardRow__right},h('div',null,h('p',{className:H.cardRow__balance},hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),h('p',{className:H.cardRow__balanceLabel},'Balance')),h(Icon,{name:'chevron',size:18}))),
+          expanded ? cardDetails(card) : !catalog && hoverCard===key && requisites(card));
+    }
+    const group = (title, items) => items.length > 0 && h('div',{className:H.ownedGroup},
+      h('h2',{className:H.cardsPanel__title},title),
+      h('div',{className:H.cardsList},items.map(renderRow)));
+    return h('section',{id:'owned-cards',className:catalog?H.ownedCatalog:H.cardsPanel,'aria-label':'Your cards'},
+      catalog ? group('Active cards',cards.filter(card=>card.status!=='frozen')) : group('Cards',cards),
+      catalog && group('Frozen cards',cards.filter(card=>card.status==='frozen')));
+
+  }
+  function mobileCards(cards) {
+    const current = cards[Math.min(carouselIndex,cards.length - 1)];
+    const currentKey = cardKey(current);
+    const supportsWallet = current.slug === 'apple-google-pay' || current.productName === 'Apple & Google Pay';
+    function selectIndex(index) {
+      setCarouselIndex(index);
+      setShownCard(previous => previous === cardKey(cards[index]) ? previous : null);
+    }
+    function renderCard(card, index) {
+      const key = cardKey(card);
+      const flipped = shownCard === key && currentKey === key;
+      const virtual = card.productName === 'Virtual Card' || card.slug === 'virtual-card';
+      const descriptionId = 'card-back-' + index;
+      const detail = (title, value) => h('span',{className:H.flipField},
+        h('span',null,title),h('b',null,value));
+      return h('button',{key,type:'button',className:H.carouselCard,
+        'data-wallet':!virtual || undefined,'aria-pressed':flipped,
+        'aria-label':card.productName+' · Card '+card.cardNumber+' · Card details',
+        'aria-describedby':flipped ? descriptionId : undefined,
+        onClick:event=>{
+          const tile = event.currentTarget;
+          const rail = tile.parentElement;
+          rail.scrollTo({left:tile.offsetLeft - rail.firstElementChild.offsetLeft,behavior:'instant'});
+          selectIndex(index);
+          setShownCard(flipped ? null : key);
+        }},
+        h('span',{className:H.flipBody},
+          h('span',{className:H.flipFront,'aria-hidden':flipped},
+            h('span',{className:H.flipBrand},h('img',{src:'/images/surf-card-mark.png',alt:''}), 'Surf Card'),
+            h('span',{className:H.carouselName},card.productName),
+            h('strong',{className:H.flipBalance},hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),
+            h('span',{className:H.flipIdentifier},card.status==='frozen' && 'Frozen · ',
+              card.nickname || (card.last4 ? '•••• '+card.last4 : 'Card '+card.cardNumber)),
+            h('img',{className:H.flipNetwork,src:'/images/visa-white.svg',alt:'Visa'})),
+          h('span',{className:H.flipBack,'aria-hidden':!flipped,id:descriptionId},
+            flipped && h(React.Fragment,null,
+              detail('Card number','0000 0000 0000 0000'),
+              h('span',{className:H.flipPair},detail('Valid until','12 / 30'),detail('CVV','000')),
+              h('span',{className:H.flipNote},'Sandbox · Demo details only')))));
+    }
+    return h('section',{id:'owned-cards',className:H.mobileCards,'aria-label':'Your cards'},
+      h('header',null,h('h2',null,'My cards'),routeLink(shop,H.newCard,h(Icon,{name:'plus',title:'Get a new card'}))),
+      h('div',{className:H.carousel,onScroll:event=>{
+        const rail = event.currentTarget;
+        const pitch = rail.children[1]?.offsetLeft - rail.children[0].offsetLeft;
+        if (pitch) selectIndex(Math.max(0, Math.min(cards.length - 1, Math.round(rail.scrollLeft / pitch))));
+      }},cards.map(renderCard)),
+      supportsWallet && h('div',{className:H.mobileWallet},
+        h('button',{type:'button',disabled:true,className:H.walletBadge,'aria-describedby':'wallet-availability'},
+          h('img',{src:'/images/add-to-apple-wallet.png',alt:'Add to Apple Wallet',width:357,height:61})),
+        h('small',{id:'wallet-availability'},'Unavailable in sandbox')),
+      cardActions(current),
+      h('section',{className:H.cardActivity,'aria-labelledby':'selected-card-history'},
+        h('h2',{id:'selected-card-history'},'Active'),
+        FundingHistory ? h(FundingHistory,{key:currentKey,card:current,currency,renderRows:activityRows,timeline:true}) : activityRows(transactions(current),null)));
+  }
+  function liveCards() {
+    return account?.liveCards?.length ? h('section',{'aria-label':'Issued cards'},h('h2',{className:H.cardsPanel__title},'Issued cards'),
+      account.liveCards.map(card=>h(IssuedCard,{key:user.id+'/'+card.reference,React,card,api,styles:C}))) : null;
+  }
+  function home() {
+    const cards=account.cards;
+    const balance = currency(account.balanceCents);
+    return h(React.Fragment,null,
+      !cards.length && !account.liveCards?.length && h('div',{className:H.stateSwitch},['Overview','Active'].map(label=>h('button',{
+        key:label,type:'button','aria-pressed':homeTab===label,
+        className:H.stateBtn+(homeTab===label?' '+H['stateBtn--active']:''),
+        onClick:()=>setHomeTab(label)},label))),
+      homeTab === 'Active' ? h(React.Fragment,null,
+        h('section',{className:H.cardsPanel,'aria-label':'My cards'},
+          h('h2',{className:H.cardsPanel__title},'My cards'),
+          cards.length ? h('div',{className:H.cardRail},cards.map(card => h('button',{
+            key:cardKey(card),type:'button',className:H.cardTile,'aria-pressed':cardKey(card)===(openCard??cardKey(cards[0])),
+            onClick:()=>setOpenCard(cardKey(card))},
+            h('img',{src:card.slug==='apple-google-pay'||card.productName==='Apple & Google Pay'?'/images/card-wallet.webp':'/images/card-virtual.webp',alt:''}),
+            h('strong',null,card.productName),h('span',null,'Card '+card.cardNumber+' · $'+currency(card.balanceCents)),
+            h('small',null,card.status==='frozen'?'Sandbox · Frozen':'Sandbox · Active')))) :
+            h('p',{className:H.emptyState__text},'Choose a plan below. Your card activates after payment confirmation.'),
+          cards.length > 0 && cardDetails(cards.find(c=>cardKey(c)===openCard)??cards[0])),
+        CardPlans ? h('section',null,h('h2',{className:H.cardsPanel__title},'Card plans'),h(CardPlans,{catalog:account.catalog})) : link('View card plans',shop,H.quickBtn)) : h(React.Fragment,null,
+      mobile && showCardOffer && h('div',{className:H.cardOffer},
+        routeLink(shop,H.moreWays,h('div',null,h('strong',null,'More ways to pay'),h('p',null,'Get a new card for your next plan.'),h('b',null,'Get a card →')),h(Icon,{name:'card',size:32})),
+        dismissCardOffer && h('button',{type:'button',className:H.dismissOffer,'aria-label':'Dismiss new card offer',onClick:dismissCardOffer},h(Icon,{name:'close',size:16}))),
+      h('section',{className:H.balanceCard,'aria-label':account.liveCards?.length ? 'Sandbox balance' : 'Total Balance',hidden:!cards.length && Boolean(account.liveCards?.length)},
+        h('p',{className:H.balanceCard__label},account.liveCards?.length?'Sandbox balance':'Total Balance',mobile && h('button',{type:'button',className:H.eye,'aria-label':hiddenAmounts?'Show balances':'Hide balances','aria-pressed':hiddenAmounts,onClick:()=>setHiddenAmounts(!hiddenAmounts)},h(Icon,{name:'eye',size:16}))),h('p',{className:H.balanceCard__amount},
+          hiddenAmounts ? '••••••' : h(React.Fragment,null,(mobile?'$':'')+balance.slice(0,-3),h('span',{className:H.balanceCents},balance.slice(-3))),
+          !mobile && h('span',null,' USD')),
+        h('p',{className:H.balanceCard__sub},(mobile?'USD · Across ':'')+cards.length+' '+(cards.length===1?'card':'cards')),
+        h('div',{className:H.balanceCard__actions},iconLink('Get a card','card',shop),iconLink('Add money','wallet',addMoney),
+          h('button',{type:'button',className:H.actionCircle,'aria-expanded':showActivity,onClick:()=>setHomeTab(showActivity?'Overview':'Activity')},
+            h('span',{className:H.actionCircle__icon},h(Icon,{name:'repeat',size:20})),h('span',null,'Activity')))),
+      showActivity && (cards.length && FundingHistory ? h(FundingHistory,{cards,currency,renderRows:activityRows}) : cards.length ? activityRows(cards.flatMap(transactions).sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))) : h('p',null,'No transactions yet.')),
+      !showActivity && liveCards(),
+      showActivity ? null : cards.length ? (mobile ? mobileCards(cards) : cardList(cards)) : account.liveCards?.length ? null : FirstCardPanel ? h(FirstCardPanel) : h('section',{className:H.emptyState},h('img',{src:'/images/cta-cards-overlay.png',alt:'Surf Card virtual and physical cards',className:H.emptyState__cards}),
+        h('h2',{className:H.emptyState__title},'Get your first card'),h('p',{className:H.emptyState__text},link('Get a card to start paying with Surf Card.',shop,H.quickBtn)))));
+  }
+  const [editingName, setEditingName] = React.useState(null);
+  const [draftName, setDraftName] = React.useState('');
+  function nameEditor(card, iconOnly = false) {
+    const key = cardKey(card);
+    if (editingName !== key) return h('button',{type:'button',className:H.namePencil,
+      'aria-label':'Rename '+(card.nickname || card.productName), onClick:()=>{
+        setDraftName(card.nickname || ''); setEditingName(key);
+      }},h(Icon,{name:'pencil',size:16}),!iconOnly && card.nickname || null);
+    return h('form',{className:H.nameEditor,onSubmit:event=>{
+      event.preventDefault();
+      if (busy) return;
+      run(async ()=>{
+        await api('card-name',{saleReference:card.saleReference,cardNumber:card.cardNumber,nickname:draftName.trim()});
+        onAccountChanged?.(); retry(); setEditingName(null);
+      });
+    }}, h('input',{type:'text','aria-label':'Card name',placeholder:'Card name',autoFocus:true,
+      value:draftName,maxLength:40,disabled:busy,onChange:event=>setDraftName(event.target.value),
+      onKeyDown:event=>{if(event.key==='Escape' && !busy)setEditingName(null)}}),
+      h('button',{type:'submit',disabled:busy},'Save'),
+      h('button',{type:'button',disabled:busy,onClick:()=>setEditingName(null)},'Cancel'));
+  }
+  function topup() {
+    const cards=account.cards;
+    const card = query.has('fund') ? cards.find(c=>cardKey(c)===query.get('fund')) : cards.length===1 ? cards[0] : null;
+    if (!card) {
+      const message = cards.length ? 'Select the card you want to top up.' : 'Choose a card before adding money.';
+      const choices = cards.length
+        ? h('ul',{className:H.fundingChoices,'aria-label':'Choose a card to top up'},cards.map(c => {
+            const editing = editingName === cardKey(c);
+            return h('li',{key:cardKey(c),className:H.namedFundingRow},
+              h('div',{className:H.fundingArt},h('img',{src:cardArtwork(c),alt:'',width:88,height:56}),
+                ['active','frozen'].includes(c.status) && h('span',{className:H.fundingStatus,'data-status':c.status},
+                  c.status === 'active' ? 'Active' : 'Frozen')),
+              h('div',{className:H.fundingIdentity},h('div',{className:H.fundingTitle},
+                routeLink(fundLink(c),H.fundingChoice,c.nickname || c.productName),
+                !editing && nameEditor(c,true)),c.nickname && h('small',null,c.productName)),
+              h('div',{className:H.fundingBalance},h('small',null,'Balance'),
+                h('strong',null,hiddenAmounts?'••••••':'$'+currency(c.balanceCents))),
+              h('span',{className:H.fundingChevron},h(Icon,{name:'chevron',size:16})),
+              editing && nameEditor(c,true));
+          }))
+        : account.liveCards?.length ? null : FirstCardPanel ? h(FirstCardPanel) : link('Get a new card',shop+'?step=plans',H.quickBtn);
+      return h(React.Fragment,null,header('Add money',message),choices);
+    }
+    if (card.status === 'frozen') return area('Card frozen',link('Manage card',shop+'#owned-cards',H.quickBtn));
+    const parts = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(amount.trim());
+    const cents = parts ? Number(parts[1])*100 + Number((parts[2] || '').padEnd(2,'0')) : 0;
+    let amountError = '';
+    if (amount && !parts) amountError = 'Use a dot or comma and up to two decimal places, for example 10.50 or 10,50.';
+    else if (parts && (cents < 1 || cents > 2147483647)) amountError = 'Enter an amount between 0.01 and 21,474,836.47 USDT.';
+    const valid = Boolean(parts) && !amountError && card.retailBps!=null;
+    const fee = valid ? Math.floor((cents*card.retailBps+5000)/10000) : 0;
+    return h(React.Fragment,null,header('Top up','Add simulated USDT to your active card.',
+      link('← Back to cards',shop,C.backLink)),
+      h('div',{className:C.grid},
+        h('aside',{'aria-label':'Selected card',className:H.topupPreview},
+          h('div',{className:H.topupFace},
+            h('img',{src:cardArtwork(card),alt:''}),
+            h('strong',{className:H.topupProduct},card.productName),
+            h('div',{className:H.topupAmount},
+              h('small',null,'Card balance'),h('strong',null,hiddenAmounts?'••••••':'$'+currency(card.balanceCents))),
+            editingName !== cardKey(card) && h('div',{className:H.topupAlias},nameEditor(card))),
+          editingName === cardKey(card) && nameEditor(card)),
+        h('section',{className:C.methodCard,'aria-label':'Top up with USDT'},h('label',{className:C.addressLabel},'Amount in USDT',
+          h('input',{className:'surf-funding-amount',type:'text',inputMode:'decimal',placeholder:'0.00',value:amount,onChange:e=>setAmount(e.target.value),
+            'aria-invalid':Boolean(amountError),'aria-describedby':amountError?'funding-amount-error':undefined})),
+          amountError && h('p',{id:'funding-amount-error',role:'status'},amountError),
+          row('Top up fee',card.retailBps == null ? 'Unavailable' : (card.retailBps/100)+'%'+(valid?' · $'+currency(fee):'')),
+          row('Credit to card',valid?'$'+currency(cents-fee):'—'),
+          updatedAt && h('small',null,'Updated '+updatedAt),
+          act(readOnlyFunding?'Design preview only':busy?'Processing…':'Confirm simulated top up',async()=>{
+            const saved=await submitOnce('fund',{saleReference:card.saleReference,cardNumber:card.cardNumber,grossCents:cents,retailBps:card.retailBps});
+            onAccountChanged?.();
+            go((Link ? addMoney : shop)+'?funded='+encodeURIComponent(saved.reference));
+          },clsBtn,readOnlyFunding || !valid || cents<=fee))));
+  }
+  function checkout() {
+    if (invoiceId && !invoice) return h('p',{role:'status'},'Loading invoice…');
+    const product = account.catalog.find(p=>p.slug===buy);
+    if (!invoiceId && !product) return link('Choose a card',shop,H.quickBtn);
+    const rawQuantity = query.get('quantity') ?? '1';
+    const quantity = /^\d{1,3}$/.test(rawQuantity) ? Number(rawQuantity) : 0;
+    if (!invoiceId && (quantity < 1 || quantity > 100)) return h(React.Fragment,null,
+      header('Choose your card quantity'),
+      h('p',{role:'alert'},'Choose a whole number of cards from 1 to 100.'),
+      link('Back to card plans',shop+'?step=plans',C.backBtn));
+    if (!invoiceId && account.liveTronPilot && quantity !== 1) return h(React.Fragment,null,
+      header('Order one card at a time'),h('p',null,'Each card has its own payment address.'),
+      link('Continue with one card',shop+'?'+new URLSearchParams({buy,quantity:'1'}),C.backBtn));
+    const name=invoice ? invoice.productName : product.name;
+    const units=invoice?.quantity ?? quantity;
+    const total=invoice ? invoice.totalCents : Math.round(Number(product.priceUsd)*100)*units;
+    const seconds=invoice ? Math.max(0,Math.ceil((Date.parse(invoice.expiresAt)-clock)/1000)) : 0;
+    const sim=invoice?.mode==='simulation';
+    const live = invoice?.mode==='tron_mainnet';
+    const liveCents = Math.round(Number(account.livePrices?.[buy])*100);
+    const pilot = account.liveTronPilot && quantity === 1 && Number.isSafeInteger(liveCents) && liveCents > 0;
+    if (!invoiceId && account.liveTronPilot && !pilot) return h(React.Fragment,null,
+      header('Card unavailable'),link('Back to cards',shop,C.backBtn));
+    const mainnet = {id:'live-tron',asset:'USDT',network:'TRON mainnet · TRC-20',badge:currency(invoice?.totalCents ?? liveCents)+' USDT',color:'#26a17b',symbol:'₮'};
+    const receive = async mode => {
+      const d=await submitOnce(mode,{slug:buy,quantity,...(mode==='live-tron'?{quotedCents:liveCents}:{})});
+      if (mode === 'live-tron') onAccountChanged?.();
+      go(shop+'?invoice='+encodeURIComponent(d.reference));
+    };
+    const simulation = {id:'simulation', asset:'USDT',network:'Simulation · No transfer',color:'#26a17b',symbol:'₮'};
+    const methods = Networks.map(method => method.id==='usdt-trc20' ? {...method, network:'TRC-20 · TRON Nile testnet',badge:'Testnet'} :
+      method.network==='Polygon' ? {...method,network:'Arbitrum One'} : method);
+    function methodTile(method, selected = false) {
+      const mode=method.id==='live-tron'?'live-tron':method.id==='simulation'?'create':method.id==='usdt-trc20'?'nile':null;
+      const attrs=selected ? {} : {type:'button',disabled:busy || !mode,onClick:()=>run(()=>receive(mode)),title:mode?undefined:'Unavailable in sandbox'};
+      return h(selected?'div':'button',{...attrs,key:method.id,className:C.networkBtn+(selected?' '+C['networkBtn--selected']:'')},
+        h('span',{className:C.networkBtn__left},h('span',{className:C.coinBadge,style:{background:method.color}},method.symbol),
+          h('span',null,h('span',{className:C.networkBtn__asset},method.asset,method.badge && h('span',{className:C.lowFees},method.badge)),
+            h('span',{className:C.networkBtn__net},method.network))),
+        h('span',{className:C.radioCircle+(selected?' '+C['radioCircle--active']:'')}));
+    }
+    const method=live ? mainnet : sim ? simulation : methods[0];
+    let body;
+    if (!invoice) body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
+      h('h2',{className:C.methodCard__title},'Choose payment method'),
+      h('p',{className:C.methodCard__sub},'Choose the asset and network for your invoice.'),
+      h('div',{className:C.networkGrid},(pilot?[mainnet]:[simulation,...methods]).map(m=>methodTile(m))),
+      h('p',{className:C.infoBanner},pilot ? 'Pay with USDT on TRON. Your test card can be activated when Surf receives the payment.' : 'Use simulated USDT or test USDT on TRON Nile. Your card activates after payment confirmation.'));
+    else {
+      const state = invoice.state;
+      const awaiting = state==='awaiting';
+      const selector=area('Payment method',h('p',{className:C.methodCard__sub},'The asset and network for this invoice.'),methodTile(method,true),
+        awaiting && link('← Change payment method',shop+'?'+new URLSearchParams({buy:account.catalog.find(p=>p.name===name)?.slug ?? '',quantity:String(units)}),C.changeMethodBtn));
+      const details=h('section',{className:C.methodCard},h('p',{className:C.invoiceAmount},currency(total)+' USDT'),
+        h('p',{className:C.invoiceNet},method.network),
+        awaiting && h('div',{className:C.invoiceBody},h('div',{className:C.qrPreview},h('img',{src:invoice.qr,width:112,height:112,alt:'Invoice QR'})),
+          h('div',null,h('p',{className:C.addressLabel},sim?'Simulation reference':'Send to this address'),
+            h('div',{className:C.addressBox},h('code',null,invoice.address),act('Copy',()=>navigator.clipboard.writeText(invoice.address),'')),
+            row('Exact amount',currency(total)+' USDT'),row('Invoice expires in',Math.floor(seconds/3600)+'h '+Math.floor(seconds/60)%60+'m '+seconds%60+'s'))),
+        awaiting && h('div',{className:C.warningBox},h('strong',null,live?'USDT on TRON mainnet':sim?'Simulated payment':'TRON Nile testnet only'),
+          h('span',null,live?'Send the exact amount to this invoice address before it expires.':sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
+        h('div',{className:C.waitingBar,role:'status'},state==='simulated_active'?'Payment received · Test card active':state==='payment_received'?'Payment received · Ready to activate':state==='received'?'Transfer received · Confirming treasury deposit':state==='issued'?'Payment received · Card issued':state==='issuing'?'Payment received · Issuing card':state==='issuer_review'?'Payment received · Checking with issuer':state==='issuer_pending'?'Payment received · Card issuance pending':state==='review'?'Payment under review':state==='paid'?'Payment confirmed · Active · Sandbox':awaiting?'Waiting for payment confirmation':state==='checking'?'Checking final blocks':'Invoice expired'),
+        awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference+'paid';onAccountChanged?.();setReload(x=>x+1);},clsBtn),
+        state==='payment_received' && act('Activate',async()=>{setInvoice(await api('activate',{reference:invoice.reference}));},clsBtn),
+        ['issued','simulated_active'].includes(state) && link('View issued cards',shop,C.backBtn),
+        state==='paid' && link('Go to Home','/dashboard',C.backBtn));
+      body=h('div',{className:C.invoiceCol},selector,details);
+    }
+    const step=(label,active)=>h('span',{className:active?C['steps--active']:undefined},label);
+    return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},invoice?'Payment invoice':'Pay with crypto'),
+      h('p',{className:C.subtitle},invoice?'Payment details for your card order.':'Choose the asset and network you’ll pay with.'),
+      h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!invoice),' — ',step('03 Done',!!invoice))),
+      h('div',{className:C.grid},summary(name,units+(units===1?' card':' cards'),live || (!invoice && pilot) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && pilot ? liveCents : total),
+        live || (!invoice && pilot) ? 'This pilot purchase activates a test card.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),body));
+  }
+  if (page==='cards' && query.get('test')==='nile' && loc.hash) return h(Catalog);
+  if (page==='cards' && !funding && !invoiceId && !buy) {
+    const owned = account?.cards.length ? cardList(account.cards,true) : null;
+    const catalog = account?.catalog.map(p=>({...p,priceUsd:account.livePrices?.[p.slug] ?? p.priceUsd}));
+    return h(Catalog,{catalog,accountFooter:h('div',{'data-surf-owned':true},
+      error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
+      query.has('funded') && account?.lastFundingReference===query.get('funded') && h('p',{role:'status'},'Top up recorded. Your card balance is up to date.'),
+      account?.livePurchases?.length > 0 && area('Live payment invoices',account.livePurchases.map(p =>
+        h('p',{key:p.reference},link(p.productName+' · '+currency(p.totalCents)+' USDT · '+(p.paymentState==='confirmed'?'Payment received':p.paymentState),
+          shop+'?invoice='+encodeURIComponent(p.reference),C.changeMethodBtn)))),
+      liveCards(),owned)});
+  }
+  let content = null;
+  if (account) content = page==='cards' && (invoiceId||buy) ? checkout() : funding ? topup() : home();
+  return h(Shell,null,h('div',{'data-surf-account':true},
+    error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
+    !account && !error && h('div',{className:H.loadingPanel,role:'status'},
+      h('span',{className:H.loadingSkeleton,'aria-hidden':true}),h('p',null,'Loading your account…')),
+    query.has('funded') && account?.lastFundingReference===query.get('funded') && h('p',{role:'status'},'Top up recorded. Your card balance is up to date.'),
+    content));
+}

@@ -1,0 +1,52 @@
+.thingsToKnow {
+  width: min(1440px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 56px 0;
+}
+
+.thingsToKnow__title {
+  margin: 0 0 32px;
+  text-align: center;
+  font-size: clamp(28px, 2.8vw, 40px);
+  font-weight: 700;
+  letter-spacing: -1.2px;
+}
+
+.thingsToKnow__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.thingsToKnow__card {
+  padding: 28px 32px;
+  border: 1px solid #ececf3;
+  border-radius: 20px;
+  background: #ffffff;
+}
+
+.thingsToKnow__card h3 {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.thingsToKnow__card p {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+@media (max-width: 1024px) {
+  .thingsToKnow { width: calc(100% - 64px); }
+  .thingsToKnow__title { text-align: left; font-size: 36px; }
+  .thingsToKnow__card { border: 0; background: #f7f7fb; }
+}
+
+@media (max-width: 767px) {
+  .thingsToKnow { width: calc(100% - 40px); padding: 48px 0; }
+  .thingsToKnow__title { font-size: 28px; }
+  .thingsToKnow__grid { grid-template-columns: 1fr; gap: 16px; }
+  .thingsToKnow__card { padding: 24px; }
+}
