@@ -1,9 +1,9 @@
 name: Strapi build and admin smoke test
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
-    branches: [feature/surf-wallet-mvp]
+    branches: [feature/surf-wallet-mvp, dev]
 
 jobs:
   strapi-build:
@@ -33,6 +33,8 @@ jobs:
           npm run build
       - run: node --test tests/finance-check.cjs
       - run: node tests/customer-checkout.cjs
+      - run: node tests/cloudflare-email-pilot.cjs
+      - run: node tests/welcome-hour.cjs
       - run: npm run issuer:check
       - name: Smoke test Strapi admin and content APIs (ephemeral SQLite only)
         shell: bash

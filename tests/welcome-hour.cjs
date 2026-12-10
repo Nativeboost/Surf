@@ -29,6 +29,7 @@ async function run() {
   }
   try {
     intercept();
+    assert.ok(app.config.get('middlewares').includes('global::card-activation-mail'));
     process.env.SURF_WELCOME_PREVIEW_TO = 'preview@example.test';
     assert.equal(app.cron.jobs.filter(job => job.name === 'customerWelcomeDelivery').length, 1);
     const account = await app.db.query('plugin::users-permissions.user').create({
@@ -43,7 +44,7 @@ async function run() {
     Date.now = () => +new Date(row.createdAt) + 3599000;
     await deliverPendingWelcomes({ strapi: app });
     assert.deepEqual(messages.map(m => m.to), ['preview@example.test']);
-    assert.match(messages[0].subject, /^\[Test\]/);
+    assert.equal(messages[0].subject, 'Welcome to Surf Card');
     assert.ok(!messages[0].html.includes('Customer ID:'));
     Date.now = realClock;
     await app.destroy();
@@ -59,10 +60,22 @@ async function run() {
     assert.equal(sent.subject, 'Welcome to Surf Card');
     assert.ok(sent.html.includes('Customer ID: surf-account-' + account.id));
     assert.match(sent.html, /You registered an hour ago/);
-    assert.deepEqual([...sent.html.matchAll(/class="service"[\s\S]*?<img[^>]*alt="([^"]+)"/g)].map(m => m[1]), ['Spotify','Netflix','Amazon','App Store','USDT']);
+    assert.match(sent.html, /name="color-scheme" content="light only"/);
+    assert.match(sent.html, /services-arc\.png/);
+    assert.match(sent.html, /Gmail, Canva, Slack/);
     assert.ok(sent.html.includes('href="https://surf.cards/dashboard/cards"'));
     assert.equal(await outbox().count({ where: { state: 'sent' } }), 2);
-    console.log('PASS: private preview once, no customer email at 59:59, one after 60:00 across restart, original five tiles and checkout link.');
+    const sample = await outbox().findOne({ where: { previewKey: { $notNull: true } } });
+    await outbox().update({ where: { id: sample.id }, data: { state: 'review', attempts: 1, sentAt: null } });
+    await deliverPendingWelcomes({ strapi: app });
+    assert.equal(messages.length, 2);
+    process.env.SURF_WELCOME_PREVIEW_RETRY_ONCE = 'true';
+    await Promise.all([deliverPendingWelcomes({ strapi: app }), deliverPendingWelcomes({ strapi: app })]);
+    await deliverPendingWelcomes({ strapi: app });
+    assert.equal(messages.length, 3);
+    assert.equal((await outbox().findOne({ where: { id: sample.id } })).attempts, 2);
+    delete process.env.SURF_WELCOME_PREVIEW_RETRY_ONCE;
+    console.log('PASS: private preview once, no customer email at 59:59, one after 60:00 across restart, light canvas and brand arc and checkout link.');
   } finally {
     Date.now = realClock;
     await app.destroy();
