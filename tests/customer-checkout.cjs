@@ -46,10 +46,10 @@ async function main() {
     await require('./live-deposit.cjs')(app);
     assert.equal(app.cron.jobs.filter((job) => job.name === 'customerWelcomeDelivery').length, 1);
     app.plugin('email').service('email').send = async (data) => {
-      if (data.subject === 'Your test Surf Card is active') {
+      if (data.subject === 'Your Surf Card is active') {
         activations.push(data);
       } else if (data.subject === 'Welcome to Surf Card') {
-        assert.ok(data.html.includes('https://api.surf.cards/email/welcome/surf-card-tilted.png'));
+        assert.ok(data.html.includes('https://api.surf.cards/email/welcome/surf-card.png'));
         assert.ok(data.html.includes('href="https://surf.cards/dashboard/cards"'));
         assert.match(data.html, /Customer ID: surf-account-[1-9][0-9]*/);
         assert.ok(data.text.includes('https://surf.cards/dashboard/cards'));
