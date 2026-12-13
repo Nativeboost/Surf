@@ -261,6 +261,17 @@ def check(browser, width, height):
 
     context.route('**/*', serve)
     check_public_waves(page)
+    page.goto(origin + '/cards-for-igaming')
+    tiles = page.locator('#supported-sites button:visible')
+    expect(tiles).to_have_count(18)
+    logo = tiles.first
+    expect(logo).to_have_attribute('aria-label', 'PlayStation')
+    logo.click()
+    expect(logo).to_have_attribute('aria-pressed', 'true')
+    expect(tiles.nth(1)).to_have_attribute('data-shift', 'true')
+    logo.press('Escape')
+    expect(logo).to_have_attribute('aria-pressed', 'false')
+    expect(page.locator('#supported-sites [data-shift]')).to_have_count(0)
     page.goto(origin)
     faq = page.locator('#faq')
     expect(faq.locator('[aria-expanded="true"]')).to_have_count(0)
