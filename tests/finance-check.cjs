@@ -161,3 +161,15 @@ test('issuer sandbox keeps card lifecycle, fees and preview requests consistent 
 });
 
 require('./live-deposit-unit.cjs');
+
+test('live issuance price requires an explicit matching customer on the product', () => {
+  const { pilotPrice } = require('../dist/src/finance/pilot.js');
+  const p = { priceUsd:49, pilotPriceUsd:'1.00', pilotCustomerEmail:'Test@example.org' };
+  assert.equal(pilotPrice(p,'test@example.org'),'1.00');
+  assert.equal(pilotPrice(p,'other@example.org'),null);
+  assert.equal(pilotPrice({pilotPriceUsd:1},'test@example.org'),null);
+  for (const price of [0, -1, null, undefined, '0.001', '1e2', '']) {
+    assert.equal(pilotPrice({...p,pilotPriceUsd:price},'test@example.org'),null);
+  }
+  assert.equal(p.priceUsd,49);
+});

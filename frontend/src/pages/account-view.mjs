@@ -521,7 +521,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       header('Choose your card quantity'),
       h('p',{role:'alert'},'Choose a whole number of cards from 1 to 100.'),
       link('Back to card plans',shop+'?step=plans',C.backBtn));
-    if (!invoiceId && account.liveTronPilot && quantity !== 1) return h(React.Fragment,null,
+    const liveProduct = account.liveTronPilot && Object.hasOwn(account.livePrices ?? {}, buy);
+    if (!invoiceId && liveProduct && quantity !== 1) return h(React.Fragment,null,
       header('Order one card at a time'),h('p',null,'Each card has its own payment address.'),
       link('Continue with one card',shop+'?'+new URLSearchParams({buy,quantity:'1'}),C.backBtn));
     const name=invoice ? invoice.productName : product.name;
@@ -531,8 +532,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     const sim=invoice?.mode==='simulation';
     const live = invoice?.mode==='tron_mainnet';
     const liveCents = Math.round(Number(account.livePrices?.[buy])*100);
-    const pilot = account.liveTronPilot && quantity === 1 && Number.isSafeInteger(liveCents) && liveCents > 0;
-    if (!invoiceId && account.liveTronPilot && !pilot) return h(React.Fragment,null,
+    const pilot = liveProduct && quantity === 1 && Number.isSafeInteger(liveCents) && liveCents > 0;
+    if (!invoiceId && liveProduct && !pilot) return h(React.Fragment,null,
       header('Card unavailable'),link('Back to cards',shop,C.backBtn));
     const mainnet = {id:'live-tron',asset:'USDT',network:'TRON mainnet · TRC-20',badge:currency(invoice?.totalCents ?? liveCents)+' USDT',color:'#26a17b',symbol:'₮'};
     const receive = async mode => {

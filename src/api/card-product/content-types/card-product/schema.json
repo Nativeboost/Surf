@@ -26,6 +26,10 @@
       "min": 0.01,
       "required": true
     },
+    "pilotCustomerEmail": {
+      "type": "email",
+      "private": true
+    },
     "pilotPriceUsd": {
       "default": 1,
       "type": "decimal",

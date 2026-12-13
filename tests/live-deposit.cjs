@@ -27,7 +27,7 @@ module.exports=async function testIntake(app) {
   try {
     assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveTronPilot,undefined);
     await assert.rejects(accountInvoices(app,owner,'live-tron',input));
-    process.env.SURF_TRONGRID_KEY='fixture';
+    process.env.TATUM_API_KEY='fixture';
     await pool.create({data:{documentId:nonce(),poolRef:'LIVE-FIXTURE',network:'TRON',asset:'USDT',publicAddress:treasury,active:true,addressSource:'trust_wallet'}});
     const password=randomBytes(32).toString('base64');
     const {backup}=await setupReceivingWallet(app,'create',{treasury,password,feeLimit:1000000});
@@ -39,7 +39,15 @@ module.exports=async function testIntake(app) {
     const status=await walletStatus(app);
     assert.equal(status.verified,true);assert.equal(Object.keys(status.addresses).length,6);
     assert.equal(status.addresses.BASE,status.addresses.ETHEREUM);assert.notEqual(status.addresses.TRON,treasury);
-    assert.equal(Number((await accountInvoices(app,other,'portfolio',{})).livePrices['virtual-card']),1);
+    const setPilot = pilotCustomerEmail => app.db.query('api::card-product.card-product').update({
+      where:{slug:'virtual-card'}, data:{pilotCustomerEmail}
+    });
+    assert.equal((await accountInvoices(app,other,'portfolio',{})).livePrices,undefined);
+    await setPilot(owner.email);
+    assert.equal((await accountInvoices(app,other,'portfolio',{})).livePrices,undefined);
+    const prices=(await accountInvoices(app,owner,'portfolio',{})).livePrices;
+    assert.deepEqual(Object.keys(prices),['virtual-card']);
+    assert.equal(Number(prices['virtual-card']),1);
     const cfg=await receivingConfig(app);
     const derive=require('../dist/src/finance/tron-public-address').deriveTronAddress;
     const head={number:300,timestamp:Date.now(),version:32,parentHash:'b'.repeat(64),txTrieRoot:'c'.repeat(64),witness_address:'41'+'d'.repeat(40)};
@@ -50,12 +58,18 @@ module.exports=async function testIntake(app) {
     const inboxId='a'.repeat(64);
     let row, showIncoming=false, showOutgoing=false,wrongSender=false, treasuryTx, signed, broadcasts=0, amount=1000000;
     global.fetch=async(url,init)=>{
-      assert.equal(new URL(url).origin,'https://api.trongrid.io');
+      assert.equal(init.headers['x-api-key'],'fixture');
+      assert.equal(new URL(url).origin,new URL(url).pathname.startsWith('/v3/') ?
+        'https://api.tatum.io' : 'https://tron-mainnet.gateway.tatum.io');
       const path=new URL(url).pathname,body=init.body&&JSON.parse(init.body);
       if(path.endsWith('/getnowblock'))return Response.json({blockID,block_header:{raw_data:head}});
-      if(path.endsWith('/transactions/trc20')) {
-        const outbound=new URL(url).searchParams.has('only_from');
-        return Response.json({success:true,data:(outbound?showOutgoing:showIncoming)?[{type:'Transfer',
+      if(path.endsWith('/trc20')) {
+        const params=new URL(url).searchParams;
+        assert.equal(params.get('onlyConfirmed'),'true');
+        assert.equal(params.get('contractAddress'),mainnets.TRON.tokens.USDT);
+        if(params.get('minTimestamp')==='0')return Response.json({transactions:[]});
+        const outbound=new URL(url).searchParams.has('onlyFrom');
+        return Response.json({transactions:(outbound?showOutgoing:showIncoming)?[{type:'Transfer',
           to:outbound?treasury:row.address,transaction_id:outbound?treasuryTx:inboxId}]:[]});
       }
       if(path.endsWith('/getaccount'))return Response.json({address:row.address,balance:50000000});
@@ -116,12 +130,16 @@ module.exports=async function testIntake(app) {
     assert.equal(sales.products.find(p=>p.slug==='virtual-card').live.purchases,1);
     assert.equal((await accountInvoices(app,other,'portfolio',{})).liveCards[0].origin,'gift');
     assert.equal(await store.count({}),1);
+    await assert.rejects(accountInvoices(app,other,'live-tron',{...input,nonce:nonce(),email:owner.email}),/pilot unavailable/);
+    assert.equal(await store.count({}),1);
+    await setPilot(other.email);
     const otherOrder=await accountInvoices(app,other,'live-tron',{...input,nonce:nonce()});
     row=await store.findOne({where:otherOrder});assert.equal(row.address,(await derive(cfg.xpub,2)).address);
     amount=2000000;await checkLiveDeposit(app,row);assert.equal((await store.findOne({where:otherOrder})).paymentState,'review');
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, manual activation and gift revenue isolation');
   }finally{
-    global.fetch=original;delete process.env.SURF_TRONGRID_KEY;
+    await app.db.query('api::card-product.card-product').update({where:{slug:'virtual-card'},data:{pilotCustomerEmail:null}});
+    global.fetch=original;delete process.env.TATUM_API_KEY;
     await storeSettings.delete({key:'wallet-v1'});
     await users.delete({where:{id:recipient.id}});
     await app.db.query('api::card-activation.card-activation').deleteMany({where:{customerRef:{$in:[owner.subject,other.subject]}}});

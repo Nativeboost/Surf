@@ -62,7 +62,7 @@ export default function ReceivingWallet() {
         <button disabled={busy} type="submit">{status.configured?'Проверить резервную копию':'Создать кошелёк и скачать копию'}</button>
       </form>}
       {status.verified && <p>Резервная копия проверена.</p>}
-      {!status.readerConfigured && <p>Для живых платежей подключите ключ TronGrid к Worker.</p>}
+      {!status.readerConfigured && <p>Для живых платежей подключите ключ Tatum Mainnet (TATUM_API_KEY) к Worker.</p>}
     </>}
   </details>;
 }

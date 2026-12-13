@@ -1,3 +1,4 @@
+import { pilotPrice } from '../finance/pilot';
 import { receivingConfig } from '../finance/receiving-wallet';
 import { activateTestCard, testCardDetails, testCards } from '../finance/manual-activation';
 import { cardRequisites, issuedCards } from '../finance/live-issuer';
@@ -37,9 +38,15 @@ export async function accountInvoices(
     const livePurchases = await recentLiveDeposits(app,buyer);
     if (!await receivingConfig(app)) return liveCards.length || livePurchases.length ? {...data,liveCards,livePurchases} : data;
     const pilotProducts = await app.db.query('api::card-product.card-product').findMany({
-      where:{slug:{$in:products},availability:'available'},select:['slug','pilotPriceUsd','priceUsd']});
+      where:{slug:{$in:products},availability:'available'},select:['slug','pilotPriceUsd','pilotCustomerEmail']});
+    const livePrices: Record<string, string | number> = {};
+    for (const product of pilotProducts) {
+      const price = pilotPrice(product, buyer.email);
+      if (price !== null) livePrices[product.slug] = price;
+    }
+    if (!Object.keys(livePrices).length) return {...data,liveCards,livePurchases};
     return {...data, liveCards, liveTronPilot:true,
-      livePrices:Object.fromEntries(pilotProducts.map(p=>[p.slug,p.pilotPriceUsd ?? p.priceUsd])),
+      livePrices,
       livePurchases};
   }
   if (action === 'live-tron') return createLiveDeposit(app,buyer,input);
