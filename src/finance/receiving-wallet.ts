@@ -25,7 +25,15 @@ export async function receivingConfig(app:Core.Strapi) {
   if(!config || !config.xpub?.startsWith('xpub') || !config.treasury || !process.env.SURF_TRONGRID_KEY) return null;
   const registered=await app.db.query('api::treasury-wallet.treasury-wallet').count({where:{
     network:'TRON',asset:'USDT',publicAddress:config.treasury,active:true,addressSource:'trust_wallet'}});
-  return registered ? {xpub:config.xpub,treasury:config.treasury} : null;
+  if (!registered) return null;
+  if (row) {
+    if (!row.signerBackup || !row.signerPassword || !row.feeLimit) return null;
+  } else {
+    const limit = Number(process.env.SURF_TRON_FEE_LIMIT_SUN);
+    if (!process.env.SURF_TRON_RECEIVING_KEYSTORE || !process.env.SURF_TRON_KEYSTORE_PASSWORD ||
+        !Number.isSafeInteger(limit) || limit <= 0 || limit > 100_000_000) return null;
+  }
+  return {xpub:config.xpub,treasury:config.treasury};
 }
 
 export async function collectionSigner(app:Core.Strapi,treasury:string) {
