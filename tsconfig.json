@@ -18,6 +18,7 @@
   "include": ["./", "./**/*.ts", "./**/*.js", "src/**/*.json"],
   "exclude": [
     "node_modules/",
+    "original/config/**",
     "build/",
     "dist/",
     ".cache/",
