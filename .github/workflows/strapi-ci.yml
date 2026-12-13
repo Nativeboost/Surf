@@ -28,9 +28,30 @@ jobs:
         run: npm ci
       - name: Compile Strapi admin and server with the Strapi Cloud config layout
         run: |
-          mkdir original
-          cp -R config original/config
+          # Reproduce the incomplete backup seen on Strapi Cloud.
+          mkdir -p original/config/env/production
+          cp config/env/production/middlewares.ts original/config/env/production/
+          test ! -e original/config/middlewares.ts
+          node <<'NODE'
+          const ts = require('typescript');
+          const path = require('node:path');
+          const assert = require('node:assert/strict');
+          const config = require('./tsconfig.json');
+          const backup = path.resolve('original/config/env/production/middlewares.ts');
+          const parse = options => ts.parseJsonConfigFileContent(options, ts.sys, process.cwd());
+          const before = parse({...config, exclude: config.exclude.filter(x => x !== 'original/config/**')});
+          const program = ts.createProgram(before.fileNames, before.options);
+          const errors = program.getSemanticDiagnostics(program.getSourceFile(backup));
+          assert.ok(errors.some(e => e.code === 2307 && e.file?.fileName === backup));
+          console.log('Reproduced original/config errors:', errors.map(e => e.code));
+          const active = parse(config).fileNames;
+          assert.ok(!active.includes(backup));
+          assert.ok(active.includes(path.resolve('config/middlewares.ts')));
+          assert.ok(active.includes(path.resolve('config/env/production/middlewares.ts')));
+          NODE
           npm run build
+          test -f dist/config/env/production/middlewares.js
+          test ! -e dist/original/config
       - run: node --test tests/finance-check.cjs
       - run: node tests/customer-checkout.cjs
       - run: node tests/cloudflare-email-pilot.cjs
