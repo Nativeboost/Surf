@@ -1,0 +1,231 @@
+/* Both catalogs use the same one-pixel border and action states. */
+:is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]) {
+  position: relative;
+  isolation: isolate;
+  border: 1px solid #e5e8ed;
+  box-shadow: 0 2px 8px rgb(35 56 88 / 4%);
+}
+
+:is(#pricing a[class*="pricingCard__button"], article[class*="_cardOption_"] button[class*="cardOption__btn"]) {
+  color: #111317;
+  background: #fff;
+  border: 1px solid #dcdfe4;
+  border-radius: 12px;
+  text-decoration: none;
+}
+
+:is(#pricing a[aria-disabled="true"], article[class*="_cardOption_"] button:disabled) {
+  color: #646877;
+  background: #f2f3f6;
+  border-color: #e2e5eb;
+  cursor: not-allowed;
+}
+
+:is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):has(:focus-visible) {
+  border-color: #416df5;
+  box-shadow: 0 3px 15px rgb(76 146 240 / 16%);
+}
+:is(#pricing a[class*="pricingCard__button"], article[class*="_cardOption_"] button[class*="cardOption__btn"]):focus-visible {
+  outline: 2px solid #4979f4;
+  outline-offset: 3px;
+  background: #111114;
+  border-color: #111114;
+  color: #fff;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):hover {
+    border-color: #416df5;
+    box-shadow: 0 4px 16px rgb(76 146 240 / 16%), 0 1px 4px rgb(76 146 240 / 6%);
+  }
+  :is(#pricing a[class*="pricingCard__button"]:not([aria-disabled="true"]), article[class*="_cardOption_"] button[class*="cardOption__btn"]:enabled):hover {
+    background: #111114;
+    border-color: #111114;
+    color: #fff;
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]) {
+    transition: box-shadow 160ms ease-out, border-color 160ms ease-out;
+  }
+  :is(#pricing a[class*="pricingCard__button"], article[class*="_cardOption_"] button[class*="cardOption__btn"]) {
+    transition: background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out;
+  }
+  /* The subtle glint sits on the existing border, never adding a second outline. */
+  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"])::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 160ms ease-out;
+    background: radial-gradient(170px circle at var(--surf-light-x, 50%) var(--surf-light-y, 35%), #78a8ff, transparent 85%);
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):hover::before { opacity: 1; }
+}
+
+#markets #exchange-title > span {
+  display: block;
+  color: #405bd8;
+}
+
+@supports (background-clip: text) {
+  #markets #exchange-title > span {
+    width: fit-content;
+    background: linear-gradient(100deg, #3069ce, #6450ce);
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+@media (forced-colors: active) {
+  #markets #exchange-title > span {
+    color: CanvasText;
+    background: none;
+  }
+}
+
+#markets [class*="exchange__description"] > span {
+  display: block;
+}
+
+/* The public homepage has a desktop canvas. Scale the whole canvas on laptops
+   so navigation, illustrations and type keep the same proportions as browser zoom. */
+@media screen and (min-width: 64.0625em) and (max-width: 105em) {
+  #root:has(#markets):not(:has([role="dialog"])) {
+    container-type: inline-size;
+    zoom: .8;
+  }
+  @supports (zoom: calc(100vw / 1px)) {
+    #root:has(#markets):not(:has([role="dialog"])) {
+      zoom: clamp(.8, calc(.8 + (100vw - 90rem) / 75rem), 1);
+    }
+  }
+}
+
+/* Fit the desktop composition to a laptop, growing to the full 1440px grid on large displays. */
+@media (min-width: 64.0625em) {
+  #root:has(#markets):not(:has([role="dialog"])) {
+    --layout-unit: clamp(.8rem, calc(.2rem + .666667 * var(--canvas-vw)), 1rem);
+    --canvas-vw: 1vw;
+    --page-width: min(calc(90 * var(--layout-unit)), calc(100% - 3rem));
+
+    & :is([class*="navbar__inner"], [class*="hero__content"], section[class*="_business_"],
+        section[class*="_flow_"], #markets, [class*="pricing__intro"], [class*="pricing__cards"],
+        [class*="_brandStrip_"]:not([class*="brandStrip__"]), section[class*="_reviews_"], section[class*="_cta_"], [class*="footer__inner"]) {
+      width: var(--page-width);
+      margin-inline: auto;
+    }
+
+    & [class*="_navbar_"]:not([class*="__"]) { height: calc(6.6875 * var(--layout-unit)); }
+    & [class*="navbar__desktopNav"] { gap: calc(3.125 * var(--layout-unit)); }
+    & :is([class*="navbar__login"], [class*="navbar__signup"]) {
+      height: calc(3.1875 * var(--layout-unit));
+      font-size: max(.9375rem, calc(1.125 * var(--layout-unit)));
+    }
+    & [class*="navbar__login"] { width: calc(6.8125 * var(--layout-unit)); }
+    & [class*="navbar__signup"] { width: calc(8.9375 * var(--layout-unit)); }
+
+    & section[class*="_hero_"] {
+      min-height: calc(41.25 * var(--layout-unit));
+      padding-block: calc(4.25 * var(--layout-unit)) calc(2.25 * var(--layout-unit));
+    }
+    & [class*="hero__content"] { padding-block: 0; }
+    & section[class*="_hero_"] [class*="hero__composite"] {
+      width: min(calc(48 * var(--canvas-vw)), calc(49 * var(--layout-unit)));
+      top: calc(6.25 * var(--layout-unit));
+      right: max(0px, calc(50% - 47.5 * var(--layout-unit)));
+    }
+    & [class*="hero__title"] {
+      max-width: min(51%, calc(45 * var(--layout-unit)));
+      font-size: min(calc(4.4 * var(--canvas-vw)), calc(4.25 * var(--layout-unit)));
+    }
+    & [class*="hero__description"] { max-width: calc(37.5 * var(--layout-unit)); font-size: max(1rem, calc(1.125 * var(--layout-unit))); }
+    & :is([class*="business__lead"], article[class*="_featureCard_"], article[class*="_flowCard_"], #pricing article) {
+      padding: calc(1.75 * var(--layout-unit));
+    }
+    & [class*="business__lead"] { min-height: calc(31 * var(--layout-unit)); }
+    & [class*="_featureCard_"]:not([class*="__"]) { min-height: calc(14.875 * var(--layout-unit)); }
+    & :is([class*="flow__title"], [class*="pricing__title"], [class*="comparison__title"],
+        [class*="fees__title"], [class*="steps__title"], [class*="reviews__title"], [class*="faq__title"], #exchange-title) {
+      font-size: clamp(2rem, calc(3 * var(--canvas-vw)), calc(2.875 * var(--layout-unit)));
+    }
+    & [class*="business__title"] { font-size: calc(2.5 * var(--layout-unit)); }
+    & [class*="pricing__cards"] { gap: calc(1.5 * var(--layout-unit)); margin-top: calc(3 * var(--layout-unit)); }
+    & [class*="pricingCard__visual"] { height: calc(10.625 * var(--layout-unit)); margin-bottom: calc(1.375 * var(--layout-unit)); }
+    & [class*="pricingCard__phoneImage"] { height: calc(9.5 * var(--layout-unit)); }
+    & :is([class*="pricingCard__orb"], [class*="pricingCard__physicalImage"]) { width: calc(13.75 * var(--layout-unit)); }
+    & [class*="pricingCard__title"] { font-size: calc(1.375 * var(--layout-unit)); }
+    & [class*="pricingCard__priceRow"] { margin-block: calc(1.125 * var(--layout-unit)) calc(1.375 * var(--layout-unit)); }
+    & [class*="pricingCard__button"] { height: max(2.5rem, calc(3 * var(--layout-unit))); }
+    & [class*="pricingCard__includesTitle"] { margin-block: calc(1.5 * var(--layout-unit)) calc(.75 * var(--layout-unit)); }
+    & [class*="pricingCard__includes_"] { gap: calc(.625 * var(--layout-unit)); }
+    & [class*="pricingCard__includes_"] li { font-size: max(.8125rem, calc(.875 * var(--layout-unit))); }
+    & [class*="pricingCard__price_"] { font-size: calc(2.25 * var(--layout-unit)); }
+
+    & #markets {
+      grid-template-columns: minmax(min(100%, 33rem), 1.1fr) minmax(0, 1fr);
+      gap: calc(2.5 * var(--layout-unit));
+    }
+    & #markets [class*="exchange__description"] { font-size: max(.875rem, calc(1.0625 * var(--layout-unit))); }
+    & #markets [class*="exchange__art"] { min-height: calc(28.8125 * var(--layout-unit)); }
+
+    & section[class*="_comparison_"] { max-width: calc(62.5 * var(--layout-unit)); }
+    & section[class*="_fees_"] { max-width: calc(71.25 * var(--layout-unit)); }
+    & section[class*="_steps_"] { max-width: calc(65 * var(--layout-unit)); }
+    & section[class*="_faq_"] { max-width: calc(55 * var(--layout-unit)); }
+
+    & section[class*="_cta_"] { margin-block: calc(1.75 * var(--layout-unit)) calc(1.25 * var(--layout-unit)); }
+    & [class*="cta__box"] {
+      min-height: calc(18.75 * var(--layout-unit));
+      padding: calc(2.5 * var(--layout-unit));
+      border-radius: calc(1.5 * var(--layout-unit));
+    }
+    & [class*="cta__desktopTitle"] { font-size: calc(3.5 * var(--layout-unit)); }
+    & [class*="cta__desktopPanel"] { gap: calc(1.5 * var(--layout-unit)); }
+    & [class*="cta__actions"] { gap: calc(.75 * var(--layout-unit)); }
+    & :is([class*="cta__primaryButton"], [class*="cta__plansButton"]) {
+      min-height: calc(3 * var(--layout-unit));
+      padding-inline: calc(1.375 * var(--layout-unit));
+      font-size: max(.8125rem, calc(.9375 * var(--layout-unit)));
+    }
+    & footer { padding-block: calc(3.5 * var(--layout-unit)) calc(2.25 * var(--layout-unit)); }
+    & [class*="footer__top"] { gap: calc(3 * var(--layout-unit)); padding-bottom: calc(2.75 * var(--layout-unit)); }
+    & [class*="footer__heading"] { margin-bottom: calc(1.125 * var(--layout-unit)); }
+    & [class*="footer__list"] { gap: calc(.75 * var(--layout-unit)); }
+    & :is([class*="footer__list"] a, [class*="footer__heading"]) { font-size: max(.8125rem, calc(.875 * var(--layout-unit))); }
+    & [class*="footer__list"] li { line-height: max(1.125rem, calc(1.5 * var(--layout-unit))); }
+    & [class*="footer__langBtn"] { height: calc(2.5 * var(--layout-unit)); }
+    & [class*="footer__rightCol"] { min-width: calc(11.5 * var(--layout-unit)); }
+  }
+}
+
+@media screen and (min-width: 64.0625em) and (max-width: 105em) {
+  #root:has(#markets):not(:has([role="dialog"])) {
+    --canvas-vw: 1cqw;
+    & [class*="hero__visual"] { width: min(820px, 52cqw); }
+  }
+}
+
+[data-surf-account] .surf-funding-amount {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin: .5rem 0 1rem;
+  padding: .75rem 1rem;
+  border: 1px solid #d8d6e1;
+  border-radius: .625rem;
+  font: inherit;
+}
+[data-surf-account] code { overflow-wrap: anywhere; }
+[data-surf-account] [role="alert"] { color: #97292b; }
+
+[data-surf-owned]:not(:empty) { margin-top: 2rem; }
+[data-surf-account] [class*="networkBtn_"]:disabled { color: inherit; opacity: .55; cursor: default; }
+[data-surf-account] [class*="qrPreview"] img { width: 112px; max-width: 100%; height: auto; }

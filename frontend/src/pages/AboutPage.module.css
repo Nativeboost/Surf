@@ -1,0 +1,38 @@
+.intro {
+  display: grid;
+  place-items: center;
+  min-height: 360px;
+  padding: 44px 32px 80px;
+  background: #f0f3ff url('/images/hero-world-dots.png') center / cover no-repeat;
+  text-align: center;
+}
+
+.intro h1 {
+  max-width: 875px;
+  margin: 0;
+  font-size: clamp(42px, 5.5vw, 64px);
+  letter-spacing: -.055em;
+  line-height: 1.03;
+  text-wrap: balance;
+}
+
+.intro span {
+  color: #536dff;
+}
+
+@media (min-width: 768px) and (max-width: 1024px) {
+  .intro h1 { max-width: 800px; }
+}
+
+@media (max-width: 767px) {
+  .intro {
+    min-height: 310px;
+    padding: 40px 20px 56px;
+  }
+
+  .intro h1 {
+    max-width: 580px;
+    font-size: clamp(30px, 9vw, 42px);
+    line-height: 1.1;
+  }
+}

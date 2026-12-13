@@ -1,0 +1,52 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_card_transactions",
+  "info": {
+    "singularName": "card-transaction",
+    "pluralName": "card-transactions",
+    "displayName": "Card Transaction"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "reference": {
+      "type": "string",
+      "unique": true,
+      "required": true
+    },
+    "funding": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::card-funding.card-funding",
+      "inversedBy": "transactions",
+      "required": true
+    },
+    "merchant": {
+      "type": "string"
+    },
+    "amountUsdCents": {
+      "type": "biginteger",
+      "min": "0",
+      "required": true
+    },
+    "kind": {
+      "type": "enumeration",
+      "enum": [
+        "purchase",
+        "refund"
+      ],
+      "required": true
+    },
+    "entryStatus": {
+      "columnName": "status",
+      "type": "enumeration",
+      "enum": [
+        "pending",
+        "settled",
+        "declined"
+      ],
+      "required": true
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "surf-strapi-worker",
+  "private": true,
+  "scripts": {
+    "check": "wrangler deploy --config ../wrangler.jsonc --dry-run",
+    "deploy": "wrangler deploy --config ../wrangler.jsonc"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "0.3.7",
+    "wrangler": "4.171.0"
+  }
+}

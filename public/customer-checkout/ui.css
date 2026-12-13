@@ -1,0 +1,155 @@
+:root {
+  font-family: Inter, system-ui, sans-serif;
+  color: #19182c;
+  background: #f7f7fc;
+  font-size: 16px;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: white;
+  padding: 1.25rem max(5%, calc((100% - 850px) / 2));
+  border-bottom: 1px solid #e5e4ee;
+}
+header a:first-child {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #201946;
+  text-decoration: none;
+}
+a {
+  color: #4b37af;
+}
+main {
+  max-width: 900px;
+  margin: 3rem auto;
+  padding: 0 24px 4rem;
+}
+.auth {
+  max-width: 540px;
+}
+section {
+  padding: clamp(1rem, 4vw, 2rem);
+  margin: 1rem 0;
+  border: 1px solid #e1dfec;
+  border-radius: 16px;
+  background: white;
+}
+h1 {
+  font-size: clamp(1.9rem, 5vw, 2.8rem);
+  letter-spacing: -0.045em;
+  margin: 0;
+}
+h2 {
+  font-size: 1.23rem;
+  margin: 0 0 1rem;
+}
+p {
+  line-height: 1.55;
+}
+.intro,
+#message {
+  color: #525065;
+}
+form {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+label {
+  display: grid;
+  gap: 6px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+input,
+select,
+button {
+  font: inherit;
+  border: 1px solid #c8c5d5;
+  border-radius: 8px;
+  padding: 0.7rem 0.85rem;
+}
+button {
+  background: #5236bf;
+  color: white;
+  border-color: #5236bf;
+  cursor: pointer;
+  font-weight: 600;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+input,
+select {
+  background: white;
+  color: #242231;
+}
+input[type='number'] {
+  width: 6rem;
+}
+#amount {
+  font-size: 2rem;
+}
+code {
+  display: block;
+  overflow-wrap: anywhere;
+  color: #59536d;
+}
+#qr {
+  display: block;
+}
+#receiver {
+  margin: 1rem 0;
+}
+#destination {
+  min-width: 0;
+  flex: 1;
+}
+.copy {
+  display: flex;
+  gap: 0.5rem;
+  max-width: 36rem;
+}
+.auth form {
+  display: grid;
+}
+.auth #change,
+.auth #resend,
+#sales button {
+  color: #5035ad;
+  background: #f3f0fa;
+  border: none;
+}
+#sales {
+  list-style: none;
+  padding: 0;
+}
+#sales li + li {
+  border-top: 1px solid #eee;
+}
+#sales li {
+  padding: 0.7rem 0;
+}
+#sales button {
+  text-align: left;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #9777fe;
+  outline-offset: 2px;
+}

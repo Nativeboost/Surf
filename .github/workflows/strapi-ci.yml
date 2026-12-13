@@ -1,0 +1,125 @@
+name: Strapi build and admin smoke test
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [feature/surf-wallet-mvp, dev]
+
+jobs:
+  strapi-build:
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: production
+      DATABASE_CLIENT: sqlite
+      APP_KEYS: ci_key_1,ci_key_2
+      ADMIN_JWT_SECRET: ci_admin_jwt_secret
+      API_TOKEN_SALT: ci_api_salt
+      TRANSFER_TOKEN_SALT: ci_transfer_salt
+      JWT_SECRET: ci_jwt_secret
+      ENCRYPTION_KEY: ci_encryption_key
+      PUBLIC_URL: http://localhost:1337
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Compile Strapi admin and server with the Strapi Cloud config layout
+        run: |
+          mkdir original
+          cp -R config original/config
+          npm run build
+      - run: node --test tests/finance-check.cjs
+      - run: node tests/customer-checkout.cjs
+      - run: node tests/cloudflare-email-pilot.cjs
+      - run: node tests/welcome-hour.cjs
+      - run: npm run issuer:check
+      - name: Smoke test Strapi admin and content APIs (ephemeral SQLite only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run start > /tmp/surf-strapi-ci.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -fsSL --max-time 3 -o /dev/null "http://127.0.0.1:1337/admin"; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$pid" 2>/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "1" ]]; then
+            echo "Strapi admin did not become available"
+            tail -100 /tmp/surf-strapi-ci.log
+            exit 1
+          fi
+          echo "Strapi admin responds over HTTP in CI sandbox"
+          for widget in network balance cards transactions bins deposits report custody; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:1337/surf-finance/$widget")
+            [[ "$code" == "401" ]] || { echo "$widget returned $code"; exit 1; }
+          done
+          # Financial collection endpoints must not be publicly exposed.
+          code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:1337/api/card-orders")
+          if [[ "$code" != "403" && "$code" != "401" && "$code" != "404" ]]; then
+            echo "Unexpected unauthenticated card-orders API status: $code"
+            exit 1
+          fi
+          echo "Unauthenticated card-orders API status: $code"
+
+  container-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix cloudflare
+      - run: npm run check --prefix cloudflare
+      - run: docker build -t surf-cms-ci .
+      - name: Verify catalog persistence across container replacement
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create cms-ci
+          docker run -d --name postgres --network cms-ci -e POSTGRES_PASSWORD=ci-only postgres:16
+          for i in {1..60}; do
+            if docker exec postgres pg_isready -U postgres; then break; fi
+            sleep 2
+          done
+          sql() { docker exec postgres psql -U postgres -At -v ON_ERROR_STOP=1 -c "$1"; }
+          start_cms() {
+            docker run -d --name cms --network cms-ci -p 127.0.0.1:1337:1337 \
+              -e DATABASE_CLIENT=postgres -e DATABASE_URL=postgres://postgres:ci-only@postgres/postgres \
+              -e DATABASE_SSL=false -e APP_KEYS=ci-one,ci-two -e ADMIN_JWT_SECRET=ci-admin \
+              -e JWT_SECRET=ci-user -e API_TOKEN_SALT=ci-api -e ENCRYPTION_KEY=ci-encryption \
+              -e TRANSFER_TOKEN_SALT=ci-transfer -e SURF_ENVIRONMENT=staging \
+              -e SURF_SEED_PRODUCTS="$1" surf-cms-ci
+            for i in {1..90}; do
+              if curl -fsSL http://localhost:1337/admin -o /dev/null; then return; fi
+              sleep 2
+            done
+            docker logs cms
+            return 1
+          }
+          export FINANCE_CI_PASSWORD="$(openssl rand -hex 20)Aa1!"
+          sql 'create database surf_customer_ci'
+          docker run --rm --network cms-ci surf-cms-ci node tests/customer-checkout.cjs --container-postgres
+          start_cms true
+          node tests/finance-persistence.cjs setup
+          test "$(sql 'select count(*) from surf_card_products')" = 3
+          test "$(sql "select count(*) from surf_card_products where (name,price_usd,availability) in (('Virtual Card',49,'available'),('Apple & Google Pay',59,'available'),('Physical Crypto Card',450,'coming_soon'))")" = 3
+          test "$(sql 'select count(*) from surf_nile_address_sources where sealed_entropy is not null')" = 1
+          sql 'select reference, test_destination from surf_sandbox_card_sales order by reference' > /tmp/invoices-before
+          sql 'select document_id from surf_card_products order by slug' > /tmp/catalog-before
+          docker rm -f cms
+          start_cms false
+          node tests/finance-persistence.cjs verify
+          sql 'select reference, test_destination from surf_sandbox_card_sales order by reference' | diff /tmp/invoices-before -
+          sql 'select document_id from surf_card_products order by slug' | diff /tmp/catalog-before -

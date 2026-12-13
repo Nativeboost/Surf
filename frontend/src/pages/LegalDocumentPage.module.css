@@ -1,0 +1,257 @@
+.page {
+  min-height: 55vh;
+  color: #181e2c;
+  background: #f8f9fd;
+}
+
+.hero {
+  background:
+    radial-gradient(ellipse at 82% 0%, rgba(105, 86, 244, 0.12), transparent 37%),
+    linear-gradient(180deg, #f0f2ff 0%, #f8f9fd 100%);
+}
+
+.hero__inner {
+  width: min(1200px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 44px 0 34px;
+}
+
+.eyebrow {
+  margin: 0 0 12px;
+  color: #6c53f5;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.title {
+  max-width: 920px;
+  margin: 0;
+  color: #111317;
+  font-size: clamp(32px, 5vw, 54px);
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: 20px;
+  color: #686c79;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.meta a {
+  color: #5b49dc;
+}
+
+.meta a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 260px) minmax(0, 820px);
+  align-items: start;
+  gap: 48px;
+  width: min(1200px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 32px 0 72px;
+}
+
+.contents {
+  min-width: 0;
+}
+
+.contents__sticky {
+  position: sticky;
+  top: 24px;
+  max-height: calc(100vh - 48px);
+  padding: 22px 18px;
+  overflow: auto;
+  border: 1px solid #e9eaf1;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(24, 30, 44, 0.035);
+}
+
+.contents__title {
+  margin: 0 0 14px;
+  color: #171b28;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.contents__list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.contents__list a {
+  display: block;
+  color: #6d7180;
+  font-size: 12px;
+  line-height: 1.45;
+  text-decoration: none;
+}
+
+.contents__list a:hover {
+  color: #5945de;
+}
+
+.article {
+  min-width: 0;
+  padding: 42px 48px 48px;
+  border: 1px solid #e9eaf1;
+  border-radius: 22px;
+  background: #ffffff;
+  box-shadow: 0 12px 36px rgba(24, 30, 44, 0.045);
+}
+
+.sectionTitle {
+  margin: 42px 0 16px;
+  padding-top: 2px;
+  color: #151925;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+  scroll-margin-top: 24px;
+  text-wrap: balance;
+}
+
+.sectionTitle:first-child {
+  margin-top: 0;
+}
+
+.subTitle {
+  margin: 25px 0 8px;
+  color: #222637;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+  scroll-margin-top: 24px;
+}
+
+.paragraph {
+  margin: 0 0 14px;
+  color: #535867;
+  font-size: 15px;
+  line-height: 1.72;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 0 18px;
+  padding-left: 22px;
+  color: #535867;
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.list li::marker {
+  color: #6c53f5;
+  font-weight: 700;
+}
+
+.article a {
+  color: #5747d9;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.article a:hover {
+  color: #3928bf;
+}
+
+.article strong {
+  color: #292d3b;
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding-top: 24px;
+  }
+
+  .contents__sticky {
+    position: static;
+    max-height: 230px;
+    padding: 18px 20px;
+  }
+
+  .contents__list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px 16px;
+  }
+}
+
+@media (max-width: 600px) {
+  .hero__inner,
+  .layout {
+    width: calc(100% - 32px);
+  }
+
+  .hero__inner {
+    padding: 32px 0 26px;
+  }
+
+  .title {
+    font-size: clamp(30px, 8vw, 40px);
+  }
+
+  .meta {
+    gap: 6px 14px;
+    margin-top: 14px;
+    font-size: 12px;
+  }
+
+  .layout {
+    padding: 18px 0 42px;
+  }
+
+  .contents__sticky {
+    max-height: 190px;
+    padding: 16px;
+  }
+
+  .contents__list {
+    grid-template-columns: 1fr;
+  }
+
+  .article {
+    padding: 28px 20px 30px;
+    border-radius: 18px;
+  }
+
+  .sectionTitle {
+    margin-top: 34px;
+    font-size: 20px;
+  }
+
+  .subTitle {
+    margin-top: 21px;
+    font-size: 15px;
+  }
+
+  .paragraph,
+  .list {
+    font-size: 14px;
+  }
+}

@@ -1,0 +1,157 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_live_tron_deposits",
+  "info": {
+    "singularName": "live-deposit",
+    "pluralName": "live-deposits",
+    "displayName": "Live USDT deposits",
+    "description": "TRON mainnet card purchase pilot. Amount is in USD cents."
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "reference": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      }
+    },
+    "address": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      }
+    },
+    "addressIndex": {
+      "type": "integer",
+      "required": true
+    },
+    "customerRef": {
+      "type": "string",
+      "required": true
+    },
+    "customerEmail": {
+      "type": "email",
+      "required": true,
+      "private": true
+    },
+    "productSlug": {
+      "type": "string",
+      "required": true
+    },
+    "productName": {
+      "type": "string",
+      "required": true
+    },
+    "totalCents": {
+      "type": "integer",
+      "required": true,
+      "min": 1
+    },
+    "openedAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "expiresAt": {
+      "type": "datetime",
+      "required": true
+    },
+    "paymentState": {
+      "type": "enumeration",
+      "enum": [
+        "awaiting",
+        "expired",
+        "review",
+        "confirmed",
+        "received"
+      ],
+      "default": "awaiting"
+    },
+    "issuerState": {
+      "type": "enumeration",
+      "enum": [
+        "not_requested",
+        "issuer_pending",
+        "issuing",
+        "issuer_review",
+        "issued"
+      ],
+      "default": "not_requested"
+    },
+    "txId": {
+      "type": "string"
+    },
+    "transferIndex": {
+      "type": "integer"
+    },
+    "receivedUnits": {
+      "type": "string"
+    },
+    "paidAt": {
+      "type": "datetime"
+    },
+    "nextCheckAt": {
+      "type": "datetime"
+    },
+    "issuerAttemptAt": {
+      "type": "datetime"
+    },
+    "issuerCheckAt": {
+      "type": "datetime"
+    },
+    "issuerBin": {
+      "type": "string"
+    },
+    "issuerLoadCents": {
+      "type": "integer"
+    },
+    "issuerCardId": {
+      "type": "string",
+      "private": true,
+      "column": {
+        "unique": true
+      }
+    },
+    "issuerNetwork": {
+      "type": "string"
+    },
+    "issuerLast4": {
+      "type": "string"
+    },
+    "issuerStatus": {
+      "type": "string"
+    },
+    "receivingAccount": {
+      "type": "string",
+      "private": true
+    },
+    "treasuryAddress": {
+      "type": "string",
+      "private": true
+    },
+    "treasuryTxId": {
+      "type": "string"
+    },
+    "treasuryTransferIndex": {
+      "type": "integer"
+    },
+    "receivedAt": {
+      "type": "datetime"
+    },
+    "sweepState": {
+      "type": "string"
+    },
+    "sweepTxId": {
+      "type": "string"
+    },
+    "signedSweep": {
+      "type": "json",
+      "private": true
+    }
+  }
+}

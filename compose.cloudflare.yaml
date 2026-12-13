@@ -1,0 +1,13 @@
+# Optional Cloudflare Tunnel sidecar for the same staging stack.
+# Prerequisite: create a remotely managed tunnel and publish hostname cms.surf.cards
+# -> http://strapi:1337 in the Cloudflare dashboard. Apply Access BEFORE routing traffic.
+# This service makes an outbound connection; ports remain bound to localhost.
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    depends_on:
+      - strapi
+    command: tunnel --no-autoupdate run --token ${CF_TUNNEL_TOKEN:?Set CF_TUNNEL_TOKEN in .env}
+    networks:
+      - backend

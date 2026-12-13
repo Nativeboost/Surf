@@ -1,0 +1,105 @@
+import { collectionSigner } from './receiving-wallet';
+import type { Core } from '@strapi/strapi';
+import { createHash } from 'node:crypto';
+import { TW } from '@trustwallet/wallet-core';
+import { walletCore } from './network';
+import { addressHex } from './nile';
+import { mainnets } from './custody';
+import { mainnetTransfers, request } from './tron-mainnet';
+
+const uid = 'api::live-deposit.live-deposit';
+const hash = /^[a-f0-9]{64}$/;
+type Envelope = {txID:string;raw_data_hex:string;raw_data:{expiration:number};signature:string[]};
+interface Collection {
+  id:number;address:string;treasuryAddress:string;receivingAccount:string;addressIndex:number;
+  totalCents:number;receivedUnits:string;receivedAt:string;paymentState:string;
+  sweepState?:string;signedSweep?:Envelope;sweepTxId?:string;
+}
+interface Header {
+  number:number;timestamp:number;version:number;parentHash:string;txTrieRoot:string;witness_address:string;
+}
+
+async function signTransfer(order:Collection,signer:{feeLimit:number;backup:Buffer;password:Buffer}) {
+  const {blockID,block_header} = await request<{blockID:string;block_header:{raw_data:Header}}>('walletsolidity/getnowblock',{});
+  const head = block_header?.raw_data;
+  if (!head || !hash.test(blockID) || parseInt(blockID.slice(0,16),16)!==head.number ||
+    Math.abs(Date.now()-head.timestamp)>240000 || !hash.test(head.parentHash) || !hash.test(head.txTrieRoot) ||
+    !/^41[0-9a-f]{40}$/.test(head.witness_address)) throw Error('Invalid solid block');
+  const core = await walletCore();
+  const backup = core.StoredKey.importJSON(signer.backup);
+  const pass = signer.password;
+  let wallet, child, bytes, encoded;
+  try {
+    wallet=backup?.wallet(pass);
+    if (!wallet || wallet.getAddressForCoin(core.CoinType.tron)!==order.receivingAccount) throw Error('Receiving account mismatch');
+    child=wallet.getDerivedKey(core.CoinType.tron,0,0,order.addressIndex);
+    if (!child || core.CoinTypeExt.deriveAddress(core.CoinType.tron,child)!==order.address) throw Error('Receiving address mismatch');
+    bytes=child.data();
+    const transaction={timestamp:head.timestamp,expiration:head.timestamp+240000,feeLimit:signer.feeLimit,
+      blockHeader:{number:head.number,timestamp:head.timestamp,version:head.version,parentHash:Buffer.from(head.parentHash,'hex'),
+        txTrieRoot:Buffer.from(head.txTrieRoot,'hex'),witnessAddress:Buffer.from(head.witness_address,'hex')},
+      triggerSmartContract:{contractAddress:mainnets.TRON.tokens.USDT,ownerAddress:order.address,
+        data:Buffer.from('a9059cbb'+addressHex(order.treasuryAddress).padStart(64,'0')+BigInt(order.receivedUnits).toString(16).padStart(64,'0'),'hex')}};
+    const proto=TW.Tron.Proto;
+    encoded=proto.SigningInput.encode(proto.SigningInput.fromObject({privateKey:bytes,transaction})).finish();
+    const output=proto.SigningOutput.decode(core.AnySigner.sign(encoded,core.CoinType.tron));
+    if(output.error || Buffer.from(output.refBlockHash).toString('hex')!==blockID.slice(16,32) ||
+      Buffer.from(output.refBlockBytes).toString('hex')!==blockID.slice(12,16)) throw Error('Signing failed');
+    const tx=JSON.parse(output.json) as Envelope;
+    if (!hash.test(tx.txID) || createHash('sha256').update(Buffer.from(tx.raw_data_hex,'hex')).digest('hex')!==tx.txID ||
+      tx.signature?.length!==1 || tx.raw_data.expiration!==transaction.expiration) throw Error('Invalid signed transfer');
+    return tx;
+  } finally { encoded?.fill(0);bytes?.fill(0);child?.delete();wallet?.delete();backup?.delete();pass.fill(0); }
+}
+
+export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
+  if (row.paymentState!=='received' || !row.treasuryAddress || row.address===row.treasuryAddress ||
+      !row.receivedAt || row.receivedUnits!==String(BigInt(row.totalCents)*10000n)) return;
+  const store=app.db.query(uid);
+  // Only the scheduled worker claims the time slot used for signing and broadcasting.
+  const where={id:row.id,paymentState:'received'};
+  const claim=await store.updateMany({where:{...where,nextCheckAt:{$lte:new Date()}},data:{nextCheckAt:new Date(Date.now()+60000)}});
+  if(!claim.count) return;
+  const {transfers,overflow}=await mainnetTransfers(row.address,row.receivedAt,row.treasuryAddress);
+  if (overflow || transfers.length>1 || (transfers.length && transfers[0].units!==BigInt(row.receivedUnits))) {
+    await store.updateMany({where,data:{paymentState:'review',sweepState:'review',nextCheckAt:null}});
+    return;
+  }
+  if (transfers.length===1) {
+    const tx=transfers[0];
+    await store.updateMany({where,data:{paymentState:'confirmed',sweepState:'confirmed',treasuryTxId:tx.id,
+      treasuryTransferIndex:tx.index,paidAt:new Date(tx.at),signedSweep:null,nextCheckAt:null}});
+    return;
+  }
+  // A protected offline collector can forward the USDT itself. The same verification recognizes its transfer.
+  if(row.sweepState==='review') return;
+  let tx=row.signedSweep;
+  if (!tx) {
+    const signer=await collectionSigner(app,row.treasuryAddress);
+    if (!signer) return;
+    try {
+      const account=await request<{address?:string;balance?:number}>('walletsolidity/getaccount',{address:row.address,visible:true});
+      let funded=Boolean(account.address && (account.balance ?? 0)>=signer.feeLimit);
+      if(account.address && !funded) {
+        const resources=await request<{EnergyLimit?:number;EnergyUsed?:number;NetLimit?:number;NetUsed?:number;freeNetLimit?:number;freeNetUsed?:number}>(
+          'wallet/getaccountresource',{address:row.address,visible:true});
+        const available=(resources.EnergyLimit??0)-(resources.EnergyUsed??0);
+        const bandwidth=(resources.NetLimit??0)-(resources.NetUsed??0)+(resources.freeNetLimit??0)-(resources.freeNetUsed??0);
+        if(available>0 && bandwidth>=400) {
+          const estimate=await request<{result?:{result?:boolean};energy_used?:number}>('wallet/triggerconstantcontract',{
+            owner_address:row.address,contract_address:mainnets.TRON.tokens.USDT,function_selector:'transfer(address,uint256)',
+            parameter:addressHex(row.treasuryAddress).padStart(64,'0')+BigInt(row.receivedUnits).toString(16).padStart(64,'0'),visible:true});
+          funded=estimate.result?.result===true && Number.isSafeInteger(estimate.energy_used) && estimate.energy_used!>0 && available>=estimate.energy_used!;
+        }
+      }
+      if(!funded){await store.updateMany({where,data:{sweepState:'waiting_gas'}});return;}
+      tx=await signTransfer(row,signer);
+    } finally { signer.password.fill(0); }
+    const saved=await store.updateMany({where:{...where,sweepTxId:{$null:true}},data:{sweepState:'broadcast',sweepTxId:tx.txID,signedSweep:tx}});
+    if(!saved.count) return;
+  }
+  if(tx.raw_data.expiration<=Date.now()) {
+    await store.updateMany({where,data:{sweepState:'review'}});return;
+  }
+  await request('wallet/broadcasttransaction',tx);
+}

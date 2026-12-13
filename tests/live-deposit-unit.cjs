@@ -1,0 +1,58 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const mainnet = require('../dist/src/finance/tron-mainnet');
+const { checkLiveDeposit } = require('../dist/src/finance/live-deposit');
+
+const now = Date.UTC(2026, 0, 1, 12);
+const transfer = { id: 'fixture-transfer', index: 0, units: 1000000n, at: now };
+
+const cases = [
+  { title: 'exactly 1 USDT at the deadline', transfers: [transfer], expected: 'received' },
+  { title: 'underpayment', transfers: [{ ...transfer, units: 900000n }], expected: 'review' },
+  { title: 'overpayment', transfers: [{ ...transfer, units: 1000001n }], expected: 'review' },
+  { title: 'two half payments', transfers: ['first', 'second'].map(id => ({ ...transfer, id, units: 500000n })), expected: 'review' },
+  { title: 'payment one millisecond late', transfers: [{ ...transfer, at: now + 1 }], expected: 'review' },
+  { title: 'incomplete transfer history', transfers: [transfer], overflow: true, expected: 'review' },
+  { title: 'unpaid at deadline', transfers: [], expected: 'expired' },
+  { title: 'unpaid before deadline', transfers: [], deadline: now + 1000, expected: null },
+  { title: 'timely payment found after expiry', transfers: [transfer], state: 'expired', expected: 'received' },
+  { title: 'another worker already claimed the check', transfers: [transfer], claimed: false, expected: null },
+];
+
+for (const scenario of cases) {
+  test('live deposit: ' + scenario.title, async t => {
+    const oldKey = process.env.SURF_TRONGRID_KEY;
+    process.env.SURF_TRONGRID_KEY = 'unit-test';
+    t.after(() => {
+      if (oldKey === undefined) delete process.env.SURF_TRONGRID_KEY;
+      else process.env.SURF_TRONGRID_KEY = oldKey;
+    });
+    t.mock.method(Date, 'now', () => now);
+    const lookup = t.mock.method(mainnet, 'mainnetTransfers', async () => ({
+      transfers: scenario.transfers, overflow: scenario.overflow ?? false,
+    }));
+    const writes = [];
+    const app = { db: { query: () => ({
+      updateMany: async ({ data }) => {
+        writes.push(data);
+        return { count: scenario.claimed === false ? 0 : 1 };
+      },
+    }) } };
+    await checkLiveDeposit(app, {
+      id: 1, address: 'order-address', paymentState: scenario.state ?? 'awaiting', totalCents: 100,
+      openedAt: new Date(now - 60000).toISOString(),
+      expiresAt: new Date(scenario.deadline ?? now).toISOString(),
+    });
+    assert.equal(lookup.mock.callCount(), scenario.claimed === false ? 0 : 1);
+    assert.deepEqual(writes.slice(1).map(write => write.paymentState), scenario.expected ? [scenario.expected] : []);
+    if (scenario.expected === 'received') {
+      assert.equal(writes[1].sweepState, 'waiting');
+      assert.equal(writes[1].receivedUnits, '1000000');
+      assert.equal(writes[1].txId, transfer.id);
+    }
+    if (scenario.expected === 'review') {
+      assert.equal(writes[1].sweepState, null);
+      assert.equal(writes[1].issuerState, 'not_requested');
+    }
+  });
+}

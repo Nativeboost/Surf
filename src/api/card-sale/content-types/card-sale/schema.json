@@ -1,0 +1,55 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_sandbox_card_sales",
+  "info": {
+    "singularName": "card-sale",
+    "pluralName": "card-sales",
+    "displayName": "Test Card Sale",
+    "description": "Sandbox checkout records. A paid date confirms the simulated purchase."
+  },
+  "options": { "draftAndPublish": false },
+  "attributes": {
+    "reference": { "type": "string", "required": true, "unique": true },
+    "customerRef": { "type": "string", "required": true },
+    "accountSubject": { "type": "string", "private": true },
+    "cardholderEmail": { "type": "email", "private": true },
+    "product": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::card-product.card-product",
+      "required": true
+    },
+    "productName": { "type": "string", "required": true },
+    "quantity": { "type": "integer", "required": true, "min": 1, "max": 100 },
+    "totalCents": { "type": "integer", "required": true, "min": 1 },
+    "network": {
+      "type": "enumeration",
+      "enum": ["ETHEREUM", "BNB", "ARBITRUM", "SOLANA", "TRON"],
+      "required": true
+    },
+    "treasuryWallet": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::treasury-wallet.treasury-wallet"
+    },
+    "checkoutMode": { "type": "enumeration", "enum": ["simulation", "tron_nile"], "default": "simulation" },
+    "nextBlock": { "type": "integer", "private": true },
+    "tokenUnits": { "type": "string", "private": true },
+    "scanFinished": { "type": "boolean", "default": false, "private": true },
+    "lastScanAt": { "type": "datetime", "private": true },
+    "testDestination": { "type": "string", "unique": true, "required": true },
+    "expiresAt": { "type": "datetime" },
+    "sweepState": { "type": "enumeration", "enum": ["queued","waiting_gas","funding","broadcast","confirmed","review","external","simulated"], "private": true },
+    "sweepNextAt": { "type": "datetime", "private": true },
+    "sweepReason": { "type": "string", "private": true },
+    "sweepAddress": { "type": "string", "private": true },
+    "sweepTxId": { "type": "string", "private": true },
+    "gasTxId": { "type": "string", "private": true },
+    "sweepEnvelope": { "type": "json", "private": true },
+    "receiptRef": { "type": "string", "unique": true },
+    "activationNotifyAt": { "type": "datetime", "private": true },
+    "cardNicknames": { "type": "json", "private": true },
+    "frozenCardNumbers": { "type": "json", "private": true },
+    "paidAt": { "type": "datetime" }
+  }
+}

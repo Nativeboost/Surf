@@ -1,0 +1,57 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_conversions",
+  "info": {
+    "singularName": "conversion",
+    "pluralName": "conversions",
+    "displayName": "Conversion"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "attributes": {
+    "reference": {
+      "type": "string",
+      "unique": true,
+      "required": true
+    },
+    "deposit": {
+      "type": "relation",
+      "relation": "manyToOne",
+      "target": "api::crypto-payment.crypto-payment",
+      "inversedBy": "conversions",
+      "required": true
+    },
+    "grossUsdCents": {
+      "type": "biginteger",
+      "min": "0",
+      "required": true
+    },
+    "feeUsdCents": {
+      "type": "biginteger",
+      "min": "0",
+      "required": true
+    },
+    "netUsdCents": {
+      "type": "biginteger",
+      "min": "0",
+      "required": true
+    },
+    "entryStatus": {
+      "columnName": "status",
+      "type": "enumeration",
+      "enum": [
+        "pending",
+        "settled",
+        "failed"
+      ],
+      "required": true
+    },
+    "fundings": {
+      "type": "relation",
+      "relation": "oneToMany",
+      "target": "api::card-funding.card-funding",
+      "mappedBy": "conversion"
+    }
+  }
+}

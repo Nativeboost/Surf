@@ -55,7 +55,7 @@ const middleware: Core.MiddlewareFactory =
               subject: 'Your Surf Card sign-in code',
               html: template.replace('{{code}}', code).replace('{{expiry}}', expiry),
               text: 'Your Surf Card sign-in code is ' + code + '. Valid until ' + expiry +
-                '. If you did not request it, you can ignore this email.',
+                '. Use this code in any Surf Card sign-in tab opened for this email. If you did not request it, you can ignore this email.',
             }, 'sign-in');
           },
         );

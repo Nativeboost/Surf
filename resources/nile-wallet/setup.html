@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кошелёк TRON Nile</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:12px 4px;color:#24243a;background:white;font:15px/1.5 system-ui,sans-serif}h3{margin:0 0 4px}p{margin:4px 0 12px}label,input{display:block;width:100%}input{margin:5px 0 12px;padding:9px;border:1px solid #aaaabd;border-radius:5px}button,a{font:inherit;color:#4942ae}button{padding:8px 12px;border:1px solid #aaaabd;background:white;border-radius:5px;cursor:pointer}button:disabled{opacity:.55}details{margin:16px 0}summary{cursor:pointer}small{display:block;color:#595969}[role=alert]{color:#a02a31}
+</style></head><body>
+<h3>Кошелёк для тестовой сети TRON Nile</h3>
+<section id="new">
+<p>Trust Wallet Core создаст кошелёк в этом браузере. Сохраните зашифрованный файл и пароль к нему.</p>
+<form id="create">
+<label>Пароль резервной копии (от 12 символов)<input id="new-password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required></label>
+<button id="generate" disabled>Создать кошелёк</button>
+</form>
+<p id="download-row" hidden><a id="download" download="surf-tron-nile-keystore.json">Скачать зашифрованную копию</a></p>
+</section>
+<details id="recovery"><summary>Подключить сохранённую копию</summary>
+<p>Выберите скачанный файл и введите его пароль. Браузер откроет копию на вашем устройстве и передаст в Strapi публичные данные.</p>
+<form id="restore">
+<label>Файл резервной копии<input id="backup" type="file" accept=".json,application/json" required></label>
+<label>Пароль для проверки копии<input id="password" type="password" autocomplete="off" maxlength="256" required></label>
+<button id="connect" disabled>Подключить и проверить первый счёт</button>
+</form></details>
+<p id="status" aria-live="polite">Загружается Trust Wallet Core…</p><p id="error" role="alert"></p>
+<script type="application/octet-stream" id="wasm">WASM_BASE64</script>
+<script data-cfasync="false">WALLET_SCRIPT</script>
+</body></html>
