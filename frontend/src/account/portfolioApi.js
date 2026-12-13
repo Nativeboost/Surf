@@ -10,11 +10,19 @@ export const portfolioApi = createApi({
   async baseQuery(body, { extra, signal }) {
     try {
       const response = await extra.withAccessToken(async token => {
-        const res = await fetch('/dashboard/account-api/portfolio', {
+        const read = () => fetch('/dashboard/account-api/portfolio', {
           method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
           body: JSON.stringify(body),
         })
+        let res = await read()
+        // Only replay portfolio reads, with the original session and cancellation signal.
+        if (res.status === 503 && (body.view === 'summary' || body.view === 'history')) {
+          await res.body?.cancel()
+          await new Promise(resolve => setTimeout(resolve, 1500))
+          signal.throwIfAborted()
+          res = await read()
+        }
         if (!res.ok) throw Object.assign(new Error('Account data unavailable'), { status: res.status })
         return res
       })

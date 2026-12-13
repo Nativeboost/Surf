@@ -7,6 +7,7 @@
  *
  * A separate Cron Trigger wakes the Nile monitor while invoices are outstanding.
  */
+import { probeRelease } from "./readiness.mjs";
 import { Container } from "@cloudflare/containers";
 import { env } from "cloudflare:workers";
 import cardsEntry from "./cards-entry.txt";
@@ -18,6 +19,11 @@ import catalogStyles from "../frontend/src/styles/catalog.css";
 export class SurfStrapi extends Container {
   defaultPort = 1337;
   sleepAfter = "10m";
+
+  // Probe only on the first scheduled ticks of a new Worker version.
+  async warmRelease(version: string): Promise<void> {
+    await probeRelease(this.ctx.storage, version, (request: Request) => this.forwardReady(request));
+  }
 
   async runLiveDeposits(): Promise<void> {
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_JWT_SECRET), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
@@ -112,6 +118,7 @@ export class SurfStrapi extends Container {
 }
 
 interface SurfEnv {
+  SURF_VERSION: { id: string };
   SURF_TRONGRID_KEY?: string;
   SURF_ISSUER_PILOT_TOKEN?: string;
   SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
@@ -268,6 +275,7 @@ function connectAccountRoutes(source: string) {
 export default {
   async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
     const app = env.SURF_STRAPI.getByName("cms");
+    ctx.waitUntil(app.warmRelease(env.SURF_VERSION.id));
     if (env.SURF_TRONGRID_KEY) ctx.waitUntil(app.runLiveDeposits());
     ctx.waitUntil(app.runPendingJob("nile"));
     ctx.waitUntil(app.runPendingJob("activation"));

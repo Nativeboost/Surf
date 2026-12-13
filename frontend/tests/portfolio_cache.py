@@ -39,6 +39,8 @@ def check_cache(browser, dist, origin, width):
                 counts['history'] += 1
                 return route.fulfill(json={'items':[], 'nextBefore':None})
             counts['portfolio'] += 1
+            if counts['portfolio'] == 1:
+                return route.fulfill(status=503, json={'status':503})
             if hold_next_read:
                 held.append(route)
                 hold_next_read = False
@@ -54,6 +56,7 @@ def check_cache(browser, dist, origin, width):
     page = context.new_page()
     page.goto(origin+'/dashboard')
     expect(page.get_by_role('region',name='Total Balance')).to_contain_text('123.45')
+    assert counts['portfolio'] == 2, counts
     baseline = counts.copy()
     # Time from the actual click to the frame containing the destination content.
     # DOM .click() also exercises the mobile sidebar route without timing its menu animation.
