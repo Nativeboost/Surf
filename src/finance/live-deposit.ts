@@ -6,7 +6,7 @@ import { errors } from '@strapi/utils';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Buyer } from '../customer/invoice';
 import { deriveTronAddress } from './tron-public-address';
-import { checkMainnetReader, mainnetTransfers } from './tron-mainnet';
+import { checkMainnetReader, mainnetTransfers, transferHistory } from './tron-mainnet';
 import { reconcileTreasury } from './tron-collection';
 import { activationUid } from './manual-activation';
 import { purchaseCents } from './product-price';
@@ -53,6 +53,8 @@ export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: R
     if (await app.db.query(treasury).count({where:{publicAddress:address}}) ||
         await app.db.query('api::nile-receiver.nile-receiver').count({where:{address}}))
       throw new errors.ValidationError('Use a dedicated mainnet receiving account.');
+    const history = await transferHistory(address, 0);
+    if (history.overflow || history.ids.size) throw new errors.ValidationError('Receiving address needs review.');
     const now = Date.now();
     await store.create({data:{documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,receivingAccount:first.address,treasuryAddress:destination,
       customerRef:buyer.subject,customerEmail:buyer.email,productSlug:product.slug,productName:product.name,
@@ -68,7 +70,7 @@ interface PendingDeposit {
 }
 
 export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
-  if (!process.env.SURF_TRONGRID_KEY || !['awaiting','expired'].includes(row.paymentState)) return;
+  if (!process.env.TATUM_API_KEY || !['awaiting','expired'].includes(row.paymentState)) return;
   const store = app.db.query(deposits);
   const now = Date.now();
   // Claim one check before RPC so that polling tabs and background work can share it.
@@ -121,7 +123,7 @@ export function registerLiveDeposits(app: Core.Strapi) {
 }
 
 export async function reconcileLiveDeposits(app: Core.Strapi) {
-  if (process.env.SURF_TRONGRID_KEY) {
+  if (process.env.TATUM_API_KEY) {
     const due = await app.db.query(deposits).findMany({where:{
       paymentState:{$in:['awaiting','expired']},nextCheckAt:{$lte:new Date()}},orderBy:{nextCheckAt:'asc'},limit:8});
     const received = await app.db.query(deposits).findMany({where:{paymentState:'received',nextCheckAt:{$lte:new Date()}},orderBy:{nextCheckAt:'asc'},limit:8});

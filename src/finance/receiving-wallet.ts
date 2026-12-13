@@ -22,7 +22,7 @@ export async function receivingConfig(app:Core.Strapi) {
   const row=await managedWallet(app);
   const config=row ? row.verified && {xpub:row.xpub,treasury:row.treasury} :
     {xpub:process.env.SURF_TRON_ACCOUNT_XPUB,treasury:process.env.SURF_TRON_TREASURY_ADDRESS};
-  if(!config || !config.xpub?.startsWith('xpub') || !config.treasury || !process.env.SURF_TRONGRID_KEY) return null;
+  if(!config || !config.xpub?.startsWith('xpub') || !config.treasury || !process.env.TATUM_API_KEY) return null;
   const registered=await app.db.query('api::treasury-wallet.treasury-wallet').count({where:{
     network:'TRON',asset:'USDT',publicAddress:config.treasury,active:true,addressSource:'trust_wallet'}});
   if (!registered) return null;
@@ -53,7 +53,7 @@ export async function collectionSigner(app:Core.Strapi,treasury:string) {
 export async function walletStatus(app:Core.Strapi) {
   const row=await managedWallet(app);
   return {configured:Boolean(row),verified:row?.verified ?? false,addresses:row?.addresses,treasury:row?.treasury,
-    feeLimit:row?.feeLimit,readerConfigured:Boolean(process.env.SURF_TRONGRID_KEY)};
+    feeLimit:row?.feeLimit,readerConfigured:Boolean(process.env.TATUM_API_KEY)};
 }
 
 export async function setupReceivingWallet(app:Core.Strapi,action:string,input:Record<string,unknown>) {

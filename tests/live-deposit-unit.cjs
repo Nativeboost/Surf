@@ -21,11 +21,11 @@ const cases = [
 
 for (const scenario of cases) {
   test('live deposit: ' + scenario.title, async t => {
-    const oldKey = process.env.SURF_TRONGRID_KEY;
-    process.env.SURF_TRONGRID_KEY = 'unit-test';
+    const oldKey = process.env.TATUM_API_KEY;
+    process.env.TATUM_API_KEY = 'unit-test';
     t.after(() => {
-      if (oldKey === undefined) delete process.env.SURF_TRONGRID_KEY;
-      else process.env.SURF_TRONGRID_KEY = oldKey;
+      if (oldKey === undefined) delete process.env.TATUM_API_KEY;
+      else process.env.TATUM_API_KEY = oldKey;
     });
     t.mock.method(Date, 'now', () => now);
     const lookup = t.mock.method(mainnet, 'mainnetTransfers', async () => ({
@@ -56,3 +56,19 @@ for (const scenario of cases) {
     }
   });
 }
+
+test('Tatum mainnet reader fails closed on missing key, invalid history and pagination',async t=>{
+  const previous=process.env.TATUM_API_KEY;
+  t.after(()=>{if(previous===undefined)delete process.env.TATUM_API_KEY;else process.env.TATUM_API_KEY=previous});
+  let result={error:'unavailable'};
+  const mock=t.mock.method(global,'fetch',async()=>Response.json(result));
+  delete process.env.TATUM_API_KEY;
+  await assert.rejects(mainnet.transferHistory('fixture',0),/key unavailable/);
+  assert.equal(mock.mock.callCount(),0);
+  process.env.TATUM_API_KEY='fixture';
+  await assert.rejects(mainnet.transferHistory('fixture',0),/Invalid Tatum history/);
+  result={transactions:[{transaction_id:'bad'}]};
+  await assert.rejects(mainnet.transferHistory('fixture',0),/Invalid Tatum transaction/);
+  result={transactions:[],next:'page2'};
+  assert.equal((await mainnet.transferHistory('fixture',0)).overflow,true);
+});

@@ -99,7 +99,6 @@ export class SurfStrapi extends Container {
     ...(env.SURF_CARD_SMTP_URL ? { SURF_CARD_SMTP_URL: env.SURF_CARD_SMTP_URL } : {}),
     ...(env.SURF_CARD_MAIL_FROM ? { SURF_CARD_MAIL_FROM: env.SURF_CARD_MAIL_FROM } : {}),
     ...(env.SURF_ISSUER_PILOT_TOKEN ? { SURF_ISSUER_PILOT_TOKEN: env.SURF_ISSUER_PILOT_TOKEN } : {}),
-    ...(env.SURF_TRONGRID_KEY ? { SURF_TRONGRID_KEY: env.SURF_TRONGRID_KEY } : {}),
     SURF_PROVIDER_MODE: env.SURF_PROVIDER_MODE || "demo",
     ...(env.SURF_PROVIDER_TOKEN ? { SURF_PROVIDER_TOKEN: env.SURF_PROVIDER_TOKEN } : {}),
     ...(env.TATUM_TESTNET_API_KEY ? { TATUM_TESTNET_API_KEY: env.TATUM_TESTNET_API_KEY } : {}),
@@ -119,7 +118,7 @@ export class SurfStrapi extends Container {
 
 interface SurfEnv {
   SURF_VERSION: { id: string };
-  SURF_TRONGRID_KEY?: string;
+  TATUM_API_KEY?: string;
   SURF_ISSUER_PILOT_TOKEN?: string;
   SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
   ISSUER_DEMO_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
@@ -276,7 +275,7 @@ export default {
   async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
     const app = env.SURF_STRAPI.getByName("cms");
     ctx.waitUntil(app.warmRelease(env.SURF_VERSION.id));
-    if (env.SURF_TRONGRID_KEY) ctx.waitUntil(app.runLiveDeposits());
+    if (env.TATUM_API_KEY) ctx.waitUntil(app.runLiveDeposits());
     ctx.waitUntil(app.runPendingJob("nile"));
     ctx.waitUntil(app.runPendingJob("activation"));
   },

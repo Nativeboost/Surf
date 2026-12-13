@@ -11,9 +11,12 @@ type Receipt = {
 };
 
 export async function request<T>(path: string, body?: object): Promise<T> {
-  const response = await fetch('https://api.trongrid.io/' + path, {
+  const key = process.env.TATUM_API_KEY?.trim();
+  if (!key) throw new Error('Tatum mainnet key unavailable');
+  const base = path.startsWith('v3/') ? 'https://api.tatum.io/' : 'https://tron-mainnet.gateway.tatum.io/';
+  const response = await fetch(base + path, {
     method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', 'TRON-PRO-API-KEY': process.env.SURF_TRONGRID_KEY! },
+    headers: { 'Content-Type': 'application/json', 'x-api-key': key },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(7000), redirect: 'error',
   });
@@ -43,16 +46,27 @@ export function receiptTransfers(receipt: Receipt, id: string, address: string) 
   });
 }
 
+// Tatum history only supplies candidate hashes. Only a solid receipt can credit a payment.
+export async function transferHistory(address: string, since: number, outgoing = false) {
+  const params = new URLSearchParams({ onlyConfirmed:'true', ...(outgoing ? {onlyFrom:'true'} : {onlyTo:'true'}),
+    contractAddress:contract, minTimestamp:String(since) });
+  const result = await request<{transactions?: unknown; data?: unknown; next?: unknown; success?: boolean}>(
+    'v3/tron/transaction/account/' + encodeURIComponent(address) + '/trc20?' + params);
+  const rows = result.transactions ?? result.data;
+  if (result.success === false || !Array.isArray(rows)) throw new Error('Invalid Tatum history');
+  const ids = new Set<string>();
+  for (const row of rows) {
+    const id = row?.transaction_id ?? row?.transactionId ?? row?.txID ?? row?.txId;
+    if (typeof id !== 'string' || !word.test(id)) throw new Error('Invalid Tatum transaction');
+    ids.add(id.toLowerCase());
+  }
+  return { ids, overflow: Boolean(result.next) || rows.length >= 200 || ids.size > 3 };
+}
+
 export async function mainnetTransfers(address: string, openedAt: string, destination?: string) {
-  const params = new URLSearchParams({ only_confirmed:'true', ...(destination ? {only_from:'true'} : {only_to:'true'}), limit:'20',
-    order_by:'block_timestamp,asc', contract_address:contract, min_timestamp:String(Date.parse(openedAt)) });
-  const history = await request<{success: boolean; data: {type:string; to:string; transaction_id:string}[]; meta?:{links?:{next?:string}}}>(
-    'v1/accounts/' + address + '/transactions/trc20?' + params);
-  if (!history.success || !Array.isArray(history.data)) throw new Error('Invalid mainnet history');
-  const ids = new Set(history.data.filter(x => x.type === 'Transfer' && x.to === (destination ?? address)).map(x => x.transaction_id));
+  const {ids, overflow} = await transferHistory(address, Date.parse(openedAt), Boolean(destination));
   const transfers: ReturnType<typeof receiptTransfers> = [];
-  // Any overflow needs operator reconciliation. Never confirm from a truncated history.
-  if (history.meta?.links?.next || ids.size > 3) return { transfers, overflow: true };
+  if (overflow) return { transfers, overflow: true };
   for (const id of ids) {
     if (!word.test(id)) throw new Error('Invalid mainnet transaction');
     const receipt = await request<Receipt>('walletsolidity/gettransactioninfobyid', {value:id});
