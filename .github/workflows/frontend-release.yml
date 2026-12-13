@@ -2,11 +2,15 @@ name: Storefront release
 on:
   pull_request:
     branches: [main, dev]
+    types: [opened, synchronize, reopened, closed]
     paths: ['frontend/**', 'cloudflare/**', 'wrangler.jsonc', '.github/workflows/frontend-release.yml']
 permissions:
   contents: read
 jobs:
   pages-dist:
+    if: github.event.action != 'closed'
+    outputs:
+      tree: ${{ steps.source.outputs.tree }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -16,6 +20,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - id: source
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -29,3 +35,97 @@ jobs:
           name: surf-pages-dist
           path: frontend/dist/
           if-no-files-found: error
+
+  preview:
+    needs: pages-dist
+    if: github.base_ref == 'main' && github.head_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository
+    concurrency:
+      group: surf-preview-${{ github.event.number }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: surf-pages-dist
+          path: dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts wrangler@4.171.0
+      - name: Publish preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SURF_PAGES_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: a52b7317904936ac473f1d8859e976b0
+          PR: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing SURF_PAGES_TOKEN"; exit 1; }
+          "$RUNNER_TEMP/tools/node_modules/.bin/wrangler" pages deploy dist --project-name surfcard --branch "pr-$PR" --commit-hash "$HEAD_SHA" | tee deploy.log
+          url=$(grep -Eo 'https://[a-f0-9]{8}\.surfcard\.pages\.dev' deploy.log | head -1)
+          curl -fsSL --retry 5 --retry-all-errors "$url/" -o index.check
+          cmp dist/index.html index.check
+          echo "Preview: $url · https://pr-$PR.surfcard.pages.dev" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          overwrite: true
+          name: verified-${{ github.event.number }}-${{ needs.pages-dist.outputs.tree }}
+          path: dist/
+          if-no-files-found: error
+
+  production:
+    if: >-
+      github.event.action == 'closed' && github.event.pull_request.merged &&
+      github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'dev' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.merged_by.login == 'Nativeboost' && !github.event.pull_request.auto_merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: surf-pages-production
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Locate successful preview for the exact merged tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MERGE: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/commits/main" --jq .sha)" = "$MERGE"
+          tree=$(gh api "$api/commits/$MERGE" --jq .commit.tree.sha)
+          name="verified-$PR-$tree"
+          run=$(gh api "$api/actions/artifacts?name=$name" | jq -er --arg sha "$HEAD_SHA" '[.artifacts[] | select(.expired == false and .workflow_run.head_sha == $sha)] | .[0].workflow_run.id')
+          gh api "$api/actions/runs/$run" | jq -e '.conclusion=="success" and .event=="pull_request" and .path==".github/workflows/frontend-release.yml"'
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D dist
+          test -s dist/index.html
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts wrangler@4.171.0
+      - name: Record rollback and publish verified files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SURF_PAGES_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: a52b7317904936ac473f1d8859e976b0
+          MERGE: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          set -euo pipefail
+          project="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/pages/projects/surfcard"
+          old=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$project" | jq -er '.result | select(.production_branch=="main").canonical_deployment.id')
+          echo "Rollback deployment: $old" >> "$GITHUB_STEP_SUMMARY"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$MERGE"
+          unset GH_TOKEN
+          "$RUNNER_TEMP/tools/node_modules/.bin/wrangler" pages deploy dist --project-name surfcard --branch main --commit-hash "$MERGE"
+          for attempt in {1..12}; do
+            if curl -fsSL https://surf.cards/ -o index.check && cmp -s dist/index.html index.check; then
+              echo "Published https://surf.cards/ · $MERGE" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
