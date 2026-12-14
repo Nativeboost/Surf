@@ -1,3 +1,4 @@
+import { approveOverpayment } from './overpayment';
 import { setupReceivingWallet, walletStatus } from './receiving-wallet';
 import { activateTestCard, liveSales } from './manual-activation';
 import { registerLiveDeposits } from './live-deposit';
@@ -49,6 +50,13 @@ export function registerFinance(strapi: Core.Strapi) {
           const page = String(ctx.query.page ?? 1);
           if (!/^[1-9]\d{0,5}$/.test(page)) return ctx.throw(400);
           ctx.body = await liveSales(strapi,Number(page));
+        },
+      },
+      {
+        method:'POST', path:'/surf-finance/live-sales/:reference/overpayment',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body=await approveOverpayment(strapi,ctx.params.reference,ctx.request.body??{},'admin:'+ctx.state.user.id);
         },
       },
       {

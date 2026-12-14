@@ -149,6 +149,11 @@
     "sweepTxId": {
       "type": "string"
     },
+    "overpayment": {
+      "type": "json",
+      "private": true,
+      "configurable": false
+    },
     "signedSweep": {
       "type": "json",
       "private": true
