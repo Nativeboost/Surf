@@ -602,7 +602,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       query.has('funded') && account?.lastFundingReference===query.get('funded') && h('p',{role:'status'},'Top up recorded. Your card balance is up to date.'),
       account?.livePurchases?.length > 0 && area('Live payment invoices',account.livePurchases.map(p =>
-        h('p',{key:p.reference},link(planFor(p).title+' · '+currency(p.totalCents)+' USDT · '+(p.paymentState==='confirmed'?'Payment received':p.paymentState),
+        h('p',{key:p.reference},link(planFor(p).title+' · '+currency(p.totalCents)+' USDT · '+(['confirmed','received'].includes(p.paymentState)?'Payment received':p.paymentState),
           shop+'?invoice='+encodeURIComponent(p.reference),C.changeMethodBtn)))),
       liveCards(),owned)});
   }
