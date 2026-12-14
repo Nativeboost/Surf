@@ -57,6 +57,7 @@ module.exports=async function testIntake(app) {
     const blockID='000000000000012c'+createHash('sha256').update(headerBytes).digest('hex').slice(16);
     let inboxId='a'.repeat(64);
     let row, showIncoming=false, showOutgoing=false,wrongSender=false, treasuryTx, signed, broadcasts=0, amount=1000000;
+    let gas=true;
     global.fetch=async(url,init)=>{
       assert.equal(init.headers['x-api-key'],'fixture');
       assert.equal(new URL(url).origin,new URL(url).pathname.startsWith('/v3/') ?
@@ -72,7 +73,8 @@ module.exports=async function testIntake(app) {
         return Response.json({transactions:(outbound?showOutgoing:showIncoming)?[{type:'Transfer',
           to:outbound?treasury:row.address,transaction_id:outbound?treasuryTx:inboxId}]:[]});
       }
-      if(path.endsWith('/getaccount'))return Response.json({address:row.address,balance:50000000});
+      if(path.endsWith('/getaccountresource'))return Response.json({});
+      if(path.endsWith('/getaccount'))return Response.json({address:row.address,balance:gas?50000000:0});
       if(path.endsWith('/broadcasttransaction')){
         broadcasts++;if(signed)assert.deepEqual(body,signed);signed=body;treasuryTx=body.txID;
         assert.equal(signed.raw_data.contract[0].type,'TriggerSmartContract');
@@ -102,8 +104,8 @@ module.exports=async function testIntake(app) {
     await checkLiveDeposit(app,row);
     row=await store.findOne({where:order});
     assert.equal(row.paymentState,'received');assert.equal(row.txId,inboxId);assert.equal(row.paidAt,null);
-    await assert.rejects(accountInvoices(app,owner,'activate',order));
-    assert.equal((await liveSales(app,1)).paidCents,0);
+    assert.equal((await accountInvoices(app,owner,'view',order)).state,'payment_received');
+    assert.equal((await liveSales(app,1)).paidCents,100);
     const collect=async()=>{
       await store.update({where:order,data:{nextCheckAt:new Date(0)}});
       await reconcileTreasury(app,await store.findOne({where:order}));
@@ -140,6 +142,7 @@ module.exports=async function testIntake(app) {
     const {approveOverpayment,allocated}=require('../dist/src/finance/overpayment');
     const approve=(receivedUnits='2600000')=>approveOverpayment(app,otherOrder.reference,
       {receivedUnits,totalCents:100,txId:inboxId},'admin:7');
+    await assert.rejects(accountInvoices(app,other,'activate',otherOrder));
     await assert.rejects(approve('1000000'));
     amount=2500000;await assert.rejects(approve());
     amount=2600000;
@@ -150,16 +153,24 @@ module.exports=async function testIntake(app) {
     assert.equal(allocated(app,row),true);
     assert.equal(allocated(app,{...row,customerRef:'wrong'}),false);
     assert.equal(allocated(app,{...row,overpayment:null}),false);
-    assert.equal((await liveSales(app,1)).paidCents,100);
+    assert.equal((await liveSales(app,1)).paidCents,200);
     const sweepOther=async()=>{
       await store.update({where:otherOrder,data:{nextCheckAt:new Date(0)}});
       await reconcileTreasury(app,await store.findOne({where:otherOrder}));
     };
-    await sweepOther();showOutgoing=true;await sweepOther();
+    gas=false;await sweepOther();
+    const before=await liveSales(app,1);
+    assert.equal(before.rows.find(r=>r.reference===otherOrder.reference).sweepState,'waiting_gas');
+    assert.equal(before.pendingUnits,'2600000');assert.equal(before.owedUnits,'1600000');
+    assert.equal((await accountInvoices(app,other,'activate',otherOrder)).state,'simulated_active');
+    const card=await activateTestCard(app,{kind:'purchase',...otherOrder},'admin:7');
+    gas=true;await sweepOther();showOutgoing=true;await sweepOther();
     const reviewed=await liveSales(app,1);
     assert.equal(reviewed.paidCents,200);
     assert.equal(reviewed.rows.find(r=>r.reference===otherOrder.reference).creditUnits,'1600000');
-    assert.ok(await activateTestCard(app,{kind:'purchase',...otherOrder},'admin:7'));
+    assert.deepEqual(await activateTestCard(app,{kind:'purchase',...otherOrder},'admin:7'),card);
+    assert.equal(reviewed.paidCount,2);assert.equal(reviewed.pendingUnits,'0');
+    assert.equal(reviewed.collectedUnits,'3600000');assert.equal(reviewed.owedUnits,'1600000');
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, manual activation and gift revenue isolation');
   }finally{
     await app.db.query('api::card-product.card-product').update({where:{slug:'virtual-card'},data:{pilotCustomerEmail:null}});

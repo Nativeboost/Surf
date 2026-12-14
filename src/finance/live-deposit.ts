@@ -8,7 +8,7 @@ import type { Buyer } from '../customer/invoice';
 import { deriveTronAddress } from './tron-public-address';
 import { checkMainnetReader, mainnetTransfers, transferHistory } from './tron-mainnet';
 import { reconcileTreasury } from './tron-collection';
-import { activationUid } from './manual-activation';
+import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
 
 const deposits = 'api::live-deposit.live-deposit';
@@ -105,9 +105,11 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
   if (!row) return null;
   await checkLiveDeposit(app,row).catch(() => app.log.warn('Mainnet payment verification deferred.'));
   const current = await store.findOne({where});
-  const activation = current.paymentState === 'confirmed' && await app.db.query(activationUid).findOne({where:{reference, customerRef:buyer.subject}});
-  const state = current.paymentState === 'confirmed' ? activation ? 'simulated_active' :
-    ['not_requested','issuer_pending'].includes(current.issuerState) ? (current.treasuryTxId ? 'payment_received' : 'review') : current.issuerState :
+  const accepted=acceptedReceipt(app,current);
+  const activation = accepted && await app.db.query(activationUid).findOne({where:{reference, customerRef:buyer.subject}});
+  const state = accepted ? activation ? 'simulated_active' :
+    ['not_requested','issuer_pending'].includes(current.issuerState) ? 'payment_received' : current.issuerState :
+    ['received','confirmed'].includes(current.paymentState) ? 'review' :
     current.paymentState === 'awaiting' && Date.parse(current.expiresAt)<=Date.now() ? 'expired' : current.paymentState;
   return {reference,mode:'tron_mainnet',state,totalCents:current.totalCents,productName:current.productName,
     quantity:1, network:'TRON',asset:'USDT',expiresAt:current.expiresAt,

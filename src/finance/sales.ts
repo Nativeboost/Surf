@@ -60,7 +60,13 @@ async function paidCounts(strapi: Core.Strapi, uid: typeof saleId | typeof order
     const legacy = query.clone().clearSelect().clearGroup().select({product:productColumn, buyer:'sale.customer_ref'});
     const incoming = db({d:strapi.db.metadata.get('api::live-deposit.live-deposit').tableName})
       .join({p:strapi.db.metadata.get(productId).tableName},'p.slug','d.product_slug')
-      .where('d.payment_state','confirmed').whereNotNull('d.treasury_tx_id').select({product:'p.id',buyer:'d.customer_ref'});
+      .whereNotNull('d.tx_id').where(function(){
+        this.where({ 'd.payment_state':'confirmed' }).whereNotNull('d.treasury_tx_id').whereNotNull('d.paid_at')
+          .orWhere(function(){
+            this.where('d.payment_state','received').whereNotNull('d.received_at').whereNull('d.treasury_tx_id')
+              .whereIn('d.sweep_state',['waiting','waiting_gas','broadcast']);
+          });
+      }).select({product:'p.id',buyer:'d.customer_ref'});
     const totals = await db.from(db.unionAll([legacy,incoming]).as('paid')).select('product')
       .groupBy('product').countDistinct({buyers:'buyer'}).count({purchases:'*'});
     return new Map<number,{buyers:number;purchases:number}>(totals.map(r=>[Number(r.product),{buyers:Number(r.buyers),purchases:Number(r.purchases)}]));

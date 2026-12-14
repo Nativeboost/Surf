@@ -7,6 +7,7 @@ interface Receipt {
   paidAt?:string; totalCents:number; paymentState:string; canActivate:boolean; activated:boolean;
 }
 interface Result {
+  receivedUnits:string; collectedUnits:string; pendingUnits:string; owedUnits:string;
   count:number; paidCount:number; paidCents:number; rows:Receipt[];
   gifts:{reference:string;customerRef:string;productName:string;activatedAt:string}[];
 }
@@ -54,6 +55,8 @@ export default function LiveSales() {
     {error && <p role="alert">{error}</p>}
     {data && <>
       <p>Выручка за выпуск <strong>{usdt(data.paidCents)}</strong> · Оплаченных заказов {data.paidCount}</p>
+      <p>Получено по принятым платежам {units(data.receivedUnits)} USDT · В казначействе {units(data.collectedUnits)} USDT
+        {' · '}Ожидает сбора {units(data.pendingUnits)} USDT · Долг клиентам {units(data.owedUnits)} USDT</p>
       {data.rows.length ? <div className="sf-scroll"><table><thead><tr>
         {['Заказ','Кошелёк заказа','Оплата','Активация'].map(x=><th key={x}>{x}</th>)}
       </tr></thead><tbody>{data.rows.map(r=><tr key={r.reference}>
