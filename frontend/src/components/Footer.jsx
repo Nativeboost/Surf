@@ -20,7 +20,7 @@ export default function Footer({ reviewsHref = '#reviews' }) {
           <div>
             <h3 className={styles.footer__heading}>Product</h3>
             <ul className={styles.footer__list}>
-              <li><Link to="/virtual-card">Virtual Card</Link></li>
+              <li><Link to="/virtual-card">Flex</Link></li>
               <li><Link to="/cards-for-igaming">Cards for iGaming</Link></li>
               <li><Link to="/cards-for-ai-tools">Card for AI Tools</Link></li>
               <li><Link to="/cards-for-ads">Cards for Ads</Link></li>

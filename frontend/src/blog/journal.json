@@ -1104,7 +1104,7 @@
             {
               "type": "ul",
               "items": [
-                "Clear comparison tables for Virtual, Apple/Google Pay, and Physical cards.",
+                "Clear comparison tables for Flex, Business, and Physical Crypto Card.",
                 "Explicit list of supported currencies and top-up networks.",
                 "Up-to-date help guides with real setup steps."
               ]
@@ -2211,7 +2211,7 @@
             {
               "type": "ul",
               "items": [
-                "Your card is issued on the Apple & Google Pay tier (not Virtual-only).",
+                "You have a Business card. Flex does not support Apple Pay.",
                 "Your iPhone has Face ID, Touch ID, or a passcode enabled.",
                 "You are signed in to your Apple Account on the device you want to use.",
                 "Your Surf Card balance is topped up so you can test a live checkout right away."
@@ -2260,8 +2260,8 @@
                 ],
                 [
                   "Card not eligible",
-                  "Virtual-only card tier",
-                  "Use an Apple & Google Pay Surf Card"
+                  "Flex card",
+                  "Use a Business card"
                 ],
                 [
                   "No verification code",
@@ -2327,7 +2327,7 @@
             {
               "type": "ul",
               "items": [
-                "Your card is issued on the Apple & Google Pay tier in Surf Card.",
+                "You have a Business card. Flex does not support Google Pay.",
                 "Your Android phone has NFC turned on in system settings.",
                 "Screen lock (PIN, pattern, or fingerprint) is active on your device.",
                 "You have access to the email or phone number linked to your Surf Card account."

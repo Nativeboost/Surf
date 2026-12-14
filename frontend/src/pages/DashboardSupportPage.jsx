@@ -4,7 +4,7 @@ import styles from './DashboardSupportPage.module.css'
 
 const faqs = [
   ['How to top up my card?', 'On Home, select Add money and choose the asset and network. Use the same network in your sending wallet.', 'wallet'],
-  ['How to add a card to Apple Pay?', 'For Apple Pay or Google Pay, use the Apple & Google Pay card. Open it in your dashboard, select Get code, then add it in Apple Wallet or Google Wallet and choose Email to verify.', 'card'],
+  ['How to add a card to Apple Pay?', 'Use your Business card for Apple Pay or Google Pay. Flex is for online payments only. Open it in your dashboard, select Get code, then add it in Apple Wallet or Google Wallet and choose Email to verify.', 'card'],
   ['How to freeze or unfreeze my card?', 'Open your card on Home and choose Freeze card to pause new payments. To resume payments, open the same card and choose Activate card.', 'shield'],
   ['What billing address to enter?', 'Contact Surf Card support to confirm which billing address to enter at checkout.', 'globe'],
 ]

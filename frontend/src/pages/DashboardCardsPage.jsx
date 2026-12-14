@@ -9,8 +9,8 @@ import CardPlans from './CardPlans.jsx'
 export default function DashboardCardsPage({ accountFooter = null, catalog }) {
   const [step, setStep] = useState(1)
   const [selected, setSelected] = useState(null)
-  const [selection, setSelection] = useState({ title: 'Apple & Google Pay', priceUsd: 59, id: 'wallet', quantity: 1 })
-  const total = (selection.priceUsd * selection.quantity).toFixed(2)
+  const [selection, setSelection] = useState(null)
+  const total = selection && (selection.priceUsd * selection.quantity).toFixed(2)
   const [copied, setCopied] = useState(false)
 
   const onPreviewBuy = import.meta.env.VITE_DESIGN_PREVIEW === true ? (card, quantity) => { setSelection({ ...card, quantity }); setStep(2) } : undefined

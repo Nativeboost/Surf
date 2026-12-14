@@ -47,7 +47,7 @@ export default function CardsForIGamingPage() {
         <section className={styles.guides} aria-labelledby="gaming-guides">
           <h2 id="gaming-guides">Guides</h2>
           <div>
-            <a href="/virtual-card">What is a Surf virtual card?<span aria-hidden="true">↗</span></a>
+            <a href="/virtual-card">What is the Flex card?<span aria-hidden="true">↗</span></a>
             <a href="#how-it-works">How to use a Surf Card<span aria-hidden="true">↗</span></a>
             <a href="#supported-sites">Explore gaming platforms<span aria-hidden="true">↗</span></a>
             <a href="#fees">Card fees and limits<span aria-hidden="true">↗</span></a>

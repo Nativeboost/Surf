@@ -11,7 +11,7 @@ const thingsToKnow = [
   ],
   [
     'Which card supports Apple Pay and Google Pay?',
-    'Choose the Apple & Google Pay card for in-store and mobile payments. The Virtual Card is designed for online purchases.',
+    'Choose Business to pay in stores with Apple Pay or Google Pay. Flex is for online payments only.',
   ],
   [
     'Is the physical card available now?',
