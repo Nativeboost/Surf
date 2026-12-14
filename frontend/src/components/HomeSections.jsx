@@ -1,3 +1,4 @@
+import { cardOptions, usd } from '../cardPlans.js'
 import { highlightPlan } from './planHighlight.js'
 import { useState } from 'react'
 import Icon from './Icon.jsx'
@@ -264,7 +265,7 @@ const comparisonRows = [
   ['Identity verification', 'No paperwork', 'Passport and utility bill'],
   ['Monthly maintenance', '$0 (free)', '$2 – $5 monthly'],
   ['Daily spending limit', 'Up to $50,000 / day', '$1,000 – $5,000 / day'],
-  ['Digital wallets supported', 'Apple Pay & Google Pay', 'Limited geographically'],
+  ['Digital wallets supported', 'Apple Pay & Google Pay with Business', 'Limited geographically'],
   ['Card issuance', 'Instant (under 2 minutes)', '7–14 business days'],
 ]
 
@@ -297,68 +298,39 @@ function ComparisonSection() {
   )
 }
 
-const pricingCards = [
-  {
-    title: 'Virtual Card',
-    description: 'For online payments',
-    price: '$49.00',
-    suffix: '/ one-time',
-    variant: 'virtual',
-    includes: ['No monthly fees', 'Accept local payments', 'Lifetime validity', 'Works online worldwide', 'Instant global activation', 'Unlimited products', 'One-time issuance fee'],
-  },
-  {
-    title: 'Apple & Google Pay',
-    description: 'For in-store and mobile payments',
-    badge: 'Most popular',
-    price: '$59.00',
-    compare: '$99.00',
-    suffix: '/ one-time',
-    variant: 'wallet',
-    includes: ['No monthly fees', 'Accept local payments', 'Apple Pay & Google Pay', 'Tap-to-Pay in stores', 'Lifetime validity', 'Unlimited products', 'One-time issuance fee'],
-  },
-  {
-    title: 'Physical Crypto Card',
-    description: 'Premium metal card for everyday spend',
-    price: '$450.00',
-    suffix: 'Coming soon',
-    variant: 'physical',
-    includes: ['No commissions', 'Accept local payments', 'Worldwide delivery included', 'Global ATM cash withdrawals', 'Physical in-store payments', 'One-time issuance fee'],
-  },
-]
-
 function PricingImage({ variant, title }) {
   if (variant === 'physical') {
     return <img className={styles.pricingCard__physicalImage} src="/images/pricing-physical.png" alt="Black Surf Card physical payment card" />
   }
   const src = variant === 'virtual' ? '/images/pricing-phone-1.png' : '/images/pricing-phone-2.png'
-  return <img className={styles.pricingCard__phoneImage} src={src} alt={`${title} mobile wallet preview`} />
+  return <img className={styles.pricingCard__phoneImage} src={src} alt={`${title} card preview`} />
 }
 
 function PricingCard({ card }) {
   return (
-    <article onPointerMove={highlightPlan} className={`${styles.pricingCard} ${styles[`pricingCard--${card.variant}`]}`}>
+    <article onPointerMove={highlightPlan} className={`${styles.pricingCard} ${styles[`pricingCard--${card.id}`]}`}>
       <div className={styles.pricingCard__visual}>
-        {card.variant !== 'physical' ? <img className={styles.pricingCard__orb} src="/images/pricing-gradient-orb.png" alt="" /> : null}
-        <PricingImage variant={card.variant} title={card.title} />
+        {card.id !== 'physical' ? <img className={styles.pricingCard__orb} src="/images/pricing-gradient-orb.png" alt="" /> : null}
+        <PricingImage variant={card.id} title={card.title} />
       </div>
-      <h3 id={'plan-' + card.variant} className={styles.pricingCard__title}>{card.title}</h3>
-      <p className={styles.pricingCard__description}>{card.description}</p>
+      <h3 id={'plan-' + card.id} className={styles.pricingCard__title}>{card.title}</h3>
+      <p className={styles.pricingCard__description}>{card.subtitle}</p>
       {card.badge ? (
         <span className={styles.pricingCard__badge}>{card.badge}</span>
       ) : (
         <span className={styles.pricingCard__badgeSpacer} aria-hidden="true" />
       )}
       <div className={styles.pricingCard__priceRow}>
-        <strong className={styles.pricingCard__price}>{card.price}</strong>
-        {card.compare ? <del className={styles.pricingCard__compare}>{card.compare}</del> : null}
-        <span className={styles.pricingCard__suffix}>{card.suffix}</span>
+        <strong className={styles.pricingCard__price}>{usd.format(card.priceUsd)}</strong>
+        {card.compareUsd ? <del className={styles.pricingCard__compare}>{usd.format(card.compareUsd)}</del> : null}
+        <span className={styles.pricingCard__suffix}>{card.priceNote}</span>
       </div>
-      <a className={styles.pricingCard__button} role="link" aria-describedby={'plan-' + card.variant}
-        aria-disabled={card.variant === 'physical' || undefined}
-        href={card.variant === 'physical' ? undefined : '/dashboard/cards'}>Get a new card</a>
+      <a className={styles.pricingCard__button} role="link" aria-describedby={'plan-' + card.id}
+        aria-disabled={card.id === 'physical' || undefined}
+        href={card.id === 'physical' ? undefined : '/dashboard/cards'}>Get a new card</a>
       <p className={styles.pricingCard__includesTitle}>INCLUDES</p>
       <ul className={styles.pricingCard__includes}>
-        {card.includes.map((item) => <li key={item}><CheckMark />{item}</li>)}
+        {card.features.map((item) => <li key={item}><CheckMark />{item}</li>)}
       </ul>
     </article>
   )
@@ -375,7 +347,7 @@ function PricingSection({ standalone = false }) {
         <p className={styles.pricing__description}>One-time issuance fee. No hidden costs.</p>
       </div>
       <div className={styles.pricing__cards}>
-        {pricingCards.map((card) => <PricingCard card={card} key={card.title} />)}
+        {cardOptions.map((card) => <PricingCard card={card} key={card.id} />)}
       </div>
     </section>
   )
@@ -402,9 +374,7 @@ function FeesSection() {
           <thead>
             <tr>
               <th scope="col">FEATURES</th>
-              <th scope="col">VIRTUAL CARD</th>
-              <th scope="col">APPLE &amp; GOOGLE PAY</th>
-              <th scope="col">PHYSICAL CRYPTO CARD</th>
+              {cardOptions.map(card => <th key={card.id} scope="col">{card.title.toUpperCase()}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -451,7 +421,7 @@ const steps = [
   },
   {
     number: '03', title: 'Pay Anytime & Anywhere',
-    description: 'Your crypto is converted to fiat instantly at checkout. Add to Apple Pay and tap.',
+    description: 'Pay online with Flex or use Business to tap in stores with Apple Pay or Google Pay.',
     icon: 'globe', illustration: 'pay-anytime',
   },
 ]
@@ -609,7 +579,7 @@ function ReviewsSection() {
 const faqItems = [
   ['What is Surf Card?', <>Surf Card is a payment card you can <strong>top up with crypto</strong> and use for everyday payments.</>],
   ['Which cryptocurrencies are supported?', 'You can top up with USDT, USDC, BTC and ETH. Check the supported networks in your dashboard before sending.'],
-  ['Where can I use my card?', 'Use your virtual card online wherever card payments are accepted. Choose Apple & Google Pay to pay in stores with your phone.'],
+  ['Where can I use my card?', 'Use Flex for online purchases. To pay in stores with Apple Pay or Google Pay, choose Business.'],
   ['Are there any monthly fees?', 'No. There’s a one-time fee to issue your card. Crypto top-ups have a separate fee.'],
   ['How long does it take to get my card?', 'You can usually get a virtual card in about two minutes after signing up and topping up.'],
   ['Is it safe to use Surf Card?', 'We verify your email with a one-time code when you log in. If you spot a payment you don’t recognize, you can freeze your card in the dashboard.'],

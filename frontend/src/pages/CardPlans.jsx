@@ -1,63 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { highlightPlan } from '../components/planHighlight.js'
+import { cardOptions, usd } from '../cardPlans.js'
 import styles from './DashboardCardsPage.module.css'
-
-const cardOptions = [
-  {
-    id: 'virtual',
-    title: 'Virtual Card',
-    subtitle: 'For online payments',
-    priceNote: 'one-time',
-    variant: 'light',
-    priceUsd: 49,
-    features: [
-      'No monthly fees',
-      'Accept local payments',
-      'Lifetime validity',
-      'Works online worldwide',
-      'Instant global activation',
-      'Unlimited products',
-      'One-time issuance fee',
-    ],
-  },
-  {
-    id: 'wallet',
-    title: 'Apple & Google Pay',
-    subtitle: 'For in-store and mobile payments',
-    badge: 'Most popular',
-    priceNote: 'one-time',
-    variant: 'purple',
-    priceUsd: 59,
-    features: [
-      'No monthly fees',
-      'Accept local payments',
-      'Apple Pay & Google Pay',
-      'Tap-to-Pay in stores',
-      'Lifetime validity',
-      'Unlimited products',
-      'One-time issuance fee',
-    ],
-  },
-  {
-    id: 'physical',
-    title: 'Physical Crypto Card',
-    subtitle: 'Premium metal card for everyday spend',
-    priceNote: 'Coming soon',
-    variant: 'dark',
-    priceUsd: 450,
-    features: [
-      'No commissions',
-      'Accept local payments',
-      'Worldwide delivery included',
-      'Global ATM cash withdrawals',
-      'Physical in-store payments',
-      'One-time issuance fee',
-    ],
-  },
-]
-
-const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 
 export default function CardPlans({ onPreviewBuy, catalog }) {
   const navigate = useNavigate()
@@ -65,8 +10,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
   const [selectedId, setSelectedId] = useState('wallet')
   const plans = cardOptions.map(card => {
     if (onPreviewBuy || card.id === 'physical') return card
-    const slug = card.id === 'virtual' ? 'virtual-card' : 'apple-google-pay'
-    const product = catalog?.find(item => item.slug === slug)
+    const product = catalog?.find(item => item.slug === card.slug)
     const price = Number(product?.priceUsd)
     return { ...card, priceUsd: Number.isFinite(price) && price > 0 ? price : null }
   })
@@ -80,8 +24,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
     const plan = plans.find(card => card.id === id)
     if (!plan || !available(plan)) return
     if (onPreviewBuy) return onPreviewBuy(plan, quantities[id])
-    const slug = id === 'virtual' ? 'virtual-card' : 'apple-google-pay'
-    navigate('/dashboard/cards?' + new URLSearchParams({ buy: slug, quantity: String(quantities[id]) }))
+    navigate('/dashboard/cards?' + new URLSearchParams({ buy: plan.slug, quantity: String(quantities[id]) }))
   }
 
   return (
