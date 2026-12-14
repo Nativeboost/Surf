@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
 
-const labels:Record<string,string>={opened:'Счёт создан',expired:'Срок истёк',accepted:'Платёж принят',review:'На сверке',
+const labels:Record<string,string>={take:'Взято в работу',release:'Возвращено в очередь',opened:'Счёт создан',expired:'Срок истёк',accepted:'Платёж принят',review:'На сверке',
   approved:'Переплата согласована',waiting_gas:'Ожидание ресурсов',signed:'Перевод подписан',attempt:'Попытка отправки',
   rpc_error:'Ошибка запроса к сети',signature_expired:'Подпись просрочена',collection_review:'Сбор на сверке',
   collected:'Казначейство получило перевод',test_activation:'Тестовая карта активирована'};
 interface Receipt {
-  history?:{id:number;createdAt:string;eventKind:string;details:{actor?:string;reviewer?:string;attemptTx?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
+  owner?:string; mine?:boolean; sweepTxId?:string; openedAt:string;
+  history?:{id:number;createdAt:string;eventKind:string;details:{actor?:string;reviewer?:string;attemptTx?:string;sweepTxId?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
   reference:string; productName:string; customerEmail:string; address:string; txId?:string; treasuryTxId?:string; sweepState?:string; treasuryAddress?:string; receivedUnits?:string;
   creditUnits?:string; reviewedBy?:string; reviewedAt?:string;
   paidAt?:string; totalCents:number; paymentState:string; canActivate:boolean; activated:boolean;
@@ -20,7 +21,10 @@ const states:Record<string,string> = {confirmed:'Оплачен',received:'По�
 const usdt = (cents:number) => (cents/100).toFixed(2)+' USDT';
 const units = (value:string) => (BigInt(value)/1000000n).toString()+'.'+(BigInt(value)%1000000n).toString().padStart(6,'0');
 
-export default function LiveSales() {
+export default function LiveSales({reconciliation=false}:{reconciliation?:boolean}) {
+  const [queue,setQueue]=useState(reconciliation?'open':'all');
+  const [search,setSearch]=useState('');
+  const [term,setTerm]=useState('');
   const {get,post} = useFetchClient();
   const [data,setData] = useState<Result>();
   const [page,setPage] = useState(1);
@@ -38,7 +42,7 @@ export default function LiveSales() {
       if (reading || ctrl.signal.aborted) return;
       reading = true;
       try {
-        const res = await get<Result>('/surf-finance/live-sales?page='+page,{signal:ctrl.signal});
+        const res = await get<Result>('/surf-finance/live-sales?page='+page+'&queue='+queue+'&search='+encodeURIComponent(search),{signal:ctrl.signal});
         if (!ctrl.signal.aborted) setData(res.data);
       } catch { if (!ctrl.signal.aborted) setError('Не удалось обновить поступления.'); }
       finally { reading = false; }
@@ -46,7 +50,7 @@ export default function LiveSales() {
     read();
     const timer = setInterval(read,20000);
     return ()=>{ctrl.abort();clearInterval(timer);};
-  },[get,page,revision]);
+  },[get,page,revision,queue,search]);
   async function run(work:()=>Promise<void>) {
     if (locked.current) return;
     locked.current=true;setBusy(true);setError('');
@@ -57,19 +61,37 @@ export default function LiveSales() {
   return <section className="sf-card">
     <div className="sf-heading"><h2>Поступления USDT · TRON mainnet</h2>
       <button type="button" onClick={()=>{setError('');refresh(x=>x+1);}}>Обновить</button></div>
+    {reconciliation && <form className="sc-filter" onSubmit={e=>{e.preventDefault();setPage(1);setSearch(term.trim());refresh(v=>v+1);}}>
+      <select aria-label="Очередь" value={queue} onChange={e=>{setQueue(e.target.value);setPage(1);setData(undefined);}}>
+        <option value="open">Требуют внимания</option><option value="review">На сверке</option>
+        <option value="debt">Долг клиенту</option><option value="gas">Не хватает ресурсов</option>
+        <option value="pending">Ожидают сбора</option><option value="collected">Собраны</option><option value="all">Все заказы</option>
+      </select>
+      <input aria-label="Поиск" placeholder="Email, заказ, адрес или TXID" maxLength={128} value={term} onChange={e=>setTerm(e.target.value)}/>
+      <button>Найти</button>
+    </form>}
     {error && <p role="alert">{error}</p>}
     {data && <>
+      {reconciliation && <h3>Итого по всем заказам</h3>}
       <p>Выручка за выпуск <strong>{usdt(data.paidCents)}</strong> · Оплаченных заказов {data.paidCount}</p>
       <p>Получено по принятым платежам {units(data.receivedUnits)} USDT · В казначействе {units(data.collectedUnits)} USDT
         {' · '}Ожидает сбора {units(data.pendingUnits)} USDT · Долг клиентам {units(data.owedUnits)} USDT</p>
+      {reconciliation && <h3>По фильтру · {data.count}</h3>}
       {data.rows.length ? <div className="sf-scroll"><table><thead><tr>
         {['Заказ','Кошелёк заказа','Оплата','Активация'].map(x=><th key={x}>{x}</th>)}
       </tr></thead><tbody>{data.rows.map(r=><tr key={r.reference}>
         <td>{r.productName}<br/>{r.customerEmail}<br/><small>{r.reference}</small>
+          {reconciliation && <div className="sc-owner">
+            <small>{new Date(r.openedAt).toLocaleString('ru-RU')}</small>
+            <span>{r.owner?'В работе · '+r.owner:'Без исполнителя'}</span>
+            {(!r.owner || r.mine) && <button disabled={busy} onClick={()=>run(async()=>{
+              await post('/surf-finance/live-sales/'+r.reference+'/assignment',{action:r.mine?'release':'take'});
+            })}>{r.mine?'Вернуть в очередь':'Взять в работу'}</button>}
+          </div>}
           <details><summary>История операций</summary>
             {!r.history?.length && <small>Записей пока нет. Текущие данные указаны в заказе.</small>}
             {r.history?.map(({id,createdAt,eventKind,details:d})=>{
-              const tx=d.attemptTx || d.treasuryTxId || d.txId;
+              const tx=d.attemptTx || d.treasuryTxId || (eventKind==='signed'?d.sweepTxId:undefined) || d.txId;
               return <p key={id}>{new Date(createdAt).toLocaleString('ru-RU')} · {labels[eventKind] || eventKind}
                 {d.receivedUnits && <><br/>Получено по заказу {units(d.receivedUnits)} USDT</>}
                 {d.creditUnits && <> · Долг {units(d.creditUnits)} USDT</>}
@@ -79,6 +101,7 @@ export default function LiveSales() {
           </details></td>
         <td><code>{r.address}</code>{r.txId && <div><a href={'https://tronscan.org/#/transaction/'+r.txId}
           target="_blank" rel="noreferrer">Перевод покупателя ↗</a></div>}{r.treasuryTxId && <div><a href={'https://tronscan.org/#/transaction/'+r.treasuryTxId} target="_blank" rel="noreferrer">Поступление в казначейство ↗</a></div>}
+        {reconciliation && r.sweepTxId && !r.treasuryTxId && <div><a target="_blank" rel="noreferrer" href={'https://tronscan.org/#/transaction/'+r.sweepTxId}>Проверить отправку ↗</a></div>}
         {r.sweepState==='waiting_gas' && <div>Нужны TRX или делегированные ресурсы на адресе заказа</div>}
         {r.sweepState==='review' && <div>Проверьте перевод в казначейство</div>}</td>
         <td>{states[r.paymentState]} · {usdt(r.totalCents)}{r.receivedUnits && <div>Получено {units(r.receivedUnits)} USDT</div>}
@@ -96,10 +119,10 @@ export default function LiveSales() {
           {r.paidAt && <small>{new Date(r.paidAt).toLocaleString('ru-RU')}</small>}</td>
         <td>{r.activated ? 'Активирована · тест' : r.canActivate ? <button disabled={busy} onClick={()=>run(async()=>{
           await post('/surf-finance/live-sales/'+r.reference+'/activate',{});
-        })}>Activate</button> : '—'}</td></tr>)}</tbody></table></div> : <p>Счетов на оплату пока нет.</p>}
+        })}>Activate</button> : '—'}</td></tr>)}</tbody></table></div> : <p>{reconciliation?'По фильтру нет заказов.':'Счетов на оплату пока нет.'}</p>}
       {data.count>20 && <div className="sf-pager"><button disabled={page===1} onClick={()=>setPage(p=>p-1)}>←</button>
         <span>{page} / {Math.ceil(data.count/20)}</span><button disabled={page*20>=data.count} onClick={()=>setPage(p=>p+1)}>→</button></div>}
-      <details><summary>Подарочная карта</summary>
+      {!reconciliation && <details><summary>Подарочная карта</summary>
         <p>Активация тестовая. Подарок выдаётся указанному Customer ID без оплаты.</p>
         <form className="sc-gift" onSubmit={e=>{e.preventDefault();run(async()=>{
           const id=recipient.trim();const key=id+'/'+slug;
@@ -113,7 +136,7 @@ export default function LiveSales() {
           <button type="submit" disabled={busy}>Активировать в подарок</button>
         </form>
         {data.gifts.map(g=><p key={g.reference}>{g.productName} · {g.customerRef} · {new Date(g.activatedAt).toLocaleString('ru-RU')} · Подарок</p>)}
-      </details>
+      </details>}
     </>}
     {!data && !error && <p role="status">Загружаем поступления…</p>}
   </section>;

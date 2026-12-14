@@ -1,0 +1,9 @@
+.sc-recon h1{font-size:28px;font-weight:700}
+.sc-recon h3{margin:22px 0 8px;font-size:15px;font-weight:600}
+.sc-recon .sc-filter{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+.sc-recon .sc-filter input{flex:1 1 260px}
+.sc-recon .sc-filter :is(input,select){min-width:0;max-width:100%;padding:10px;border:1px solid #9999ae;border-radius:6px;color:inherit;background:inherit}
+.sc-recon .sc-owner{display:grid;justify-items:start;gap:6px;margin:10px 0}
+.sc-recon details{max-width:340px;white-space:normal;overflow-wrap:anywhere}
+.sc-recon summary{cursor:pointer;font-weight:600}
+.sc-recon details p{padding:10px 0;border-bottom:1px solid #9999ae55}

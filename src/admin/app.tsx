@@ -15,6 +15,12 @@ export default {
       permissions:[{action:'admin::roles.read',subject:null}],
       Component:()=>import('./sales/SalesPage'),
     });
+    app.addMenuLink({
+      to:'surf-reconciliation',icon:ChartBubble,position:4,
+      intlLabel:{id:'surf.reconciliation.menu',defaultMessage:'Reconciliation'},
+      permissions:[{action:'admin::roles.read',subject:null}],
+      Component:()=>import('./sales/Reconciliation'),
+    });
     const widgets = [
       ['network', 'Surf · Ethereum Mainnet', 'Network'],
       ['balance', 'Surf · Treasury', 'Balance'],
