@@ -1,0 +1,24 @@
+{
+  "kind":"collectionType",
+  "collectionName":"network_invoices",
+  "info":{"singularName":"network-invoice","pluralName":"network-invoices","displayName":"Network invoice (pilot)"},
+  "options":{"draftAndPublish":false},
+  "attributes":{
+    "reference":{"type":"string","unique":true,"required":true},
+    "customerRef":{"type":"string","required":true},
+    "productSlug":{"type":"string"},
+    "productName":{"type":"string"},
+    "totalCents":{"type":"integer","required":true},
+    "network":{"type":"string"},
+    "address":{"type":"string","required":true,"unique":true},
+    "token":{"type":"string"},
+    "decimals":{"type":"integer"},
+    "tokenAccount":{"type":"string"},
+    "cursor":{"type":"string"},
+    "openedAt":{"type":"datetime"},
+    "expiresAt":{"type":"datetime"},
+    "nextCheckAt":{"type":"datetime"},
+    "paymentState":{"type":"string"},
+    "evidence":{"type":"json"}
+  }
+}

@@ -536,14 +536,17 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     const total=invoice ? invoice.totalCents : Math.round(Number(product.priceUsd)*100)*units;
     const seconds=invoice ? Math.max(0,Math.ceil((Date.parse(invoice.expiresAt)-clock)/1000)) : 0;
     const sim=invoice?.mode==='simulation';
-    const live = invoice?.mode==='tron_mainnet';
+    const extra=invoice?.mode==='network_pilot';
+    const live = invoice?.mode==='tron_mainnet'||extra;
+    const names={ETHEREUM:'Ethereum · ERC-20',BNB:'BNB Smart Chain · BEP-20',ARBITRUM:'Arbitrum One',SOLANA:'Solana · SPL'};
     const liveCents = Math.round(Number(account.livePrices?.[buy])*100);
     const pilot = liveProduct && quantity === 1 && Number.isSafeInteger(liveCents) && liveCents > 0;
     if (!invoiceId && liveProduct && !pilot) return h(React.Fragment,null,
       header('Card unavailable'),link('Back to cards',shop,C.backBtn));
     const mainnet = {id:'live-tron',asset:'USDT',network:'TRON mainnet · TRC-20',badge:currency(invoice?.totalCents ?? liveCents)+' USDT',color:'#26a17b',symbol:'₮'};
-    const receive = async mode => {
-      const d=await submitOnce(mode,{slug:buy,quantity,...(mode==='live-tron'?{quotedCents:liveCents}:{})});
+    const option=chain=>({...mainnet,id:'pilot-'+chain,chain,network:names[chain]+' · mainnet'});
+    const receive = async (mode,chain) => {
+      const d=await submitOnce(mode,{slug:buy,quantity,...(mode==='live-tron'?{quotedCents:liveCents,network:chain||'TRON'}:{})});
       if (mode === 'live-tron') onAccountChanged?.();
       go(shop+'?invoice='+encodeURIComponent(d.reference));
     };
@@ -551,36 +554,46 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     const methods = Networks.map(method => method.id==='usdt-trc20' ? {...method, network:'TRC-20 · TRON Nile testnet',badge:'Testnet'} :
       method.network==='Polygon' ? {...method,network:'Arbitrum One'} : method);
     function methodTile(method, selected = false) {
-      const mode=method.id==='live-tron'?'live-tron':method.id==='simulation'?'create':method.id==='usdt-trc20'?'nile':null;
-      const attrs=selected ? {} : {type:'button',disabled:busy || !mode,onClick:()=>run(()=>receive(mode)),title:mode?undefined:'Unavailable in sandbox'};
+      const mode=(method.chain||method.id==='live-tron')?'live-tron':method.id==='simulation'?'create':method.id==='usdt-trc20'?'nile':null;
+      const attrs=selected ? {} : {type:'button',disabled:busy || !mode,onClick:()=>run(()=>receive(mode,method.chain)),title:mode?undefined:'Unavailable in sandbox'};
       return h(selected?'div':'button',{...attrs,key:method.id,className:C.networkBtn+(selected?' '+C['networkBtn--selected']:'')},
         h('span',{className:C.networkBtn__left},h('span',{className:C.coinBadge,style:{background:method.color}},method.symbol),
           h('span',null,h('span',{className:C.networkBtn__asset},method.asset,method.badge && h('span',{className:C.lowFees},method.badge)),
             h('span',{className:C.networkBtn__net},method.network))),
         h('span',{className:C.radioCircle+(selected?' '+C['radioCircle--active']:'')}));
     }
-    const method=live ? mainnet : sim ? simulation : methods[0];
+    const method=extra ? option(invoice.network) : live ? mainnet : sim ? simulation : methods[0];
     let body;
     if (!invoice) body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
       h('h2',{className:C.methodCard__title},'Choose payment method'),
       h('p',{className:C.methodCard__sub},'Choose the asset and network for your invoice.'),
-      h('div',{className:C.networkGrid},(pilot?[mainnet]:[simulation,...methods]).map(m=>methodTile(m))),
-      h('p',{className:C.infoBanner},pilot ? 'Pay with USDT on TRON. Your test card can be activated when Surf receives the payment.' : 'Use simulated USDT or test USDT on TRON Nile. Your card activates after payment confirmation.'));
+      h('div',{className:C.networkGrid},(pilot?[mainnet,...(account.pilotNetworks||[]).filter(n=>Object.hasOwn(names,n)).map(option)]:[simulation,...methods]).map(m=>methodTile(m))),
+      h('p',{className:C.infoBanner},pilot ? 'Real USDT for a test card. Choose the same network in your wallet. Pay the network fee separately.' : 'Use simulated USDT or test USDT on TRON Nile. Your card activates after payment confirmation.'));
     else {
       const state = invoice.state;
-      const awaiting = state==='awaiting';
+      const awaiting = state==='awaiting' && (!live || (seconds>0 && Date.parse(invoice.expiresAt)>Date.now()));
+      const exact=(total/100).toFixed(2);
       const invoiceSlug = planFor(invoice).slug ?? account.catalog.find(p => p.name === invoice.productName)?.slug;
       const selector=area('Payment method',h('p',{className:C.methodCard__sub},'The asset and network for this invoice.'),methodTile(method,true),
-        awaiting && link('← Change payment method',shop+'?'+new URLSearchParams({buy:invoiceSlug ?? '',quantity:String(units)}),C.changeMethodBtn));
+        awaiting && !live && link('← Change payment method',shop+'?'+new URLSearchParams({buy:invoiceSlug ?? '',quantity:String(units)}),C.changeMethodBtn));
       const details=h('section',{className:C.methodCard},h('p',{className:C.invoiceAmount},currency(total)+' USDT'),
         h('p',{className:C.invoiceNet},method.network),
+        live && awaiting && h('div',{className:C.warningBox,role:'alert'},
+          h('strong',null,'Send exactly '+exact+' USDT on '+method.network+' in one transfer.'),
+          h('span',null,'Check the receiving amount after withdrawal fees. The address QR below does not include the amount. Do not send twice or split the payment.'),
+          extra && invoice.paymentQr && h('details',null,
+            h('summary',null,'Show QR with amount for compatible wallets'),
+            h('p',null,'Confirm the token, network, recipient and amount in your wallet before signing.'),
+            h('img',{src:invoice.paymentQr,width:192,height:192,alt:'USDT request with fixed amount'})),
+          act('Copy amount',()=>navigator.clipboard.writeText(exact),C.changeMethodBtn)),
+        live && !awaiting && ['expired','review','awaiting'].includes(state) && h('p',{role:'alert'},'Do not send more funds. If you already paid, keep your transaction ID and contact support@surf.cards.'),
         awaiting && h('div',{className:C.invoiceBody},h('div',{className:C.qrPreview},h('img',{src:invoice.qr,width:112,height:112,alt:'Invoice QR'})),
-          h('div',null,h('p',{className:C.addressLabel},sim?'Simulation reference':'Send to this address'),
+          h('div',null,h('p',{className:C.addressLabel},sim?'Simulation reference':'Recipient · address only'),
             h('div',{className:C.addressBox},h('code',null,invoice.address),act('Copy',()=>navigator.clipboard.writeText(invoice.address),'')),
             row('Exact amount',currency(total)+' USDT'),row('Invoice expires in',Math.floor(seconds/3600)+'h '+Math.floor(seconds/60)%60+'m '+seconds%60+'s'))),
-        awaiting && h('div',{className:C.warningBox},h('strong',null,live?'USDT on TRON mainnet':sim?'Simulated payment':'TRON Nile testnet only'),
-          h('span',null,live?'Send the exact amount to this invoice address before it expires.':sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
-        h('div',{className:C.waitingBar,role:'status'},state==='simulated_active'?'Payment received · Test card active':state==='payment_received'?'Payment received · Ready to activate':state==='received'?'Transfer received · Confirming treasury deposit':state==='issued'?'Payment received · Card issued':state==='issuing'?'Payment received · Issuing card':state==='issuer_review'?'Payment received · Checking with issuer':state==='issuer_pending'?'Payment received · Card issuance pending':state==='review'?'Payment under review':state==='paid'?'Payment confirmed · Active · Sandbox':awaiting?'Waiting for payment confirmation':state==='checking'?'Checking final blocks':'Invoice expired'),
+        awaiting && !live && h('div',{className:C.warningBox},h('strong',null,sim?'Simulated payment':'TRON Nile testnet only'),
+          h('span',null,sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
+        h('div',{className:C.waitingBar,role:'status'},state==='verified'?'Payment verified · Test card pending manual review':state==='simulated_active'?'Payment received · Test card active':state==='payment_received'?'Payment received · Ready to activate':state==='received'?'Transfer received · Confirming treasury deposit':state==='issued'?'Payment received · Card issued':state==='issuing'?'Payment received · Issuing card':state==='issuer_review'?'Payment received · Checking with issuer':state==='issuer_pending'?'Payment received · Card issuance pending':state==='review'?'Payment under review':state==='paid'?'Payment confirmed · Active · Sandbox':awaiting?'Waiting for payment confirmation':state==='checking'?'Checking final blocks':'Invoice expired'),
         awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference+'paid';onAccountChanged?.();setReload(x=>x+1);},clsBtn),
         state==='payment_received' && act('Activate',async()=>{setInvoice(await api('activate',{reference:invoice.reference}));},clsBtn),
         ['issued','simulated_active'].includes(state) && link('View issued cards',shop,C.backBtn),
@@ -592,7 +605,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       h('p',{className:C.subtitle},invoice?'Payment details for your card order.':'Choose the asset and network you’ll pay with.'),
       h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!invoice),' — ',step('03 Done',!!invoice))),
       h('div',{className:C.grid},summary(invoice ?? product,units+(units===1?' card':' cards'),live || (!invoice && pilot) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && pilot ? liveCents : total),
-        live || (!invoice && pilot) ? 'This pilot purchase activates a test card.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),body));
+        extra ? 'Network test only. Payment will be verified for manual review.' : live || (!invoice && pilot) ? 'This pilot purchase activates a test card.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),body));
   }
   if (page==='cards' && query.get('test')==='nile' && loc.hash) return h(Catalog);
   if (page==='cards' && !funding && !invoiceId && !buy) {
@@ -602,7 +615,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       query.has('funded') && account?.lastFundingReference===query.get('funded') && h('p',{role:'status'},'Top up recorded. Your card balance is up to date.'),
       account?.livePurchases?.length > 0 && area('Live payment invoices',account.livePurchases.map(p =>
-        h('p',{key:p.reference},link(planFor(p).title+' · '+currency(p.totalCents)+' USDT · '+(['confirmed','received'].includes(p.paymentState)?'Payment received':p.paymentState),
+        h('p',{key:p.reference},link(planFor(p).title+' · '+(p.network?p.network+' · ':'')+currency(p.totalCents)+' USDT · '+(['confirmed','received'].includes(p.paymentState)?'Payment received':p.paymentState),
           shop+'?invoice='+encodeURIComponent(p.reference),C.changeMethodBtn)))),
       liveCards(),owned)});
   }
