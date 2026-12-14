@@ -175,7 +175,7 @@ module.exports=async function testIntake(app) {
     assert.deepEqual(timeline.map(e=>e.eventKind),['opened','review','approved','waiting_gas','test_activation','signed','attempt','collected']);
     assert.equal(timeline.at(-1).details.creditUnits,'1600000');
     assert.equal(timeline.at(-1).details.treasuryTxId,treasuryTx);
-    assert.equal(reviewed.rows.find(r=>r.reference===order.reference).history.filter(e=>e.eventKind==='attempt').length,2);
+    assert.equal(reviewed.rows.find(r=>r.reference===order.reference).history.filter(e=>e.eventKind==='attempt').length,3); // includes retry after unrelated outgoing transfer
     assert.doesNotMatch(JSON.stringify(timeline),/signedSweep|treasuryAddress|signature"|customerEmail/);
     console.log('PASS: payment event timeline');
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, manual activation and gift revenue isolation');
