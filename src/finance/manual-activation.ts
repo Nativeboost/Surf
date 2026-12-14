@@ -48,12 +48,15 @@ async function receiptTotals(app:Core.Strapi) {
   let after=0, paidCount=0, paidCents=0, received=0n, collected=0n, owed=0n;
   for (;;) {
     const batch=await app.db.query(depositUid).findMany({
-      where:{id:{$gt:after},paymentState:{$in:['received','confirmed']}},
+      where:{id:{$gt:after},paymentState:{$in:['received','confirmed','review']}},
       select:['id',...receiptFields],orderBy:{id:'asc'},limit:250
     });
     for (const row of batch) {
       after=row.id;
-      if (!acceptedReceipt(app,row)) continue;
+      // A disputed outgoing transfer does not cancel an already verified incoming payment.
+      const disputed=row.sweepState==='review' && ['received','review'].includes(row.paymentState) &&
+        row.txId && row.receivedAt && allocated(app,row);
+      if (!disputed && !acceptedReceipt(app,row)) continue;
       paidCount++;
       paidCents+=row.totalCents;
       received+=BigInt(row.receivedUnits);
@@ -108,21 +111,50 @@ export async function activateTestCard(app:Core.Strapi,source:Source,actor:strin
   });
 }
 
-export async function liveSales(app:Core.Strapi,page:number) {
+export async function flagPayment(app:Core.Strapi,reference:string,action:unknown,actor:string) {
+  if (!purchaseRef.test(reference) || (action!=='take' && action!=='release') || !/^admin:[1-9]\d*$/.test(actor))
+    throw new errors.ValidationError('Проверьте заказ и действие.');
+  return app.db.transaction(async ({trx})=>{
+    if (app.db.dialect.client==='postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082345, hashtext(?))',[reference]);
+    const row=await app.db.query(depositUid).findOne({where:{reference}});
+    if (!row) throw new errors.ValidationError('Заказ не найден.');
+    const last=await app.db.query(events).findOne({where:{reference,eventKind:{$in:['take','release']}},orderBy:{id:'desc'}});
+    const owner=last?.eventKind==='take'?last.details.actor:null;
+    if (owner && owner!==actor) throw new errors.ValidationError('Заказ уже взял другой администратор.');
+    if (Boolean(owner)!==(action==='take')) await recordEvent(app,row.id,action,{actor});
+    return {reference};
+  });
+}
+
+export async function liveSales(app:Core.Strapi,page:number,queue='all',search='',actor='') {
+  const review={$or:[{paymentState:'review'},{sweepState:'review'}]};
+  const debt={overpayment:{$notNull:true}};
+  const filters:Record<string,Record<string,unknown>>={
+    all:{},open:{$or:[review,{paymentState:'received'},debt]},review,debt,
+    gas:{sweepState:'waiting_gas'},pending:{paymentState:'received'},collected:{paymentState:'confirmed'}
+  };
+  if (!Object.hasOwn(filters,queue) || search.length>128) throw new errors.ValidationError('Проверьте фильтр.');
+  const where=search?{$and:[filters[queue],{$or:['reference','customerEmail','address','txId','sweepTxId','treasuryTxId']
+    .map(field=>({[field]:{$containsi:search}}))}]}:filters[queue];
   const payments = app.db.query(depositUid);
   const grants = app.db.query(activationUid);
   const [rows,count,totals,gifts] = await Promise.all([
-    payments.findMany({orderBy:{id:'desc'},limit:20,offset:(page-1)*20,
-      select:[...receiptFields,'productName','customerEmail','issuerState']}),
-    payments.count({}),receiptTotals(app),
+    payments.findMany({where,orderBy:{id:'desc'},limit:20,offset:(page-1)*20,
+      select:[...receiptFields,'sweepTxId','openedAt','productName','customerEmail','issuerState']}),
+    payments.count({where}),receiptTotals(app),
     grants.findMany({where:{origin:'gift'},orderBy:{id:'desc'},limit:10,select:['reference','customerRef','productName','activatedAt','activatedBy']})
   ]);
   const active = rows.length ? await grants.findMany({where:{reference:{$in:rows.map(r=>r.reference)}},select:['reference']}) : [];
   const history=rows.length ? await app.db.query(events).findMany({
     where:{reference:{$in:rows.map(r=>r.reference)}},orderBy:{id:'asc'},
     select:['id','reference','eventKind','createdAt','details']}) : [];
+  const owners=new Map<string,string>();
+  for (const e of history) {
+    if (e.eventKind==='take') owners.set(e.reference,e.details.actor);
+    if (e.eventKind==='release') owners.delete(e.reference);
+  }
   const refs = new Set(active.map(r=>r.reference));
-  return {rows:rows.map(({issuerState,overpayment,transferIndex,treasuryAddress,...r})=>({...r,history:history.filter(e=>e.reference===r.reference),creditUnits:overpayment?.creditUnits,reviewedBy:overpayment?.actor,reviewedAt:overpayment?.at,activated:refs.has(r.reference),
+  return {rows:rows.map(({issuerState,overpayment,transferIndex,treasuryAddress,...r})=>({...r,owner:owners.get(r.reference),mine:!!actor && owners.get(r.reference)===actor,history:history.filter(e=>e.reference===r.reference),creditUnits:overpayment?.creditUnits,reviewedBy:overpayment?.actor,reviewedAt:overpayment?.at,activated:refs.has(r.reference),
     canActivate:acceptedReceipt(app,{...r,overpayment,transferIndex,treasuryAddress}) && ['not_requested','issuer_pending'].includes(issuerState) && !refs.has(r.reference)})),
     count,...totals,gifts};
 }

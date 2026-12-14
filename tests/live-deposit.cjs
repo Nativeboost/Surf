@@ -159,6 +159,7 @@ module.exports=async function testIntake(app) {
       await reconcileTreasury(app,await store.findOne({where:otherOrder}));
     };
     gas=false;await sweepOther();
+    assert.equal((await liveSales(app,1,'gas',otherOrder.reference)).count,1);
     const before=await liveSales(app,1);
     assert.equal(before.rows.find(r=>r.reference===otherOrder.reference).sweepState,'waiting_gas');
     assert.equal(before.pendingUnits,'2600000');assert.equal(before.owedUnits,'1600000');
@@ -177,7 +178,25 @@ module.exports=async function testIntake(app) {
     assert.equal(timeline.at(-1).details.treasuryTxId,treasuryTx);
     assert.equal(reviewed.rows.find(r=>r.reference===order.reference).history.filter(e=>e.eventKind==='attempt').length,3); // includes retry after unrelated outgoing transfer
     assert.doesNotMatch(JSON.stringify(timeline),/signedSweep|treasuryAddress|signature"|customerEmail/);
-    console.log('PASS: payment event timeline');
+    const {flagPayment}=require('../dist/src/finance/manual-activation');
+    const ref=otherOrder.reference;
+    assert.equal((await liveSales(app,1,'open')).count,1);
+    assert.equal((await liveSales(app,1,'gas')).count,0);
+    assert.equal((await liveSales(app,1,'debt',ref)).count,1);
+    assert.equal((await liveSales(app,1,'collected')).count,2);
+    await assert.rejects(liveSales(app,1,'invalid'));
+    await flagPayment(app,ref,'take','admin:7');
+    await flagPayment(app,ref,'take','admin:7');
+    await assert.rejects(flagPayment(app,ref,'release','admin:8'));
+    const assigned=await liveSales(app,1,'open',inboxId,'admin:7');
+    assert.equal(assigned.rows[0].mine,true);
+    assert.equal(assigned.rows[0].history.filter(e=>e.eventKind==='take').length,1);
+    await flagPayment(app,ref,'release','admin:7');
+    const released=await liveSales(app,1,'open',ref);
+    assert.equal(released.rows[0].owner,undefined);
+    assert.equal(released.owedUnits,'1600000');
+    assert.equal(released.paidCents,200);
+    console.log('PASS: payment event timeline and reconciliation');
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, manual activation and gift revenue isolation');
   }finally{
     await app.db.query('api::card-product.card-product').update({where:{slug:'virtual-card'},data:{pilotCustomerEmail:null}});
