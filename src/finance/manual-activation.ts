@@ -1,3 +1,4 @@
+import { events, recordEvent } from './payment-events';
 import { allocated } from './overpayment';
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
@@ -76,12 +77,14 @@ export async function activateTestCard(app:Core.Strapi,source:Source,actor:strin
   return app.db.transaction(async ({trx})=>{
     if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082345, hashtext(?))',[reference]);
     const store = app.db.query(activationUid);
+    let depositId:number|undefined;
     let customerRef:string, productSlug:string, productName:string;
     if (source.kind === 'purchase') {
       const row = await app.db.query(depositUid).findOne({where:{reference,...(source.owner ? {customerRef:source.owner} : {})}});
       if (!row) return null;
       if (!acceptedReceipt(app,row) || !['not_requested','issuer_pending'].includes(row.issuerState))
         throw new errors.ValidationError('Активация доступна после подтверждения платежа по этому заказу.');
+      depositId=row.id;
       ({customerRef,productSlug,productName}=row);
     } else {
       customerRef = source.customerRef; productSlug = source.slug;
@@ -100,6 +103,7 @@ export async function activateTestCard(app:Core.Strapi,source:Source,actor:strin
     }
     const row = await store.create({data:{documentId:randomUUID().replaceAll('-',''),reference,customerRef,productSlug,productName,
       origin:source.kind,providerMode:'simulation',cardRef:'test-'+randomUUID(),activatedAt:new Date(),activatedBy:actor}});
+    if (depositId) await recordEvent(app,depositId,'test_activation',{actor});
     return present(row);
   });
 }
@@ -114,8 +118,11 @@ export async function liveSales(app:Core.Strapi,page:number) {
     grants.findMany({where:{origin:'gift'},orderBy:{id:'desc'},limit:10,select:['reference','customerRef','productName','activatedAt','activatedBy']})
   ]);
   const active = rows.length ? await grants.findMany({where:{reference:{$in:rows.map(r=>r.reference)}},select:['reference']}) : [];
+  const history=rows.length ? await app.db.query(events).findMany({
+    where:{reference:{$in:rows.map(r=>r.reference)}},orderBy:{id:'asc'},
+    select:['id','reference','eventKind','createdAt','details']}) : [];
   const refs = new Set(active.map(r=>r.reference));
-  return {rows:rows.map(({issuerState,overpayment,transferIndex,treasuryAddress,...r})=>({...r,creditUnits:overpayment?.creditUnits,reviewedBy:overpayment?.actor,reviewedAt:overpayment?.at,activated:refs.has(r.reference),
+  return {rows:rows.map(({issuerState,overpayment,transferIndex,treasuryAddress,...r})=>({...r,history:history.filter(e=>e.reference===r.reference),creditUnits:overpayment?.creditUnits,reviewedBy:overpayment?.actor,reviewedAt:overpayment?.at,activated:refs.has(r.reference),
     canActivate:acceptedReceipt(app,{...r,overpayment,transferIndex,treasuryAddress}) && ['not_requested','issuer_pending'].includes(issuerState) && !refs.has(r.reference)})),
     count,...totals,gifts};
 }

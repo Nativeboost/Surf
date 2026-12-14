@@ -171,6 +171,13 @@ module.exports=async function testIntake(app) {
     assert.deepEqual(await activateTestCard(app,{kind:'purchase',...otherOrder},'admin:7'),card);
     assert.equal(reviewed.paidCount,2);assert.equal(reviewed.pendingUnits,'0');
     assert.equal(reviewed.collectedUnits,'3600000');assert.equal(reviewed.owedUnits,'1600000');
+    const timeline=reviewed.rows.find(r=>r.reference===otherOrder.reference).history;
+    assert.deepEqual(timeline.map(e=>e.eventKind),['opened','review','approved','waiting_gas','test_activation','signed','attempt','collected']);
+    assert.equal(timeline.at(-1).details.creditUnits,'1600000');
+    assert.equal(timeline.at(-1).details.treasuryTxId,treasuryTx);
+    assert.equal(reviewed.rows.find(r=>r.reference===order.reference).history.filter(e=>e.eventKind==='attempt').length,3); // includes retry after unrelated outgoing transfer
+    assert.doesNotMatch(JSON.stringify(timeline),/signedSweep|treasuryAddress|signature"|customerEmail/);
+    console.log('PASS: payment event timeline');
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, manual activation and gift revenue isolation');
   }finally{
     await app.db.query('api::card-product.card-product').update({where:{slug:'virtual-card'},data:{pilotCustomerEmail:null}});
@@ -178,6 +185,8 @@ module.exports=async function testIntake(app) {
     await storeSettings.delete({key:'wallet-v1'});
     await users.delete({where:{id:recipient.id}});
     await app.db.query('api::card-activation.card-activation').deleteMany({where:{customerRef:{$in:[owner.subject,other.subject]}}});
+    const fixtures=await store.findMany({where:{customerRef:{$in:[owner.subject,other.subject]}}});
+    await app.db.query('api::payment-event.payment-event').deleteMany({where:{reference:{$in:fixtures.map(r=>r.reference)}}});
     await store.deleteMany({where:{customerRef:{$in:[owner.subject,other.subject]}}});
     await pool.deleteMany({where:{poolRef:'LIVE-FIXTURE'}});
   }

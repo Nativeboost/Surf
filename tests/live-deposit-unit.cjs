@@ -32,7 +32,10 @@ for (const scenario of cases) {
       transfers: scenario.transfers, overflow: scenario.overflow ?? false,
     }));
     const writes = [];
-    const app = { db: { query: () => ({
+    const journal=[];
+    const app = { db: { transaction: async fn=>fn(), query: uid => ({
+      findOne: async ()=>({reference:'fixture',...writes.at(-1)}),
+      create: async ({data})=>{assert.equal(uid,'api::payment-event.payment-event');journal.push(data)},
       updateMany: async ({ data }) => {
         writes.push(data);
         return { count: scenario.claimed === false ? 0 : 1 };
@@ -43,6 +46,7 @@ for (const scenario of cases) {
       openedAt: new Date(now - 60000).toISOString(),
       expiresAt: new Date(scenario.deadline ?? now).toISOString(),
     });
+    assert.deepEqual(journal.map(e=>e.eventKind),scenario.expected?[scenario.expected==='received'?'accepted':scenario.expected]:[]);
     assert.equal(lookup.mock.callCount(), scenario.claimed === false ? 0 : 1);
     assert.deepEqual(writes.slice(1).map(write => write.paymentState), scenario.expected ? [scenario.expected] : []);
     if (scenario.expected === 'received') {

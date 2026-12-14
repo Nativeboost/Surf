@@ -1,3 +1,4 @@
+import { transition } from './payment-events';
 import type { Core } from '@strapi/strapi';
 import { createHmac } from 'node:crypto';
 import { errors } from '@strapi/utils';
@@ -42,7 +43,7 @@ export async function approveOverpayment(app:Core.Strapi,reference:string,input:
   if (extra<=0n) throw reject();
   const creditUnits=String(extra), at=new Date().toISOString();
   const overpayment={creditUnits,status:'owed',actor,at,signature:stamp(app,row,actor,at,creditUnits)};
-  const {count}=await store.updateMany({where:{id:row.id,paymentState:'review',txId:t.id,transferIndex:t.index,
+  const {count}=await transition(app,row.id,'approved',{where:{id:row.id,paymentState:'review',txId:t.id,transferIndex:t.index,
     address:row.address,customerRef:row.customerRef,treasuryAddress:row.treasuryAddress,
     receivedUnits:row.receivedUnits,totalCents:row.totalCents,sweepState:{$null:true},paidAt:{$null:true},
     treasuryTxId:{$null:true},issuerState:'not_requested'},data:{overpayment,
