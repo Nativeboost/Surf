@@ -147,6 +147,20 @@ function JournalIndex() {
 }
 
 function Block({ block }) {
+  if (block.type === 'emphasis')
+    return <p>{block.text}<em>{block.em}</em></p>
+  if (block.type === 'highlight')
+    return <p>{block.text}<strong>{block.strong}</strong>{block.after}</p>
+  if (block.type === 'product-link')
+    return <p><a href="/">{block.label}</a>{block.after}</p>
+  if (block.type === 'labelled-list')
+    return (
+      <ul>
+        {block.items.map(([label, text]) => (
+          <li key={label}><strong>{label}:</strong> {text}</li>
+        ))}
+      </ul>
+    )
   if (block.type === 'quote')
     return (
       <blockquote>
@@ -214,7 +228,7 @@ function Story({ a }) {
             : 'Explainer'}
         </Pill>
         <h1>{a.title}</h1>
-        {a.standfirst && <p>{a.standfirst}</p>}
+        {a.standfirst && <p>{a.boldStandfirst ? <strong>{a.standfirst}</strong> : a.standfirst}</p>}
         <small>{a.byline}</small>
       </header>
       <img
