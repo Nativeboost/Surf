@@ -1,3 +1,4 @@
+import { events, recordEvent, transition } from './payment-events';
 import { pilotPrice } from './pilot';
 import { receivingConfig } from './receiving-wallet';
 import { invoiceQr } from './customer-invoice';
@@ -56,10 +57,11 @@ export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: R
     const history = await transferHistory(address, 0);
     if (history.overflow || history.ids.size) throw new errors.ValidationError('Receiving address needs review.');
     const now = Date.now();
-    await store.create({data:{documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,receivingAccount:first.address,treasuryAddress:destination,
+    const created=await store.create({data:{documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,receivingAccount:first.address,treasuryAddress:destination,
       customerRef:buyer.subject,customerEmail:buyer.email,productSlug:product.slug,productName:product.name,
       totalCents,openedAt:new Date(now),expiresAt:new Date(now+30*minute),nextCheckAt:new Date(now),
       paymentState:'awaiting',issuerState:'not_requested'}});
+    await recordEvent(app,created.id,'opened');
     return {reference};
   });
 }
@@ -81,16 +83,16 @@ export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
   const first = transfers[0];
   const where = {id:row.id,paymentState:{$in:['awaiting','expired']}};
   if (!first && !overflow) {
-    if (Date.parse(row.expiresAt) <= now) await store.updateMany({where,data:{paymentState:'expired'}});
+    if (row.paymentState==='awaiting' && Date.parse(row.expiresAt) <= now) await transition(app,row.id,'expired',{where:{...where,paymentState:'awaiting'},data:{paymentState:'expired'}});
     return;
   }
   const exact = !overflow && transfers.length === 1 && first.units === BigInt(row.totalCents)*10000n &&
     first.at <= Date.parse(row.expiresAt);
-  await store.updateMany({where,data:{
+  await transition(app,row.id,exact?'accepted':'review',{where,data:{
     paymentState:exact?'received':'review', issuerState:'not_requested',
     txId:first?.id, transferIndex:first?.index, receivedUnits: first?.units.toString(),
     receivedAt:exact?new Date(first.at):null, sweepState:exact?'waiting':null, nextCheckAt:exact?new Date():null,
-  }});
+  }},{overflow,transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))});
 }
 
 export async function recentLiveDeposits(app: Core.Strapi, buyer: Buyer) {
@@ -118,7 +120,7 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
 
 export function registerLiveDeposits(app: Core.Strapi) {
   app.documents.use(async (ctx,next) => {
-    if ((ctx.uid === deposits || ctx.uid === activationUid) && !['findOne','findFirst','findMany','count'].includes(ctx.action))
+    if ((ctx.uid === events || ctx.uid === deposits || ctx.uid === activationUid) && !['findOne','findFirst','findMany','count'].includes(ctx.action))
       throw new errors.ValidationError('Live deposit records are maintained by the payment service.');
     return next();
   });

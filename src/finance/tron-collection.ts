@@ -1,3 +1,4 @@
+import { recordEvent, transition } from './payment-events';
 import { allocated } from './overpayment';
 import { collectionSigner } from './receiving-wallet';
 import type { Core } from '@strapi/strapi';
@@ -63,12 +64,12 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
   if(!claim.count) return;
   const {transfers,overflow}=await mainnetTransfers(row.address,row.receivedAt,row.treasuryAddress);
   if (overflow || transfers.length>1 || (transfers.length && transfers[0].units!==BigInt(row.receivedUnits))) {
-    await store.updateMany({where,data:{paymentState:'review',sweepState:'review',nextCheckAt:null}});
+    await transition(app,row.id,'collection_review',{where,data:{paymentState:'review',sweepState:'review',nextCheckAt:null}},{overflow,transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))});
     return;
   }
   if (transfers.length===1) {
     const tx=transfers[0];
-    await store.updateMany({where,data:{paymentState:'confirmed',sweepState:'confirmed',treasuryTxId:tx.id,
+    await transition(app,row.id,'collected',{where,data:{paymentState:'confirmed',sweepState:'confirmed',treasuryTxId:tx.id,
       treasuryTransferIndex:tx.index,paidAt:new Date(tx.at),signedSweep:null,nextCheckAt:null}});
     return;
   }
@@ -93,14 +94,20 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
           funded=estimate.result?.result===true && Number.isSafeInteger(estimate.energy_used) && estimate.energy_used!>0 && available>=estimate.energy_used!;
         }
       }
-      if(!funded){await store.updateMany({where,data:{sweepState:'waiting_gas'}});return;}
+      if(!funded){if(row.sweepState!=='waiting_gas') await transition(app,row.id,'waiting_gas',{where:{...where,sweepState:'waiting'},data:{sweepState:'waiting_gas'}});return;}
       tx=await signTransfer(row,signer);
     } finally { signer.password.fill(0); }
-    const saved=await store.updateMany({where:{...where,sweepTxId:{$null:true}},data:{sweepState:'broadcast',sweepTxId:tx.txID,signedSweep:tx}});
+    const saved=await transition(app,row.id,'signed',{where:{...where,sweepTxId:{$null:true}},data:{sweepState:'broadcast',sweepTxId:tx.txID,signedSweep:tx}});
     if(!saved.count) return;
   }
   if(tx.raw_data.expiration<=Date.now()) {
-    await store.updateMany({where,data:{sweepState:'review'}});return;
+    await transition(app,row.id,'signature_expired',{where,data:{sweepState:'review'}});return;
   }
-  await request('wallet/broadcasttransaction',tx);
+  await recordEvent(app,row.id,'attempt',{attemptTx:tx.txID});
+  try {
+    await request('wallet/broadcasttransaction',tx);
+  } catch (error) {
+    await recordEvent(app,row.id,'rpc_error',{attemptTx:tx.txID});
+    throw error;
+  }
 }

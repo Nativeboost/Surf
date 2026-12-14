@@ -1,0 +1,35 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_payment_events",
+  "info": {
+    "singularName": "payment-event",
+    "pluralName": "payment-events",
+    "displayName": "Payment events"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    }
+  },
+  "attributes": {
+    "reference": {
+      "type": "string",
+      "required": true
+    },
+    "eventKind": {
+      "type": "string",
+      "required": true
+    },
+    "details": {
+      "type": "json",
+      "private": true,
+      "required": true
+    }
+  }
+}

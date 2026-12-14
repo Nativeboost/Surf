@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
 
+const labels:Record<string,string>={opened:'Счёт создан',expired:'Срок истёк',accepted:'Платёж принят',review:'На сверке',
+  approved:'Переплата согласована',waiting_gas:'Ожидание ресурсов',signed:'Перевод подписан',attempt:'Попытка отправки',
+  rpc_error:'Ошибка запроса к сети',signature_expired:'Подпись просрочена',collection_review:'Сбор на сверке',
+  collected:'Казначейство получило перевод',test_activation:'Тестовая карта активирована'};
 interface Receipt {
+  history?:{id:number;createdAt:string;eventKind:string;details:{actor?:string;reviewer?:string;attemptTx?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
   reference:string; productName:string; customerEmail:string; address:string; txId?:string; treasuryTxId?:string; sweepState?:string; treasuryAddress?:string; receivedUnits?:string;
   creditUnits?:string; reviewedBy?:string; reviewedAt?:string;
   paidAt?:string; totalCents:number; paymentState:string; canActivate:boolean; activated:boolean;
@@ -60,7 +65,18 @@ export default function LiveSales() {
       {data.rows.length ? <div className="sf-scroll"><table><thead><tr>
         {['Заказ','Кошелёк заказа','Оплата','Активация'].map(x=><th key={x}>{x}</th>)}
       </tr></thead><tbody>{data.rows.map(r=><tr key={r.reference}>
-        <td>{r.productName}<br/>{r.customerEmail}<br/><small>{r.reference}</small></td>
+        <td>{r.productName}<br/>{r.customerEmail}<br/><small>{r.reference}</small>
+          <details><summary>История операций</summary>
+            {!r.history?.length && <small>Записей пока нет. Текущие данные указаны в заказе.</small>}
+            {r.history?.map(({id,createdAt,eventKind,details:d})=>{
+              const tx=d.attemptTx || d.treasuryTxId || d.txId;
+              return <p key={id}>{new Date(createdAt).toLocaleString('ru-RU')} · {labels[eventKind] || eventKind}
+                {d.receivedUnits && <><br/>Получено по заказу {units(d.receivedUnits)} USDT</>}
+                {d.creditUnits && <> · Долг {units(d.creditUnits)} USDT</>}
+                {eventKind==='approved' && <> · {d.reviewer}</>}{d.actor && <> · {d.actor}</>}
+                {tx && <a href={'https://tronscan.org/#/transaction/'+tx} target="_blank" rel="noreferrer"> TX ↗</a>}</p>;
+            })}
+          </details></td>
         <td><code>{r.address}</code>{r.txId && <div><a href={'https://tronscan.org/#/transaction/'+r.txId}
           target="_blank" rel="noreferrer">Перевод покупателя ↗</a></div>}{r.treasuryTxId && <div><a href={'https://tronscan.org/#/transaction/'+r.treasuryTxId} target="_blank" rel="noreferrer">Поступление в казначейство ↗</a></div>}
         {r.sweepState==='waiting_gas' && <div>Нужны TRX или делегированные ресурсы на адресе заказа</div>}
