@@ -1,3 +1,4 @@
+import { allocated } from './overpayment';
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
@@ -47,7 +48,7 @@ export async function activateTestCard(app:Core.Strapi,source:Source,actor:strin
       const row = await app.db.query(depositUid).findOne({where:{reference,...(source.owner ? {customerRef:source.owner} : {})}});
       if (!row) return null;
       if (row.paymentState !== 'confirmed' || !row.paidAt || !row.txId || !row.treasuryTxId ||
-        row.receivedUnits !== String(BigInt(row.totalCents)*10000n) || !['not_requested','issuer_pending'].includes(row.issuerState))
+        !allocated(app,row) || !['not_requested','issuer_pending'].includes(row.issuerState))
         throw new errors.ValidationError('Активация доступна после подтверждения платежа по этому заказу.');
       ({customerRef,productSlug,productName}=row);
     } else {
@@ -76,14 +77,14 @@ export async function liveSales(app:Core.Strapi,page:number) {
   const grants = app.db.query(activationUid);
   const [rows,count,totals,gifts] = await Promise.all([
     payments.findMany({orderBy:{id:'desc'},limit:20,offset:(page-1)*20,
-      select:['reference','productName','customerEmail','customerRef','address','receivedUnits','totalCents','paymentState','paidAt','txId','treasuryTxId','sweepState','issuerState']}),
+      select:['reference','productName','customerEmail','customerRef','address','receivedUnits','totalCents','paymentState','paidAt','txId','treasuryTxId','sweepState','issuerState','overpayment']}),
     payments.count({}),app.db.connection(app.db.metadata.get(depositUid).tableName).where('payment_state','confirmed').whereNotNull('treasury_tx_id')
       .count({payments:'id'}).sum({cents:'total_cents'}).first(),
     grants.findMany({where:{origin:'gift'},orderBy:{id:'desc'},limit:10,select:['reference','customerRef','productName','activatedAt','activatedBy']})
   ]);
   const active = rows.length ? await grants.findMany({where:{reference:{$in:rows.map(r=>r.reference)}},select:['reference']}) : [];
   const refs = new Set(active.map(r=>r.reference));
-  return {rows:rows.map(({issuerState,...r})=>({...r,activated:refs.has(r.reference),
+  return {rows:rows.map(({issuerState,overpayment,...r})=>({...r,creditUnits:overpayment?.creditUnits,reviewedBy:overpayment?.actor,reviewedAt:overpayment?.at,activated:refs.has(r.reference),
     canActivate:r.paymentState==='confirmed' && !!r.treasuryTxId && ['not_requested','issuer_pending'].includes(issuerState) && !refs.has(r.reference)})),
     count,paidCount:Number(totals?.payments ?? 0),paidCents:Number(totals?.cents ?? 0),gifts};
 }

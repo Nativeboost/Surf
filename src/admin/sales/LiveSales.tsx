@@ -3,6 +3,7 @@ import { useFetchClient } from '@strapi/strapi/admin';
 
 interface Receipt {
   reference:string; productName:string; customerEmail:string; address:string; txId?:string; treasuryTxId?:string; sweepState?:string; treasuryAddress?:string; receivedUnits?:string;
+  creditUnits?:string; reviewedBy?:string; reviewedAt?:string;
   paidAt?:string; totalCents:number; paymentState:string; canActivate:boolean; activated:boolean;
 }
 interface Result {
@@ -52,7 +53,7 @@ export default function LiveSales() {
       <button type="button" onClick={()=>{setError('');refresh(x=>x+1);}}>Обновить</button></div>
     {error && <p role="alert">{error}</p>}
     {data && <>
-      <p>Подтверждено <strong>{usdt(data.paidCents)}</strong> · Оплаченных заказов {data.paidCount}</p>
+      <p>Выручка за выпуск <strong>{usdt(data.paidCents)}</strong> · Оплаченных заказов {data.paidCount}</p>
       {data.rows.length ? <div className="sf-scroll"><table><thead><tr>
         {['Заказ','Кошелёк заказа','Оплата','Активация'].map(x=><th key={x}>{x}</th>)}
       </tr></thead><tbody>{data.rows.map(r=><tr key={r.reference}>
@@ -62,6 +63,17 @@ export default function LiveSales() {
         {r.sweepState==='waiting_gas' && <div>Нужны TRX или делегированные ресурсы на адресе заказа</div>}
         {r.sweepState==='review' && <div>Проверьте перевод в казначейство</div>}</td>
         <td>{states[r.paymentState]} · {usdt(r.totalCents)}{r.receivedUnits && <div>Получено {units(r.receivedUnits)} USDT</div>}
+          {r.creditUnits && <div>Долг клиенту {units(r.creditUnits)} USDT<br/><small>{r.reviewedBy} · {r.reviewedAt}</small></div>}
+          {r.paymentState==='review' && !r.sweepState && !r.creditUnits && r.txId && r.receivedUnits &&
+            BigInt(r.receivedUnits)>BigInt(r.totalCents)*10000n &&
+            <button type="button" disabled={busy} onClick={()=>{
+              const extra=units(String(BigInt(r.receivedUnits!)-BigInt(r.totalCents)*10000n));
+              if (!window.confirm('Заказ '+r.reference+' · '+r.customerEmail+'\\nЗа выпуск '+usdt(r.totalCents)+
+                '. Долг клиенту '+extra+' USDT. Запустить сбор всей суммы '+units(r.receivedUnits!)+
+                ' USDT в казначейство с расходом сетевых ресурсов?')) return;
+              run(async()=>{await post('/surf-finance/live-sales/'+r.reference+'/overpayment',
+                {txId:r.txId,receivedUnits:r.receivedUnits,totalCents:r.totalCents});});
+            }}>Проверить и принять переплату</button>}
           {r.paidAt && <small>{new Date(r.paidAt).toLocaleString('ru-RU')}</small>}</td>
         <td>{r.activated ? 'Активирована · тест' : r.canActivate ? <button disabled={busy} onClick={()=>run(async()=>{
           await post('/surf-finance/live-sales/'+r.reference+'/activate',{});

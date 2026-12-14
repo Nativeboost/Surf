@@ -1,3 +1,4 @@
+import { allocated } from './overpayment';
 import { collectionSigner } from './receiving-wallet';
 import type { Core } from '@strapi/strapi';
 import { createHash } from 'node:crypto';
@@ -54,7 +55,7 @@ async function signTransfer(order:Collection,signer:{feeLimit:number;backup:Buff
 
 export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
   if (row.paymentState!=='received' || !row.treasuryAddress || row.address===row.treasuryAddress ||
-      !row.receivedAt || row.receivedUnits!==String(BigInt(row.totalCents)*10000n)) return;
+      !row.receivedAt || !allocated(app,row)) return;
   const store=app.db.query(uid);
   // Only the scheduled worker claims the time slot used for signing and broadcasting.
   const where={id:row.id,paymentState:'received'};

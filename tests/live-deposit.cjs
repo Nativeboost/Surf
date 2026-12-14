@@ -55,7 +55,7 @@ module.exports=async function testIntake(app) {
       .uint32(18).bytes(Buffer.from(head.txTrieRoot,'hex')).uint32(26).bytes(Buffer.from(head.parentHash,'hex'))
       .uint32(56).int64(head.number).uint32(74).bytes(Buffer.from(head.witness_address,'hex')).uint32(80).int32(head.version).finish();
     const blockID='000000000000012c'+createHash('sha256').update(headerBytes).digest('hex').slice(16);
-    const inboxId='a'.repeat(64);
+    let inboxId='a'.repeat(64);
     let row, showIncoming=false, showOutgoing=false,wrongSender=false, treasuryTx, signed, broadcasts=0, amount=1000000;
     global.fetch=async(url,init)=>{
       assert.equal(init.headers['x-api-key'],'fixture');
@@ -77,7 +77,7 @@ module.exports=async function testIntake(app) {
         broadcasts++;if(signed)assert.deepEqual(body,signed);signed=body;treasuryTx=body.txID;
         assert.equal(signed.raw_data.contract[0].type,'TriggerSmartContract');
         const params=signed.raw_data.contract[0].parameter.value;
-        assert.equal(params.data,'a9059cbb'+addressHex(treasury).padStart(64,'0')+'f4240'.padStart(64,'0'));
+        assert.equal(params.data,'a9059cbb'+addressHex(treasury).padStart(64,'0')+amount.toString(16).padStart(64,'0'));
         return Response.json({result:true});
       }
       if(path.endsWith('/gettransactioninfobyid')) {
@@ -135,7 +135,31 @@ module.exports=async function testIntake(app) {
     await setPilot(other.email);
     const otherOrder=await accountInvoices(app,other,'live-tron',{...input,nonce:nonce()});
     row=await store.findOne({where:otherOrder});assert.equal(row.address,(await derive(cfg.xpub,2)).address);
-    amount=2000000;await checkLiveDeposit(app,row);assert.equal((await store.findOne({where:otherOrder})).paymentState,'review');
+    inboxId='c'.repeat(64);showOutgoing=false;signed=undefined;
+    amount=2600000;await checkLiveDeposit(app,row);assert.equal((await store.findOne({where:otherOrder})).paymentState,'review');
+    const {approveOverpayment,allocated}=require('../dist/src/finance/overpayment');
+    const approve=(receivedUnits='2600000')=>approveOverpayment(app,otherOrder.reference,
+      {receivedUnits,totalCents:100,txId:inboxId},'admin:7');
+    await assert.rejects(approve('1000000'));
+    amount=2500000;await assert.rejects(approve());
+    amount=2600000;
+    assert.equal((await approve()).creditUnits,'1600000');
+    await assert.rejects(approve());
+    row=await store.findOne({where:otherOrder});
+    assert.equal(row.paymentState,'received');
+    assert.equal(allocated(app,row),true);
+    assert.equal(allocated(app,{...row,customerRef:'wrong'}),false);
+    assert.equal(allocated(app,{...row,overpayment:null}),false);
+    assert.equal((await liveSales(app,1)).paidCents,100);
+    const sweepOther=async()=>{
+      await store.update({where:otherOrder,data:{nextCheckAt:new Date(0)}});
+      await reconcileTreasury(app,await store.findOne({where:otherOrder}));
+    };
+    await sweepOther();showOutgoing=true;await sweepOther();
+    const reviewed=await liveSales(app,1);
+    assert.equal(reviewed.paidCents,200);
+    assert.equal(reviewed.rows.find(r=>r.reference===otherOrder.reference).creditUnits,'1600000');
+    assert.ok(await activateTestCard(app,{kind:'purchase',...otherOrder},'admin:7'));
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, manual activation and gift revenue isolation');
   }finally{
     await app.db.query('api::card-product.card-product').update({where:{slug:'virtual-card'},data:{pilotCustomerEmail:null}});
