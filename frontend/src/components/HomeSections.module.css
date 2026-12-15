@@ -1625,7 +1625,7 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'copy' 'actions' 'benefits' 'art';
     gap: 0;
-    padding: 18px 20px 28px;
+    padding: 18px var(--mobile-gutter) 28px;
   }
   .hero__title, .hero:has(> .hero__visual) .hero__title {
     margin-top: 16px;
@@ -1644,7 +1644,7 @@
   .hero > .hero__visual, .hero > .hero__composite { width: min(100%, 520px); margin: 28px auto 0; }
 
   .business, .flow, .exchange, .pricing__cards, .fees, .steps, .comparison, .faq, .brandStrip, .cta {
-    width: calc(100% - 40px);
+    width: calc(100% - 2 * var(--mobile-gutter));
   }
   .business__grid, .business__featureGrid, .flow__cards, .exchange, .pricing__cards {
     grid-template-columns: minmax(0, 1fr);
@@ -1685,7 +1685,7 @@
   .steps__list { margin-top: 12px; }
   .brandStrip picture:has(source) { max-width: 390px; margin: auto; }
   .reviews__title { font-size: 27px; line-height: 1.15; }
-  .reviews__track { padding-inline: 20px; gap: 12px; }
+  .reviews__track { padding-inline: var(--mobile-gutter); gap: 12px; }
   .reviews__rating { gap: 8px; margin-inline: 16px; font-size: 12px; }
   .cta__box { min-height: 232px; padding: 28px 16px; }
   .cta__actions { gap: 8px; }
@@ -1810,9 +1810,21 @@
 
 
 
+  .flowCard {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 12px;
+    align-items: center;
+    padding: 20px;
+  }
+  .flowCard__iconImg { width: 48px; height: 48px; }
+  .flowCard__title { margin: 0; line-height: 1.2; }
+  .flowCard__description { grid-column: 1 / -1; margin: 0; }
+
   .fees__tableWrap {
     width: 100%;
-    overflow: visible;
+    overflow: hidden;
+    border-radius: 18px;
   }
 
   .fees__table {
@@ -1826,10 +1838,14 @@
     width: 100%;
   }
 
-  .fees__table thead tr {
+  .fees__table tr {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    align-items: center;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .fees__table thead tr {
+    background: #f7f8fb;
+    border-bottom: 1px solid var(--color-border-soft);
   }
 
   .fees__table thead th:first-child {
@@ -1837,16 +1853,23 @@
   }
 
   .fees__table thead th {
-    padding: 12px 6px;
-    font-size: 11px;
+    display: grid;
+    place-items: center;
+    background: transparent;
+    border: 0;
+    padding: 12px 3px;
+    letter-spacing: .04em;
+    text-wrap: balance;
+    font-size: clamp(10px, 2.8vw, 11px);
     line-height: 1.3;
   }
 
-  .fees__table tbody tr {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
+  .fees__table tbody tr:not(:last-child) {
     border-bottom: 1px solid var(--color-border-soft);
   }
+
+  .fees__strike { display: block; margin: 0; font-size: 12px; line-height: 16px; }
+  .fees__check { vertical-align: middle; }
 
   .fees__table tbody th {
     grid-column: 1 / -1;
@@ -1858,7 +1881,11 @@
   }
 
   .fees__table tbody td {
-    padding: 4px 6px 14px;
+    min-width: 0;
+    align-self: end;
+    padding: 4px 2px 14px;
+    font-variant-numeric: tabular-nums;
+    line-height: 22px;
     border-bottom: none;
     font-size: 14px;
   }

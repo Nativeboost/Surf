@@ -350,8 +350,8 @@
     height: var(--visible-height, 100dvh);
     box-sizing: border-box;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
-             max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    padding: max(12px, env(safe-area-inset-top)) max(16.8px, env(safe-area-inset-right))
+             max(12px, env(safe-area-inset-bottom)) max(16.8px, env(safe-area-inset-left));
   }
   .modal {
     width: min(440px, 100%);

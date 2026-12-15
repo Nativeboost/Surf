@@ -82,6 +82,7 @@
 
   --container-max: 1440px;
   --container-padding: 120px;
+  --mobile-gutter: 21px;
 
   /* ---------- Radius ---------- */
   --radius-sm: 12px;
