@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import styles from './CardsForIGamingPage.module.css'
 import Icon from '../components/Icon.jsx'
 import ServiceFan from '../components/ServiceFan.jsx'
@@ -15,17 +16,25 @@ import {
   CTASection,
 } from '../components/HomeSections.jsx'
 
+// Keep links on the published site even when the landing page is previewed.
 const guides = [
-  { title: 'About Us', href: '/about-us' },
-  { title: 'How to add a card to Google Wallet', href: '/blog/how-to-add-a-card-to-google-wallet/' },
+  { title: 'About Us', href: 'https://surf.cards/about-us' },
+  { title: 'How to add a card to Google Wallet', href: 'https://surf.cards/blog/how-to-add-a-card-to-google-wallet/' },
   {
     title: 'The crypto security race is changing. Surf\u00a0Card should keep up.',
-    href: '/blog/crypto-security-the-weak-link-is-not-always-the-chain/',
+    href: 'https://surf.cards/blog/crypto-security-the-weak-link-is-not-always-the-chain/',
   },
-  { title: 'How to add a card to Apple Wallet', href: '/blog/how-to-add-a-card-to-apple-wallet/' },
+  { title: 'How to add a card to Apple Wallet', href: 'https://surf.cards/blog/how-to-add-a-card-to-apple-wallet/' },
 ]
 
 export default function CardsForIGamingPage() {
+  useEffect(() => {
+    // On direct visits the browser can resolve the fragment before React mounts.
+    if (window.location.hash === '#gaming-guides') {
+      document.getElementById('gaming-guides')?.scrollIntoView({ behavior: 'instant' })
+    }
+  }, [])
+
   return (
     <>
       <Navbar />

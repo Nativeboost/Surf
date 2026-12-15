@@ -101,6 +101,7 @@ def check_public_waves(page):
 
 def check_gaming_guides(page):
     guides = page.get_by_role('region', name='Guides & News')
+    expect(guides.get_by_role('heading', name='Guides & News')).to_be_in_viewport()
     links = guides.get_by_role('link')
     paths = ('/about-us', '/blog/how-to-add-a-card-to-google-wallet/',
              '/blog/crypto-security-the-weak-link-is-not-always-the-chain/',
@@ -109,7 +110,7 @@ def check_gaming_guides(page):
     expect(links.first).to_have_accessible_name('About Us')
     for index, path in enumerate(paths):
         link = links.nth(index)
-        expect(link).to_have_attribute('href', path)
+        expect(link).to_have_attribute('href', origin + path)
         title = link.inner_text()
         link.click()
         expect(page).to_have_url(origin + path)
@@ -299,7 +300,7 @@ def check(browser, width, height):
 
     context.route('**/*', serve)
     check_public_waves(page)
-    page.goto(origin + '/cards-for-igaming')
+    page.goto(origin + '/cards-for-igaming#gaming-guides')
     check_gaming_guides(page)
     tiles = page.locator('#supported-sites button:visible')
     expect(tiles).to_have_count(18)

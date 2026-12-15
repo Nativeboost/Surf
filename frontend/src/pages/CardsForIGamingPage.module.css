@@ -1,7 +1,7 @@
 .hero picture { mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent), linear-gradient(to bottom, transparent, black 8%, black 93%, transparent); mask-composite: intersect; }
 .hero picture img { display: block; width: 100%; height: auto; }
 .guides { width: min(1040px, calc(100% - 40px)); margin: 0 auto; padding: clamp(32px, 5vw, 76px) 0; }
-.guides h2 { margin: 0 0 24px; text-align: center; font-size: clamp(28px, 3vw, 40px); letter-spacing: -.04em; }
+.guides h2 { margin: 0 0 24px; scroll-margin-top: 32px; text-align: center; font-size: clamp(28px, 3vw, 40px); letter-spacing: -.04em; }
 .guides div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
 .guides a { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--color-border); text-wrap: balance; }
 .guideArrow { flex: none; margin-right: 4px; color: var(--color-muted); transform: rotate(-45deg); }
