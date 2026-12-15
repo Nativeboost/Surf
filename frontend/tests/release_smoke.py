@@ -20,6 +20,7 @@ invoice = dict(reference=reference, productName='Virtual Card', quantity=1, tota
 
 def check_card_plans(page):
     plans = page.locator('#pricing article')
+    expect(page.locator('#pricing article > [inert][aria-hidden="true"]')).to_have_count(3)
     expect(plans.locator('h3')).to_have_text(['Flex', 'Business', 'Physical Crypto Card'])
     expect(plans.first).not_to_contain_text('Apple Pay')
     expect(plans.nth(1)).to_contain_text('Apple Pay & Google Pay')
@@ -53,6 +54,7 @@ def check_responsive_storefront(page):
         page.get_by_role('link', name='About Us', exact=True).click()
         expect(page).to_have_url(origin + '/about-us')
         expect(page.get_by_role('heading', level=1)).to_contain_text('cryptocurrency payments')
+        check_card_plans(page)
         page.get_by_role('link', name='See plans', exact=True).click()
         expect(page.get_by_role('heading', level=1)).to_have_text('Choose Your Card')
         check_card_plans(page)
@@ -95,6 +97,42 @@ def check_public_waves(page):
                     break
             else:
                 raise AssertionError(f'Wave stayed still at {path} {heading}')
+
+
+def check_gaming_guides(page):
+    guides = page.get_by_role('region', name='Guides & News')
+    expect(guides.get_by_role('heading', name='Guides & News')).to_be_in_viewport()
+    links = guides.get_by_role('link')
+    paths = ('/blog/how-to-top-up-your-account/', '/blog/how-to-add-a-card-to-google-wallet/',
+             '/blog/crypto-security-the-weak-link-is-not-always-the-chain/',
+             '/blog/how-to-add-a-card-to-apple-wallet/')
+    expect(links).to_have_count(len(paths))
+    expect(links.first).to_have_accessible_name('How to top up your account')
+    expect(links.nth(2)).to_have_accessible_name('The crypto security race is changing')
+    for index, path in enumerate(paths):
+        link = links.nth(index)
+        expect(link).to_have_attribute('href', path if index == 0 else origin + path)
+        title = link.inner_text()
+        link.click()
+        expect(page).to_have_url(origin + path)
+        heading = page.get_by_role('heading', level=1)
+        if index == 2:
+            expect(heading).to_contain_text(title)
+        else:
+            expect(heading).to_have_text(title)
+        if index == 0:
+            expect(page.locator('.journal-story tbody td:first-child')).to_have_text([
+                'TRON', 'BNB Smart Chain', 'Ethereum', 'Polygon', 'Solana',
+            ])
+            expect(page.locator('.journal-story aside')).to_contain_text('simulated')
+            page.locator('.journal-back').click()
+            feature = page.locator('.journal-feature')
+            expect(feature.get_by_role('heading')).to_have_text(title)
+            expect(feature).to_have_attribute('href', path.rstrip('/'))
+            page.go_back()
+            expect(heading).to_have_text(title)
+        page.go_back()
+        expect(guides).to_be_visible()
 
 
 def check_mobile_dock(page):
@@ -176,8 +214,23 @@ def check(browser, width, height):
             if url.path == '/api/auth/email-code/request':
                 calls.append('request-code')
                 assert body == {'email': email}
+                field = page.get_by_role('dialog').get_by_label('Verification code')
+                expect(field).to_be_focused()
+                expect(field).to_be_editable()
+                login = page.get_by_role('dialog').get_by_role('button', name='Log in')
+                expect(login).to_be_disabled()
                 if calls.count('request-code') == 1:
-                    expect(page.get_by_role('dialog').get_by_label('Email', exact=True)).not_to_be_editable()
+                    return reply({'code': 'mail_unavailable'}, 503)
+                if calls.count('request-code') == 2:
+                    # Simulate an AutoFill suggestion arriving before the API returns.
+                    field.evaluate("""el => {
+                        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+                        setValue.call(el, '012345')
+                        el.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertReplacementText'}))
+                    }""")
+                    expect(field).to_have_value('012345')
+                    expect(login).to_be_disabled()
+                    field.evaluate('el => el.form.requestSubmit()')
                 return reply({'challenge': challenge})
             if url.path == '/api/auth/email-code/verify':
                 assert body['challenge'] == challenge and body['email'] == email
@@ -206,7 +259,7 @@ def check(browser, width, height):
             if url.path == '/api/users/me' and signed_in:
                 return reply({'id': 7, 'email': email})
             return reply({}, 404)
-        if url.hostname != 'surf.cards':
+        if url.hostname not in ('surf.cards', 'pr-test.surfcard.pages.dev'):
             return route.abort()
         if url.path.startswith('/dashboard/account-api/'):
             action = url.path.split('/')[-1]
@@ -273,8 +326,19 @@ def check(browser, width, height):
         return route.fulfill(path=path)
 
     context.route('**/*', serve)
+    # Test both origins on the local bundle, with all API calls intercepted.
+    for entry, destination in (
+        ('/login?email=ignored&next=other', '/login'),
+        ('/register', '/register'),
+        ('/dashboard/email-code?next=cards', '/login?next=cards'),
+    ):
+        page.goto('https://pr-test.surfcard.pages.dev' + entry)
+        expect(page).to_have_url(origin + destination)
+        expect(page.get_by_role('dialog').get_by_label('Email', exact=True)).to_be_visible()
+    assert calls.count('request-code') == 0
     check_public_waves(page)
-    page.goto(origin + '/cards-for-igaming')
+    page.goto(origin + '/cards-for-igaming#gaming-guides')
+    check_gaming_guides(page)
     tiles = page.locator('#supported-sites button:visible')
     expect(tiles).to_have_count(18)
     logo = tiles.first
@@ -318,10 +382,26 @@ def check(browser, width, height):
         page.emulate_media(reduced_motion='reduce')
         expect(submit).to_have_css('transform', 'none')
         page.emulate_media(reduced_motion='no-preference')
-    submit.evaluate('(button) => { button.form.requestSubmit(); button.form.requestSubmit() }')
-    expect(dialog.get_by_label('Verification code')).to_be_visible()
+    submit.click()
+    expect(dialog.get_by_role('alert')).to_contain_text('Email is temporarily unavailable')
+    expect(dialog.get_by_label('Email', exact=True)).to_have_value(email)
+    assert page.evaluate("!sessionStorage.getItem('surf.email-code.pending.v1')")
+    # Capture focus before the user's submit event finishes, not after a network turn.
+    page.evaluate("""() => document.addEventListener('submit', () => {
+        window.focusOnSubmit = document.activeElement
+    }, {once: true})""")
+    submit.click()
+    otp = dialog.get_by_label('Verification code')
+    expect(dialog.get_by_role('button', name='Log in')).to_be_enabled()
+    assert otp.evaluate('el => el === window.focusOnSubmit')
+    expect(otp).to_be_focused()
+    expect(otp).to_have_attribute('autocomplete', 'one-time-code')
+    expect(otp).to_have_attribute('inputmode', 'numeric')
+    expect(otp).to_have_css('opacity', '1')
+    expect(otp).to_have_value('012345')
+    assert calls.count('verify-code') == 0
     expect(dialog.get_by_text(email, exact=True)).to_be_visible()
-    assert calls.count('request-code') == 1
+    assert calls.count('request-code') == 2
     page.reload()
     expect(dialog.get_by_text(email, exact=True)).to_be_visible()
     code = dialog.get_by_label('Verification code')
@@ -345,7 +425,7 @@ def check(browser, width, height):
     expire_code = False
     dialog.get_by_role('button', name='Resend code').click()
     expect(dialog.get_by_label('Verification code')).to_have_value('')
-    code.focus()
+    expect(code).to_be_focused()
     page.keyboard.insert_text('748 291')
     expect(code).to_have_value('748291')
     fail_restore = True

@@ -318,14 +318,29 @@
 }
 
 .codeFields { position: relative; }
-.codeFields > span { display: grid; place-items: center; }
+/* Keep a single native input for AutoFill. The six cells only render its value. */
+.codeFields > span { display: grid; place-items: center; pointer-events: none; }
 .codeEntry {
   position: absolute;
   inset: 0;
   width: 100%;
-  opacity: 0;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  outline: none;
+  appearance: none;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
   cursor: text;
 }
+.codeEntry:-webkit-autofill {
+  -webkit-text-fill-color: transparent;
+  z-index: 0;
+}
+.codeFields:has(.codeEntry:-webkit-autofill) > span { z-index: 1; }
 .changeEmail {appearance:none;background:transparent;border:0;padding:6px 12px;min-height:40px;margin:0;cursor:pointer}
 .changeEmail:disabled {color:#73778a;cursor:default}
 @media (max-width: 767px) {

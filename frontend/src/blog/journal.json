@@ -2,6 +2,7 @@
   "index": [
     {
       "items": [
+        "how-to-top-up-your-account",
         "how-to-add-a-card-to-apple-wallet",
         "from-euros-to-stablecoins-follow-the-whole-journey",
         "corporate-bitcoin-treasuries-beyond-the-headline-balance",
@@ -9,12 +10,14 @@
         "big-card-purchases-and-everyday-reliability",
         "the-crypto-neobank-is-already-a-stack"
       ],
-      "lead": "Set up Apple Pay on your iPhone, then confirm the card is ready before your first tap.",
+      "lead": "Check your card credit after fees and compare five networks for USDT and USDC transfers.",
       "summaries": [
+        "Set up Apple Pay on your iPhone, then confirm the card is ready before your first tap.",
         "The quoted token price is only one part of the cost of moving money.",
         "A large holding tells you little without the liabilities and liquidity behind it.",
         "A proposed protocol connects onchain assets with a different kind of credit process.",
-        "The largest transaction makes a good story. Consistent small payments build the product."
+        "The largest transaction makes a good story. Consistent small payments build the product.",
+        "Storage, spending, yield and borrowing often come from different providers."
       ]
     },
     {
@@ -87,6 +90,103 @@
     }
   ],
   "articles": [
+    {
+      "slug": "how-to-top-up-your-account",
+      "title": "How to top up your account",
+      "standfirst": "Check how much reaches your card after fees and learn to match USDT or USDC to the right network before you send.",
+      "byline": "Surf Card Editorial  ·  2 min read",
+      "label": "TOP-UPS",
+      "category": "Payments",
+      "cover": "/images/journal/top-up.webp",
+      "notice": "The current Surf Card pilot uses simulated USDT in Add money. You can try the steps below without sending crypto. Never send funds to a test address or reuse the invoice you paid to get your card.",
+      "sections": [
+        {
+          "type": "section",
+          "title": "Start in Add money",
+          "blocks": [
+            {
+              "type": "ol",
+              "items": [
+                "Open Add money in your dashboard. If you have more than one card, choose the active card you want to fund.",
+                "Enter the amount in USDT. Check the name and current balance of the selected card.",
+                "Check “Top up fee” to see the cost and “Credit to card” to see how much your balance will increase.",
+                "Tap “Confirm simulated top up”. Check your new balance and look for “Top up” in your card history."
+              ]
+            },
+            {
+              "type": "highlight",
+              "text": "On a simulated top-up of 100 USDT with a 3% fee, you pay $3 and your balance increases by ",
+              "strong": "$97",
+              "after": ". Check the fee shown for your own card before you confirm."
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Match the token and the network",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "USDT and USDC are different tokens. Both can travel over several networks. Say you want to deposit USDC on Solana, but your exchange only offers USDC on Ethereum. The token matches, yet the network differs. Stop and look for an option both sides support."
+            },
+            {
+              "type": "paragraph",
+              "text": "Use this table to read the network labels in your wallet or exchange. Availability depends on the deposit options shown for your card in Add money."
+            },
+            {
+              "type": "table",
+              "rows": [
+                [
+                  "Network",
+                  "What to check in your wallet"
+                ],
+                [
+                  "TRON",
+                  "For USDT on TRON, look for TRC-20. Circle has ended support for USDC on TRON."
+                ],
+                [
+                  "BNB Smart Chain",
+                  "Look for BSC or BEP-20. Check that the deposit accepts the exact version of USDT or USDC you hold."
+                ],
+                [
+                  "Ethereum",
+                  "For USDT or USDC on Ethereum, choose Ethereum (ERC-20). Other networks can use the same address format."
+                ],
+                [
+                  "Polygon",
+                  "Choose Polygon PoS. If the deposit requires native USDC, skip USDC.e, the bridged version."
+                ],
+                [
+                  "Solana",
+                  "Look for Solana or SPL alongside the selected token. Check that the withdrawal screen still shows USDT or USDC."
+                ]
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Before you send from a wallet or exchange",
+          "blocks": [
+            {
+              "type": "highlight",
+              "text": "Proceed only if Add money shows ",
+              "strong": "live deposit instructions for your selected card",
+              "after": ". If you see a simulation, a testnet or no deposit address, stop here."
+            },
+            {
+              "type": "ol",
+              "items": [
+                "Choose the token and network in Add money. Copy the deposit address from that screen and check any minimum amount or expiry time.",
+                "Open Send or Withdraw in your wallet or exchange. Match the token and network, paste the address and compare it with the original.",
+                "Check how much will arrive after withdrawal fees. If the amount meets the deposit requirements and every detail matches, confirm once.",
+                "Save the transaction ID and check your card history. If a transfer is pending, do not send it again. If it shows as confirmed but your balance has not changed, contact Surf Card support with the transaction ID and network."
+              ]
+            }
+          ]
+        }
+      ]
+    },
     {
       "slug": "stablecoins-are-changing-how-card-payments-settle",
       "title": "Stablecoins are changing how card payments settle",
