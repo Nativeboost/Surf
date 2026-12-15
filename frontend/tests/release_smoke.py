@@ -202,8 +202,23 @@ def check(browser, width, height):
             if url.path == '/api/auth/email-code/request':
                 calls.append('request-code')
                 assert body == {'email': email}
+                field = page.get_by_role('dialog').get_by_label('Verification code')
+                expect(field).to_be_focused()
+                expect(field).to_be_editable()
+                login = page.get_by_role('dialog').get_by_role('button', name='Log in')
+                expect(login).to_be_disabled()
                 if calls.count('request-code') == 1:
-                    expect(page.get_by_role('dialog').get_by_label('Email', exact=True)).not_to_be_editable()
+                    return reply({'code': 'mail_unavailable'}, 503)
+                if calls.count('request-code') == 2:
+                    # Simulate an AutoFill suggestion arriving before the API returns.
+                    field.evaluate("""el => {
+                        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+                        setValue.call(el, '012345')
+                        el.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertReplacementText'}))
+                    }""")
+                    expect(field).to_have_value('012345')
+                    expect(login).to_be_disabled()
+                    field.evaluate('el => el.form.requestSubmit()')
                 return reply({'challenge': challenge})
             if url.path == '/api/auth/email-code/verify':
                 assert body['challenge'] == challenge and body['email'] == email
@@ -355,23 +370,26 @@ def check(browser, width, height):
         page.emulate_media(reduced_motion='reduce')
         expect(submit).to_have_css('transform', 'none')
         page.emulate_media(reduced_motion='no-preference')
-    submit.evaluate('(button) => { button.form.requestSubmit(); button.form.requestSubmit() }')
-    expect(dialog.get_by_label('Verification code')).to_be_visible()
+    submit.click()
+    expect(dialog.get_by_role('alert')).to_contain_text('Email is temporarily unavailable')
+    expect(dialog.get_by_label('Email', exact=True)).to_have_value(email)
+    assert page.evaluate("!sessionStorage.getItem('surf.email-code.pending.v1')")
+    # Capture focus before the user's submit event finishes, not after a network turn.
+    page.evaluate("""() => document.addEventListener('submit', () => {
+        window.focusOnSubmit = document.activeElement
+    }, {once: true})""")
+    submit.click()
     otp = dialog.get_by_label('Verification code')
+    expect(dialog.get_by_role('button', name='Log in')).to_be_enabled()
+    assert otp.evaluate('el => el === window.focusOnSubmit')
     expect(otp).to_be_focused()
     expect(otp).to_have_attribute('autocomplete', 'one-time-code')
     expect(otp).to_have_attribute('inputmode', 'numeric')
     expect(otp).to_have_css('opacity', '1')
-    otp.evaluate("""el => {
-        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
-        setValue.call(el, '012345')
-        el.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertReplacementText'}))
-    }""")
     expect(otp).to_have_value('012345')
-    expect(dialog.get_by_role('button', name='Log in')).to_be_enabled()
     assert calls.count('verify-code') == 0
     expect(dialog.get_by_text(email, exact=True)).to_be_visible()
-    assert calls.count('request-code') == 1
+    assert calls.count('request-code') == 2
     page.reload()
     expect(dialog.get_by_text(email, exact=True)).to_be_visible()
     code = dialog.get_by_label('Verification code')

@@ -53,8 +53,8 @@ const middleware: Core.MiddlewareFactory =
             await sendLifecycleMail(strapi, {
               to,
               subject: 'Your Surf Card sign-in code',
-              html: template.replace('{{code}}', code).replace('{{expiry}}', expiry),
-              text: 'Your Surf Card sign-in code is ' + code + '. Valid until ' + expiry +
+              html: template.replace(/\{\{code\}\}/g, code).replace('{{expiry}}', expiry),
+              text: code + ' is your Surf Card verification code. Never share it with anyone. Valid until ' + expiry +
                 '. Use this code in any Surf Card sign-in tab opened for this email. If you did not request it, you can ignore this email.',
             }, 'sign-in');
           },
