@@ -1,8 +1,19 @@
+import { useEffect, useRef, useState } from 'react'
 import { cardOptions, usd } from '../cardPlans.js'
-import { highlightPlan } from './planHighlight.js'
-import { useState } from 'react'
+import { enableMotion } from './homeMotion.js'
 import Icon from './Icon.jsx'
 import styles from './HomeSections.module.css'
+
+function useSectionMotion(effect) {
+  const sectionRef = useRef(null)
+  useEffect(() => {
+    const section = sectionRef.current
+    if (!section || !window.ResizeObserver || !window.matchMedia) return
+    const motion = enableMotion(section, effect)
+    return () => motion.destroy()
+  }, [effect])
+  return sectionRef
+}
 
 function SectionLabel({ children }) {
   return (
@@ -165,8 +176,9 @@ function FeatureCard({ feature }) {
 }
 
 function BusinessSection() {
+  const sectionRef = useSectionMotion('center')
   return (
-    <section className={styles.business} id="built-for-business" aria-labelledby="business-title">
+    <section ref={sectionRef} className={styles.business} id="built-for-business" aria-labelledby="business-title">
       <div className={styles.business__grid}>
         <article className={styles.business__lead}>
           <SectionLabel>Global infrastructure</SectionLabel>
@@ -307,7 +319,7 @@ function PricingImage({ variant, title }) {
 
 function PricingCard({ card }) {
   return (
-    <article data-plan={card.id} onPointerMove={highlightPlan} className={`${styles.pricingCard} ${styles[`pricingCard--${card.id}`]}`}>
+    <article data-plan={card.id} className={`${styles.pricingCard} ${styles[`pricingCard--${card.id}`]}`}>
       <div className={styles.pricingCard__visual}>
         {card.id !== 'physical' ? <img className={styles.pricingCard__orb} src="/images/pricing-gradient-orb.png" alt="" /> : null}
         <PricingImage variant={card.id} title={card.title} />
@@ -334,9 +346,10 @@ function PricingCard({ card }) {
 }
 
 function PricingSection({ standalone = false }) {
+  const sectionRef = useSectionMotion('plan-wave')
   const Heading = standalone ? 'h1' : 'h2'
   return (
-    <section className={styles.pricing} id="pricing" aria-labelledby="pricing-title">
+    <section ref={sectionRef} className={styles.pricing} id="pricing" aria-labelledby="pricing-title">
       <img className={styles.pricing__backdrop} src="/images/pricing-backdrop.png" alt="" />
       <div className={styles.pricing__intro}>
         <SectionLabel>Pricing</SectionLabel>

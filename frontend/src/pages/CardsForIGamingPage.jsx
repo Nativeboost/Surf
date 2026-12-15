@@ -14,6 +14,16 @@ import {
   CTASection,
 } from '../components/HomeSections.jsx'
 
+const guides = [
+  { title: 'About Us', href: '/about-us' },
+  { title: 'How to add a card to Google Wallet', href: '/blog/how-to-add-a-card-to-google-wallet/' },
+  {
+    title: 'The crypto security race is changing. Surf Card should keep up.',
+    href: '/blog/crypto-security-the-weak-link-is-not-always-the-chain/',
+  },
+  { title: 'How to add a card to Apple Wallet', href: '/blog/how-to-add-a-card-to-apple-wallet/' },
+]
+
 export default function CardsForIGamingPage() {
   return (
     <>
@@ -45,12 +55,14 @@ export default function CardsForIGamingPage() {
         <ReviewsSection />
         <FAQSection />
         <section className={styles.guides} aria-labelledby="gaming-guides">
-          <h2 id="gaming-guides">Guides</h2>
+          <h2 id="gaming-guides">Guides &amp; News</h2>
           <div>
-            <a href="/virtual-card">What is the Flex card?<span aria-hidden="true">↗</span></a>
-            <a href="#how-it-works">How to use a Surf Card<span aria-hidden="true">↗</span></a>
-            <a href="#supported-sites">Explore gaming platforms<span aria-hidden="true">↗</span></a>
-            <a href="#fees">Card fees and limits<span aria-hidden="true">↗</span></a>
+            {guides.map(({ title, href }) => (
+              <a key={href} href={href}>
+                <span>{title}</span>
+                <span aria-hidden="true">↗</span>
+              </a>
+            ))}
           </div>
         </section>
         <CTASection />

@@ -20,6 +20,7 @@ invoice = dict(reference=reference, productName='Virtual Card', quantity=1, tota
 
 def check_card_plans(page):
     plans = page.locator('#pricing article')
+    expect(page.locator('#pricing article > [inert][aria-hidden="true"]')).to_have_count(3)
     expect(plans.locator('h3')).to_have_text(['Flex', 'Business', 'Physical Crypto Card'])
     expect(plans.first).not_to_contain_text('Apple Pay')
     expect(plans.nth(1)).to_contain_text('Apple Pay & Google Pay')
@@ -53,6 +54,7 @@ def check_responsive_storefront(page):
         page.get_by_role('link', name='About Us', exact=True).click()
         expect(page).to_have_url(origin + '/about-us')
         expect(page.get_by_role('heading', level=1)).to_contain_text('cryptocurrency payments')
+        check_card_plans(page)
         page.get_by_role('link', name='See plans', exact=True).click()
         expect(page.get_by_role('heading', level=1)).to_have_text('Choose Your Card')
         check_card_plans(page)
@@ -95,6 +97,29 @@ def check_public_waves(page):
                     break
             else:
                 raise AssertionError(f'Wave stayed still at {path} {heading}')
+
+
+def check_gaming_guides(page):
+    guides = page.get_by_role('region', name='Guides & News')
+    links = guides.get_by_role('link')
+    paths = ('/about-us', '/blog/how-to-add-a-card-to-google-wallet/',
+             '/blog/crypto-security-the-weak-link-is-not-always-the-chain/',
+             '/blog/how-to-add-a-card-to-apple-wallet/')
+    expect(links).to_have_count(len(paths))
+    expect(links.first).to_have_accessible_name('About Us')
+    for index, path in enumerate(paths):
+        link = links.nth(index)
+        expect(link).to_have_attribute('href', path)
+        title = link.locator('span').first.inner_text()
+        heading = page.get_by_role('heading', level=1)
+        link.click()
+        expect(page).to_have_url(origin + path)
+        if path == '/about-us':
+            expect(heading).to_contain_text('cryptocurrency payments')
+        else:
+            expect(heading).to_have_text(title)
+        page.go_back()
+        expect(guides).to_be_visible()
 
 
 def check_mobile_dock(page):
@@ -275,6 +300,7 @@ def check(browser, width, height):
     context.route('**/*', serve)
     check_public_waves(page)
     page.goto(origin + '/cards-for-igaming')
+    check_gaming_guides(page)
     tiles = page.locator('#supported-sites button:visible')
     expect(tiles).to_have_count(18)
     logo = tiles.first
