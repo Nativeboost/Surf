@@ -649,6 +649,46 @@ def check(browser, width, height):
     context.close()
     print(f'{width}×{height}: OTP, retry after expiry or interruption, account refresh, logout, cards and simulated funding passed')
 
+def check_live_mobile(browser):
+    # Fresh context with no route interception, credentials or form submissions.
+    context = browser.new_context(is_mobile=True, has_touch=True, reduced_motion='reduce')
+    page = context.new_page()
+    for width in (320, 375, 390, 430):
+        page.set_viewport_size({'width':width, 'height':844})
+        for path in ('/', '/about-us', '/pricing', '/cards-for-igaming', '/virtual-card', '/blog/'):
+            response = page.goto(origin + path, wait_until='domcontentloaded')
+            assert response.ok, (path, response.status)
+            expect(page.locator('h1').first).to_be_visible()
+            page.evaluate('document.fonts.ready')
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, path)
+            if path == '/':
+                market = page.locator('#markets').bounding_box()
+                assert abs(market['x'] - 21) < 1 and abs(market['width'] - width + 42) < 1, market
+            results = page.evaluate("""
+              () => {
+                const rect = el => el.getBoundingClientRect()
+                const center = el => rect(el).top + rect(el).height / 2
+                const cards = [...document.querySelectorAll('section[aria-labelledby="flow-title"] article')]
+                const heads = [...document.querySelectorAll('#fees thead th')].slice(1).map(rect)
+                const rows = [...document.querySelectorAll('#fees tbody tr')]
+                const fees = document.querySelector('#fees')
+                return {
+                  cards: cards.length, rows: rows.length, gutter: fees && rect(fees).left,
+                  aligned: cards.every(c => Math.abs(center(c.querySelector('img')) - center(c.querySelector('h3'))) < 1),
+                  header: !fees || heads.length === 3 && heads.every(h => h.height === heads[0].height),
+                  columns: rows.every(row => [...row.querySelectorAll('td')].every((td,i) =>
+                    Math.abs(rect(td).x - heads[i].x) < 1 && td.scrollWidth <= td.clientWidth + 1))
+                }
+              }
+            """)
+            print('LIVE', width, page.url, results, flush=True)
+            assert results['aligned'] and results['header'] and results['columns']
+            if path == '/':
+                assert results['cards'] and results['rows']
+            if results['rows']:
+                assert abs(results['gutter'] - 21) < 1
+    context.close()
+
 if __name__ == '__main__':
     from portfolio_cache import check_cache
     with sync_playwright() as pw:
@@ -656,4 +696,5 @@ if __name__ == '__main__':
         for viewport in [(1366, 768), (390, 844)]:
             check(browser, *viewport)
             check_cache(browser, dist, origin, viewport[0])
+        check_live_mobile(browser)
         browser.close()
