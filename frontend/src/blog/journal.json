@@ -1895,8 +1895,8 @@
     },
     {
       "slug": "crypto-security-the-weak-link-is-not-always-the-chain",
-      "title": "Crypto security: the weak link is not always the chain",
-      "standfirst": "Credentials, devices and operating processes can fail before consensus does.",
+      "title": "The crypto security race is changing. Surf Card should keep up.",
+      "standfirst": "Quantum computers aren’t breaking crypto today. But the industry is already preparing for the day they could change how digital security works.",
       "byline": "Surf Card Editorial  ·  3 min read",
       "label": "SECURITY",
       "category": "Crypto",
@@ -1904,66 +1904,133 @@
       "sections": [
         {
           "type": "section",
-          "title": "Different failures share a headline",
+          "title": "",
           "blocks": [
             {
-              "type": "paragraph",
-              "text": "The broad label hack can cover compromised credentials, bridge controls, vulnerable code and manipulation of external data. Distinguishing the mechanism is the first step toward a useful response."
+              "type": "emphasis",
+              "text": "Crypto security often gets reduced to a single question: ",
+              "em": "Is the blockchain safe?"
             },
             {
-              "type": "quote",
-              "text": "“Most major crypto losses happen around keys, permissions, and bridges — not bugs in the base blockchain.”",
-              "source": "Security Operations"
+              "type": "paragraph",
+              "text": "That question matters. It just isn’t the whole story."
+            },
+            {
+              "type": "paragraph",
+              "text": "A crypto payment moves through a chain of systems: a wallet, a signing process, a service provider, a card programme and a payment network. Each connection has its own security assumptions. A strong blockchain cannot protect a compromised account, a poorly controlled device or an exposed credential."
+            },
+            {
+              "type": "paragraph",
+              "text": "Now there’s another question for the industry to tackle: what happens when computers become powerful enough to challenge today’s cryptography?"
             }
           ]
         },
         {
           "type": "section",
-          "title": "Keys are an operating responsibility",
+          "title": "28 companies are preparing together",
+          "blocks": [
+            {
+              "type": "highlight",
+              "text": "A recent announcement described a new ",
+              "strong": "Post-Quantum Readiness Group",
+              "after": " involving 28 companies across payments, crypto, custody, wallets, infrastructure and security."
+            },
+            {
+              "type": "paragraph",
+              "text": "The idea is straightforward: preparing one system in isolation won’t be enough. A wallet, payment service and custodian must be able to work with compatible security upgrades. Otherwise, the weakest link can remain exposed even after the rest of the system changes."
+            },
+            {
+              "type": "paragraph",
+              "text": "This is long-term preparation, not a claim that quantum computers can currently break crypto. The important signal is that companies across the financial stack are beginning to coordinate on what comes next."
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "Security is a journey across the whole payment",
           "blocks": [
             {
               "type": "paragraph",
-              "text": "Access protection depends on how credentials are created, stored and used. Approval processes and separation of duties can matter as much as the wallet interface. A secure protocol cannot compensate for an attacker obtaining authority to sign a valid transaction."
+              "text": "For everyday users, the technical details can feel far removed from a card payment. But the principle is familiar: a payment is only as dependable as the systems and processes behind it."
             },
             {
-              "type": "ol",
+              "type": "paragraph",
+              "text": "That’s why crypto security has several layers:"
+            },
+            {
+              "type": "labelled-list",
               "items": [
-                "Enforce hardware keys and multi-party approval for treasury moves.",
-                "Separate daily spending balances from cold reserve storage.",
-                "Monitor external bridges, oracles, and third-party APIs continuously."
+                [
+                  "Access",
+                  "who can enter an account and approve an action?"
+                ],
+                [
+                  "Devices",
+                  "how are credentials protected when a phone or computer is lost or compromised?"
+                ],
+                [
+                  "Connections",
+                  "what external services, APIs or infrastructure does the payment depend on?"
+                ],
+                [
+                  "Response",
+                  "how quickly can suspicious activity be noticed and addressed?"
+                ],
+                [
+                  "Readiness",
+                  "can the system adapt as cryptographic standards evolve?"
+                ]
               ]
-            }
-          ]
-        },
-        {
-          "type": "section",
-          "title": "Connections add dependencies",
-          "blocks": [
-            {
-              "type": "paragraph",
-              "text": "Bridges, price feeds and external services introduce assumptions beyond the base chain. A system may work as coded while receiving bad information or accepting compromised authority. Map these dependencies when evaluating how a product protects customer assets."
             },
             {
-              "type": "ul",
-              "items": [
-                "Role-based access control for team members.",
-                "Instant card freeze and spend limits for operational wallets.",
-                "Documented incident response and pause procedures."
-              ]
+              "type": "paragraph",
+              "text": "No single feature answers every question. Security depends on how the pieces work together and how they are maintained over time."
             }
           ]
         },
         {
           "type": "section",
-          "title": "Plan the recovery path",
+          "title": "What this means for Surf Card",
           "blocks": [
             {
               "type": "paragraph",
-              "text": "Maintain clear procedures for suspicious activity, access loss and service interruption. Check who can pause an operation and how customers receive updates. Security is easier to assess through specific controls and responsibilities than through an unsupported claim that a technology cannot be hacked."
+              "text": "Surf Card connects crypto-funded balances with familiar card payments. The aim is simple: make it easier to use digital assets for everyday purchases, subscriptions and online services."
+            },
+            {
+              "type": "paragraph",
+              "text": "That experience depends on more than the card itself. It sits within a wider payment environment that includes providers, infrastructure and the networks merchants already use. As that environment evolves, security expectations evolve with it."
+            },
+            {
+              "type": "paragraph",
+              "text": "The post-quantum conversation is a reminder that fintech products must keep looking ahead. It’s also a reason to ask better questions about the systems behind any crypto payment card: how access is managed, which providers support the service, and how the product responds as standards change."
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "The future is being built before it becomes urgent",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "The companies joining forces on post-quantum readiness are planning for a future challenge before it becomes an immediate one. That kind of preparation helps the broader financial ecosystem adapt together."
+            },
+            {
+              "type": "paragraph",
+              "text": "For users, the takeaway is practical: choose products that make crypto useful today, and pay attention to how the industry is preparing for tomorrow."
+            },
+            {
+              "type": "highlight",
+              "strong": "Crypto should be ready for real life—and its security should be ready for what comes next."
+            },
+            {
+              "type": "product-link",
+              "label": "Explore Surf Card",
+              "after": " and see how crypto-funded card payments can fit into your everyday spending."
             }
           ]
         }
-      ]
+      ],
+      "boldStandfirst": true
     },
     {
       "slug": "why-crypto-companies-still-cluster-in-financial-centres",
