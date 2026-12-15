@@ -35,13 +35,33 @@ def check_card_plans(page):
 
 def check_responsive_storefront(page):
     original = page.viewport_size
-    for width in (320, 390, 768, 1024):
+    for width in (320, 375, 390, 430, 768, 1024):
         page.set_viewport_size({'width': width, 'height': 844})
         page.goto(origin)
         mobile = width < 768
         plans = page.locator('#pricing article')
         expect(plans).to_have_count(3)
         page.evaluate('document.fonts.ready')
+        if mobile:
+            checks = page.evaluate("""
+              () => {
+                const rect = el => el.getBoundingClientRect()
+                const center = el => rect(el).top + rect(el).height / 2
+                const cards = [...document.querySelectorAll('section[aria-labelledby="flow-title"] article')]
+                const heads = [...document.querySelectorAll('#fees thead th')].slice(1).map(rect)
+                const rows = [...document.querySelectorAll('#fees tbody tr')]
+                return {
+                  gutter: Math.abs(rect(document.querySelector('#fees')).left - 21) < 1,
+                  titles: cards.length > 0 && cards.every(c =>
+                    Math.abs(center(c.querySelector('img')) - center(c.querySelector('h3'))) < 1),
+                  header: heads.length === 3 && heads.every(h => h.height === heads[0].height),
+                  columns: rows.length > 0 && rows.every(row =>
+                    [...row.querySelectorAll('td')].every((td,i) =>
+                      Math.abs(rect(td).x - heads[i].x) < 1 && td.scrollWidth <= td.clientWidth + 1))
+                }
+              }
+            """)
+            assert all(checks.values()), (width, checks)
         boxes = plans.evaluate_all("""
             cards => cards.map(card => {
                 const { x, y, bottom } = card.getBoundingClientRect()
@@ -423,6 +443,11 @@ def check(browser, width, height):
     page.keyboard.insert_text('123 4567')
     expect(code).to_have_value('')
     expect(dialog.get_by_role('alert')).to_contain_text('six digits')
+    code.fill('12')
+    code.press('End')
+    page.keyboard.insert_text('074 829')
+    expect(code).to_have_value('074829')
+    assert calls.count('verify-code') == 0
     code.fill('123')
     expect(dialog.get_by_role('button', name='Log in')).to_be_disabled()
     dialog.get_by_label('Verification code').fill('000000')

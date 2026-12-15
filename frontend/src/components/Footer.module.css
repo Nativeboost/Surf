@@ -157,7 +157,7 @@
   }
 
   .footer__inner {
-    width: calc(100% - 40px);
+    width: calc(100% - 2 * var(--mobile-gutter));
   }
 
   .footer__top {

@@ -27,7 +27,7 @@
 @media (max-width: 767px) {
   .intro {
     min-height: 310px;
-    padding: 40px 20px 56px;
+    padding: 40px var(--mobile-gutter) 56px;
   }
 
   .intro h1 {

@@ -205,7 +205,7 @@
 @media (max-width: 600px) {
   .hero__inner,
   .layout {
-    width: calc(100% - 32px);
+    width: calc(100% - 33.6px);
   }
 
   .hero__inner {
