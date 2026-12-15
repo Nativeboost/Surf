@@ -16,12 +16,12 @@ import {
   CTASection,
 } from '../components/HomeSections.jsx'
 
-// Keep links on the published site even when the landing page is previewed.
+// The new guide follows this deployment. Existing stories open on the public blog.
 const guides = [
-  { title: 'About Us', href: 'https://surf.cards/about-us' },
+  { title: 'How to top up your account', href: '/blog/how-to-top-up-your-account/' },
   { title: 'How to add a card to Google Wallet', href: 'https://surf.cards/blog/how-to-add-a-card-to-google-wallet/' },
   {
-    title: 'The crypto security race is changing. Surf\u00a0Card should keep up.',
+    title: 'The crypto security race is changing',
     href: 'https://surf.cards/blog/crypto-security-the-weak-link-is-not-always-the-chain/',
   },
   { title: 'How to add a card to Apple Wallet', href: 'https://surf.cards/blog/how-to-add-a-card-to-apple-wallet/' },

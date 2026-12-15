@@ -103,21 +103,33 @@ def check_gaming_guides(page):
     guides = page.get_by_role('region', name='Guides & News')
     expect(guides.get_by_role('heading', name='Guides & News')).to_be_in_viewport()
     links = guides.get_by_role('link')
-    paths = ('/about-us', '/blog/how-to-add-a-card-to-google-wallet/',
+    paths = ('/blog/how-to-top-up-your-account/', '/blog/how-to-add-a-card-to-google-wallet/',
              '/blog/crypto-security-the-weak-link-is-not-always-the-chain/',
              '/blog/how-to-add-a-card-to-apple-wallet/')
     expect(links).to_have_count(len(paths))
-    expect(links.first).to_have_accessible_name('About Us')
+    expect(links.first).to_have_accessible_name('How to top up your account')
+    expect(links.nth(2)).to_have_accessible_name('The crypto security race is changing')
     for index, path in enumerate(paths):
         link = links.nth(index)
-        expect(link).to_have_attribute('href', origin + path)
+        expect(link).to_have_attribute('href', path if index == 0 else origin + path)
         title = link.inner_text()
         link.click()
         expect(page).to_have_url(origin + path)
         heading = page.get_by_role('heading', level=1)
-        if path == '/about-us':
-            expect(heading).to_contain_text('cryptocurrency payments')
+        if index == 2:
+            expect(heading).to_contain_text(title)
         else:
+            expect(heading).to_have_text(title)
+        if index == 0:
+            expect(page.locator('.journal-story tbody td:first-child')).to_have_text([
+                'TRON', 'BNB Smart Chain', 'Ethereum', 'Polygon', 'Solana',
+            ])
+            expect(page.locator('.journal-story aside')).to_contain_text('simulated')
+            page.locator('.journal-back').click()
+            feature = page.locator('.journal-feature')
+            expect(feature.get_by_role('heading')).to_have_text(title)
+            expect(feature).to_have_attribute('href', path.rstrip('/'))
+            page.go_back()
             expect(heading).to_have_text(title)
         page.go_back()
         expect(guides).to_be_visible()

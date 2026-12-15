@@ -64,8 +64,9 @@ function JournalIndex() {
     ? entry.items.map((slug) => stories.get(slug))
     : filtered.slice((page - 1) * 6, page * 6)
   const [first, ...rest] = selected
-  const last = all && rest.at(-1)
-  const grid = all ? rest.slice(0, -1) : rest
+  // Use the full-width story only when the two-column grid has an unpaired card.
+  const last = all && rest.length % 2 === 1 && rest.at(-1)
+  const grid = last ? rest.slice(0, -1) : rest
   const href = (t, n = 1) => {
     const params = new URLSearchParams()
     if (t !== topics[0]) params.set('topic', t.toLowerCase())
@@ -223,7 +224,7 @@ function Story({ a }) {
         </Link>
         <Pill>
           {a.label} /{' '}
-          {a.label === 'WALLET GUIDES' || a.label === 'SERVICES'
+          {['WALLET GUIDES', 'SERVICES', 'TOP-UPS'].includes(a.label)
             ? 'Guide'
             : 'Explainer'}
         </Pill>
@@ -238,6 +239,7 @@ function Story({ a }) {
         fetchPriority="high"
       />
       <article>
+        {a.notice && <aside>{a.notice}</aside>}
         {a.label === 'WALLET GUIDES' && (
           <aside>
             Wallet setup requires an eligible, issuer-enabled card. Surf pilot
