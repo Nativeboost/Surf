@@ -434,7 +434,7 @@
 
 @media (max-width: 767px) {
   .navbar__inner {
-    padding-inline: 20px;
+    padding-inline: var(--mobile-gutter);
   }
 
   .navbar__brand {
@@ -474,7 +474,7 @@
 
 @media (max-width: 390px) {
   .navbar__inner {
-    padding-inline: 20px;
+    padding-inline: var(--mobile-gutter);
   }
 
   .navbar__mobileMenu {

@@ -8,6 +8,7 @@
 .guides a:is(:hover, :focus-visible),
 .guides a:is(:hover, :focus-visible) .guideArrow { color: var(--color-purple); }
 @media (max-width: 767px) {
+  .guides { width: calc(100% - 2 * var(--mobile-gutter)); }
   .guides div { grid-template-columns: 1fr; }
   .hero [aria-label="Surf Card benefits"] { gap: 8px 12px; }
 }

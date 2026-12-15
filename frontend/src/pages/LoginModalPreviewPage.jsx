@@ -79,7 +79,11 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
   const title = codeStep ? 'Enter the code' : signup ? 'Create your Surf Card account' : 'Log in to Surf Card'
 
   function changeCode(event) {
-    const digits = event.target.value.replace(/[\s-]/g, '')
+    // A keyboard suggestion may insert all six digits after a partial entry.
+    const inserted = event.nativeEvent.data?.replace(/[\s-]/g, '')
+    const digits = /^[0-9]{6}$/.test(inserted ?? '')
+      ? inserted
+      : event.target.value.replace(/[\s-]/g, '')
     if (/^[0-9]{0,6}$/.test(digits)) {
       setCode(digits)
       setError('')
@@ -138,6 +142,13 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
                     className={styles.codeEntry} autoFocus={active && !sending} readOnly={!active}
                     inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
                     autoCapitalize="none" spellCheck={false} enterKeyHint="done" required
+                    onPaste={event => {
+                      const digits = event.clipboardData.getData('text').replace(/[\s-]/g, '')
+                      if (!/^[0-9]{6}$/.test(digits)) return
+                      event.preventDefault()
+                      setCode(digits)
+                      setError('')
+                    }}
                     value={code} onChange={changeCode} />
                 </div>
               </> : <>
