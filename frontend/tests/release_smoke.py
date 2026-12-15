@@ -347,6 +347,19 @@ def check(browser, width, height):
         page.emulate_media(reduced_motion='no-preference')
     submit.evaluate('(button) => { button.form.requestSubmit(); button.form.requestSubmit() }')
     expect(dialog.get_by_label('Verification code')).to_be_visible()
+    otp = dialog.get_by_label('Verification code')
+    expect(otp).to_be_focused()
+    expect(otp).to_have_attribute('autocomplete', 'one-time-code')
+    expect(otp).to_have_attribute('inputmode', 'numeric')
+    expect(otp).to_have_css('opacity', '1')
+    otp.evaluate("""el => {
+        const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+        setValue.call(el, '012345')
+        el.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertReplacementText'}))
+    }""")
+    expect(otp).to_have_value('012345')
+    expect(dialog.get_by_role('button', name='Log in')).to_be_enabled()
+    assert calls.count('verify-code') == 0
     expect(dialog.get_by_text(email, exact=True)).to_be_visible()
     assert calls.count('request-code') == 1
     page.reload()
@@ -372,7 +385,7 @@ def check(browser, width, height):
     expire_code = False
     dialog.get_by_role('button', name='Resend code').click()
     expect(dialog.get_by_label('Verification code')).to_have_value('')
-    code.focus()
+    expect(code).to_be_focused()
     page.keyboard.insert_text('748 291')
     expect(code).to_have_value('748291')
     fail_restore = True

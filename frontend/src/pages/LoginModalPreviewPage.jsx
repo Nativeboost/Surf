@@ -23,6 +23,7 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
   })
   const [email, setEmail] = useState(pending?.email || '')
   const [code, setCode] = useState('')
+  const codeInput = useRef(null)
   const [error, setError] = useState('')
   const overlay = useRef(null)
   useEffect(() => {
@@ -83,6 +84,8 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
     event.preventDefault()
     if (!active || submitting.current || (resend && cooldown > 0)) return
     if (codeStep && !resend && (pending?.expires <= Date.now() || code.length !== 6)) return
+    // Keep focus within the user's tap gesture so iOS can bring up the keyboard.
+    if (resend) codeInput.current?.focus({ preventScroll: true })
     submitting.current = true
     setBusy(true)
     setError('')
@@ -122,8 +125,10 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
                 <div className={styles.codeFields}>
                   {Array.from({ length: 6 }, (_, index) =>
                     <span key={index} aria-hidden="true" data-current={index === Math.min(code.length, 5)} className={styles.codeInput}>{code[index] || '–'}</span>)}
-                  <input id="modal-code" className={styles.codeEntry} autoFocus={active} readOnly={!active}
-                    inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required
+                  <input ref={codeInput} id="modal-code" name="verification-code" type="text"
+                    className={styles.codeEntry} autoFocus={active} readOnly={!active}
+                    inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
+                    autoCapitalize="none" spellCheck={false} enterKeyHint="done" required
                     value={code} onChange={changeCode} />
                 </div>
               </> : <>
