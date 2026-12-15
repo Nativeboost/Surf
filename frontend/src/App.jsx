@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import HomePage from './pages/HomePage.jsx'
 import CardsForIGamingPage from './pages/CardsForIGamingPage.jsx'
 import VirtualCardPage from './pages/VirtualCardPage.jsx'
@@ -22,10 +22,29 @@ import {
 
 const AccountPage = lazy(() => import('./pages/AccountPage.jsx'))
 
+// Email code requests and verification belong to the public site's origin.
+// Leave the preview before collecting any credentials. Never copy arbitrary query data.
+function PublicAccountEntry({ signup, password, cards }) {
+  const target = new URL(signup ? '/register' : '/login', 'https://surf.cards')
+  if (password) target.searchParams.set('password', '1')
+  if (cards) target.searchParams.set('next', 'cards')
+  const href = target.href
+  useEffect(() => { window.location.replace(href) }, [href])
+  return <main><a href={href}>Continue on surf.cards</a></main>
+}
+
 function AccountEntry({ signup = false }) {
   const [params] = useSearchParams()
-  if (!signup && params.get('password') === '1') return <LoginPage />
+  const { state } = useLocation()
+  const password = !signup && params.get('password') === '1'
   const intent = signup || params.get('intent') === 'signup' ? 'register' : 'login'
+  const host = window.location.hostname
+  if (import.meta.env.VITE_DESIGN_PREVIEW !== true &&
+      (host === 'surfcard.pages.dev' || host.endsWith('.surfcard.pages.dev'))) {
+    return <PublicAccountEntry signup={!password && intent === 'register'} password={password}
+      cards={params.get('next') === 'cards' || state?.from?.pathname === '/dashboard/cards'} />
+  }
+  if (password) return <LoginPage />
   return <LoginModalPreviewPage key={intent} intent={intent} />
 }
 

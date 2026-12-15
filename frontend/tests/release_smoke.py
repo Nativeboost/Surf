@@ -232,7 +232,7 @@ def check(browser, width, height):
             if url.path == '/api/users/me' and signed_in:
                 return reply({'id': 7, 'email': email})
             return reply({}, 404)
-        if url.hostname != 'surf.cards':
+        if url.hostname not in ('surf.cards', 'pr-test.surfcard.pages.dev'):
             return route.abort()
         if url.path.startswith('/dashboard/account-api/'):
             action = url.path.split('/')[-1]
@@ -299,6 +299,16 @@ def check(browser, width, height):
         return route.fulfill(path=path)
 
     context.route('**/*', serve)
+    # Test both origins on the local bundle, with all API calls intercepted.
+    for entry, destination in (
+        ('/login?email=ignored&next=other', '/login'),
+        ('/register', '/register'),
+        ('/dashboard/email-code?next=cards', '/login?next=cards'),
+    ):
+        page.goto('https://pr-test.surfcard.pages.dev' + entry)
+        expect(page).to_have_url(origin + destination)
+        expect(page.get_by_role('dialog').get_by_label('Email', exact=True)).to_be_visible()
+    assert calls.count('request-code') == 0
     check_public_waves(page)
     page.goto(origin + '/cards-for-igaming#gaming-guides')
     check_gaming_guides(page)
