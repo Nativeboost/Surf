@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56">
+  <radialGradient id="pearl" cx=".5" cy=".49" r=".52">
+    <stop offset="0" stop-color="white"/><stop offset=".53" stop-color="#fdfdfd"/>
+    <stop offset=".82" stop-color="#f5f5f6"/><stop offset=".96" stop-color="#ebebec"/>
+    <stop offset="1" stop-color="#dcdce0"/>
+  </radialGradient>
+  <circle cx="28" cy="28" r="27.8" fill="url(#pearl)"/>
+  <g transform="translate(15 15) scale(1.0833333)" color="#14151c" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="3.5" width="20" height="17" rx="3"/><path d="M2 8h20M5.3 5.8h.1M8 5.8h.1M7.5 13.3a4.9 4.9 0 0 1 8.4-.8l.7 1.1m0-2.8v2.8h-2.8M16.5 15.4a4.9 4.9 0 0 1-8.4.8l-.7-1.1m0 2.8v-2.8h2.8"/>
+  </g>
+</svg>
