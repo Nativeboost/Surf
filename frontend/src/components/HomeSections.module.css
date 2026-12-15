@@ -463,9 +463,6 @@
   line-height: 1.55;
 }
 
-.flow__mobileBreak {
-  display: none;
-}
 
 .flow__benefits {
   display: flex;
@@ -909,10 +906,6 @@
   line-height: 16px;
 }
 
-.pricingCard__badgeSpacer {
-  height: 24px;
-  margin-top: 10px;
-}
 
 .pricingCard__priceRow {
   display: flex;
@@ -1676,16 +1669,14 @@
     grid-column: 1 / -1;
   }
   .flow__description, .exchange__description { font-size: 16px; }
-  .flow__mobileBreak { display: inline; }
-  .exchange__currencies { gap: 6px; margin-top: 16px; }
+    .exchange__currencies { gap: 6px; margin-top: 16px; }
   .exchange__currency { font-size: 12px; padding-inline: 9px; }
   .exchange__art { min-height: 0; margin-top: 20px; }
   .comparison__title { font-size: 29px; }
   .pricing__title, .cta__title { font-size: 32px; line-height: 1.1; }
   .pricing__description { font-size: 16px; }
   .pricingCard { padding: 24px; }
-  .pricingCard__badgeSpacer { display: none; }
-  .pricingCard__includes { gap: 12px; }
+    .pricingCard__includes { gap: 12px; }
   .fees__title { font-size: 31px; }
   .steps__title { font-size: 27px; }
   .steps__number { width: 1.55em; height: 1.55em; margin: 0 1px; }
@@ -1919,3 +1910,184 @@
   .productHero .hero__promises { gap: 8px 12px; }
   .productHero > .hero__composite { margin-top: clamp(48px, 12vw, 78px); }
 }
+
+/* Allow the gradient to cover the descenders and the last glyph even
+   when tight tracking makes the painted text wider than its line box. */
+.hero:not(.productHero) .hero__phrase {
+  padding: .09em .14em .18em 0;
+  margin: -.09em -.14em -.18em 0;
+}
+
+.flow__description { text-wrap: balance; }
+.flowCard__iconImg { flex: none; }
+/* The ink and dots are clipped together so no light pixels escape the wipe. */
+.tile{
+  --ease:cubic-bezier(.25,.46,.45,.94);
+  --zoom:1; --y:0px;
+  position:relative;isolation:isolate;overflow:hidden;-webkit-tap-highlight-color:transparent;
+  transition:border-color .2s ease,box-shadow .4s ease;
+}
+.tile:focus-visible{outline:3px solid #7d7aff;outline-offset:4px}
+.tile .ink{
+  position:absolute;inset:0;z-index:1;pointer-events:none;user-select:none;
+  display:flex;flex-direction:column;justify-content:space-between;padding:inherit;color:white;
+  background:radial-gradient(ellipse at 82% 42%,#081a37 0%,#060f22 48%,#040917 86%);
+  clip-path:inset(0 100% 0 0);
+}
+.ink .featureCard__copy{margin-top:auto}
+.featureCard__topRow{position:relative;z-index:2}
+.ink canvas{position:absolute;inset:0;z-index:-1;width:100%;height:100%;display:block;opacity:0;transition:opacity .23s ease}
+.tile.isLit{border-color:transparent;box-shadow:0 14px 34px #07193917}
+.isLit .ink{clip-path:inset(0)}
+.isLit canvas{opacity:1;transition:opacity .32s ease .08s}
+.ink .sectionLabel{color:#e4edff;background:#ffffff0c;border-color:#ffffff30}
+.ink .sectionLabel span{background:#34d698}
+.business__title,.featureCard__title{
+  position:relative;
+  transform:translateY(var(--y)) scale(var(--zoom));
+  transform-origin:left center;
+  transition:transform .34s var(--ease),letter-spacing .3s var(--ease),text-shadow .25s ease;
+}
+.business__title{transform-origin:top left}
+.ink .business__title span{color:#8a98ff}
+.isLit .business__title,.isLit .featureCard__title{
+  --zoom:var(--grow,1);
+}
+.ink .business__title,.ink .featureCard__title{text-shadow:0 1px 14px #0409169c}
+.isLit .featureCard__title{--y:-3px}
+.ink .business__description,.ink .featureCard__description{color:#dee6f7}
+.featureCard__iconImg,.featureCard__brandsImg{transition:transform .38s var(--ease),background .2s ease}
+.featureCard__iconImg{border-radius:50%;transform-origin:center;background:#fff}
+.featureCard__brandsImg{transform-origin:right center}
+.isLit .featureCard__iconImg{transform:scale(1.09)}
+.isLit .featureCard__brandsImg{transform:scale(1.23) translateY(-2px)}
+/* Each original brand image is a single opaque bitmap with three overlapping discs. */
+.tile .featureCard__brandsImg{
+  --row:57.58%;
+  --discs:radial-gradient(circle 18.6px at 30% var(--row),black 98%,transparent 102%),
+          radial-gradient(circle 18.6px at 53.33% var(--row),black 98%,transparent 102%),
+          radial-gradient(circle 18.6px at 76.67% var(--row),black 98%,transparent 102%);
+}
+.tile:nth-child(n+3) .featureCard__brandsImg{--row:54.55%}
+.tile .featureCard__brandsImg{transition:transform .38s var(--ease),mask-image 0s allow-discrete .46s}
+.tile.isLit .featureCard__brandsImg{mask-image:var(--discs);transition-delay:0s}
+
+@media(max-width:1024px){
+  .business__title{transform-origin:left center}
+  .featureCard__brandsImg{transform-origin:left center}
+  .isLit .featureCard__brandsImg{transform:translate(2px,-1px) scale(1.18)}
+}
+@media(max-width:767px){
+  .featureCard__brandsImg{transform-origin:right center}
+  .isLit .featureCard__brandsImg{transform:scale(1.2) translateY(-2px)}
+  .isLit .featureCard__iconImg{transform:scale(1.06)}
+  .isLit .featureCard__title{--y:-1px}
+}
+@media(prefers-reduced-motion:reduce){
+  .tile,.tile *, .tile canvas{transition:none!important;transform:none!important}
+}
+/* The article contents retain their original grid and card sizes. */
+.ink .sectionLabel span:last-child{background:none}
+.ink .featureCard__title,.ink .business__title{color:white}
+.ink .business__title span{color:#94a5ff}
+.ink .sectionLabel{color:#e2eaff}
+:global(#built-for-business) .ink .business__description,:global(#built-for-business) .ink .featureCard__description{color:#dee6f7}
+@media(min-width:1025px){
+  .isLit .featureCard__title{--y:-1px}
+  .isLit .featureCard__iconImg{transform:scale(1.09)}
+  .isLit .featureCard__brandsImg{transform:scale(1.09) translateY(-1px)}
+  .business__title,.featureCard__title,.featureCard__iconImg,.featureCard__brandsImg{--ease:cubic-bezier(.2,.55,.28,1)}
+}
+:global(#root) :global(#pricing) .pricingCard:has(.planInk){overflow:hidden;-webkit-tap-highlight-color:transparent}
+:global(#root) :global(#pricing) .pricingCard:has(.planInk)::before{display:none}
+:global(#root) :global(#pricing) .pricingCard.isLit{border-color:transparent;box-shadow:0 16px 42px #111c451f}
+:global(#root) :global(#pricing) .pricingCard:focus-visible{outline:3px solid #7d7aff;outline-offset:3px}
+.planInk{
+  position:absolute;inset:0;pointer-events:none;user-select:none;z-index:2;overflow:hidden;
+  border-radius:inherit;clip-path:inset(100% 0 0);
+  background:radial-gradient(ellipse 108% 56% at 66% 0,#173973 0%,#0b1e45 45%,transparent 93%),
+    linear-gradient(165deg,#0c1b39 0%,#071126 58%,#040917 100%);
+  color:#f7faff;
+}
+.isLit .planInk{clip-path:inset(0)}
+:global(#pricing) .planInk>*{position:absolute;margin:0!important;box-sizing:border-box}
+:global(#root) :global(#pricing) .planInk .pricingCard__visual{
+  background:radial-gradient(ellipse at 50% 67%,#3562b4 0%,#163565 48%,#0b1a37 97%);
+  box-shadow:inset 0 0 0 1px #c7e1ff14;
+}
+.planInk .pricingCard__visual:before{
+  position:absolute;content:"";inset:0;
+  background:radial-gradient(circle,#5edaffb0 0 1px,transparent 1.35px) 50% 50%/16px 16px;
+  mask-image:radial-gradient(ellipse at 73% 60%,#000,transparent 75%);
+}
+.planInk .pricingCard__orb{mix-blend-mode:screen;opacity:.82}
+:global(#pricing) .planInk .pricingCard__description,:global(#pricing) .planInk .pricingCard__suffix{color:#c5d4ef}
+:global(#pricing) .planInk .pricingCard__compare,:global(#pricing) .planInk .pricingCard__includesTitle{color:#a8badb}
+:global(#pricing) .planInk .pricingCard__includes{color:#e4edfc}
+:global(#pricing) .planInk .checkMark{color:#54e3b0}
+:global(#pricing) .planInk .pricingCard__badge{color:#dce4ff;background:#93a9ff24;box-shadow:inset 0 0 0 1px #bacaff2e}
+:global(#root) :global(#pricing) .planInk .pricingCard__button{background:white;color:#0b1731;border-color:#f7f9ff}
+:global(#root) :global(#pricing) .planInk .pricingCard__button[aria-disabled]{background:#ffffff0c;color:#adbedc;border-color:#ffffff24;opacity:1}
+:global(#root) :global(#pricing) .pricingCard:has(>a[href]:hover) .planInk .pricingCard__button{background:#d9e9ff;border-color:#d9e9ff}
+:global(#root) :global(#pricing) .pricingCard:has(>a:focus-visible) .planInk .pricingCard__button{outline:2px solid #88baff;outline-offset:3px}
+@media(prefers-reduced-motion:no-preference){
+  :global(#pricing) .pricingCard:has(.planInk) :is(.pricingCard__phoneImage,.pricingCard__physicalImage){transition:transform .52s cubic-bezier(.23,.55,.3,1)}
+  :global(#pricing) .pricingCard.isLit :is(.pricingCard__phoneImage,.pricingCard__physicalImage){transform:scale(1.046)}
+}
+:global(#pricing) .planInk .pricingCard__badge{white-space:nowrap}
+:global(#pricing) .planInk .checkMark{background:#37deae1a}
+
+
+/* Pricing — keep the badge with its heading, including in the wave. */
+:global(#pricing) .planHeading{
+  display:flex;justify-content:center;align-items:center;
+  flex-wrap:wrap;gap:5px 10px;
+}
+:global(#pricing) .planHeading .pricingCard__badge{margin:0;white-space:nowrap}
+:global(#pricing) .pricingCard__description{text-wrap:balance}
+:global(#pricing) .pricingCard__physicalImage{max-width:80%;max-height:94%;object-fit:contain}
+@media(min-width:768px){
+  @supports(grid-template-rows:subgrid){:global(#pricing) article.pricingCard{grid-row:span 7}}
+}
+@media(min-width:768px) and (max-width:870px){
+  :global(#pricing) .planHeading{column-gap:6px}
+  :global(#pricing) .planHeading .pricingCard__title{font-size:1.125rem}
+  :global(#pricing) .planHeading .pricingCard__badge{padding-inline:7px}
+}
+@media(max-width:767px){
+  :global(#pricing) :is([data-plan=virtual],[data-plan=physical]) .pricingCard__priceRow{
+    min-height:0;flex-wrap:nowrap;align-items:baseline;
+    column-gap:clamp(5px,2vw,10px);
+  }
+  :global(#pricing) :is([data-plan=virtual],[data-plan=physical]) .pricingCard__price{
+    width:auto;white-space:nowrap;font-size:clamp(1.75rem,10vw,2.5rem);
+  }
+  :global(#pricing) [data-plan=physical] .pricingCard__price{font-size:clamp(1.625rem,calc(18vw - 31px),2.5rem)}
+  :global(#pricing) [data-plan=wallet] .pricingCard__description{letter-spacing:-.015em}
+}
+@media(max-width:359px){
+  :global(#pricing) [data-plan=physical] .pricingCard__suffix{font-size:.8125rem}
+  :global(#pricing) .planHeading{column-gap:7px}
+}
+
+@media(max-width:767px){
+  /* Shrink the measure and type together to retain the original word breaks. */
+  .hero:not(.productHero) .hero__description{width:90%;max-width:540px;font-size:14.4px;line-height:1.5}
+
+  /* Center the title itself. On narrow phones let the badge claim enough room. */
+  :global(#pricing) [data-plan=wallet] .planHeading{
+    display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(max-content,1fr);
+    column-gap:8px;
+  }
+  :global(#pricing) [data-plan=wallet] .pricingCard__title{grid-column:2}
+  :global(#pricing) [data-plan=wallet] .pricingCard__badge{
+    grid-column:3;justify-self:start;padding-inline:clamp(7px,calc(10vw - 28px),12px);
+  }
+
+  :global(#pricing) [data-plan=physical] .pricingCard__description{
+    width:max-content;align-self:center;white-space:nowrap;text-wrap:nowrap;
+    font-size:clamp(13px,calc(5vw - 3.5px),16px);letter-spacing:-.015em;
+  }
+}
+
+.planInk [data-caption]::after { content: attr(data-caption); }

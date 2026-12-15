@@ -22,7 +22,7 @@ export const cardOptions = [
     id: 'wallet',
     slug: 'apple-google-pay',
     title: 'Business',
-    subtitle: 'Pay in stores with Apple Pay or Google Pay',
+    subtitle: 'Pay in stores with Apple or Google Pay',
     badge: 'Most popular',
     priceNote: '/ one-time',
     variant: 'purple',

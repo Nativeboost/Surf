@@ -122,28 +122,28 @@ const featureData = [
   {
     title: 'Marketing & Ads',
     description: <>Separate cards for Google, Meta, TikTok and more.</>,
-    iconSrc: '/images/flow-icon-4.png',
+    iconSrc: '/images/icons/campaign.svg',
     brandsSrc: '/images/biz-brands-ads.png',
     brandNames: 'Google, Meta, TikTok',
   },
   {
     title: 'SaaS & Subscriptions',
     description: <>Manage recurring payments with individual limits.</>,
-    iconSrc: '/images/flow-icon-3.png',
+    iconSrc: '/images/icons/recurring.svg',
     brandsSrc: '/images/biz-brands-saas.png',
     brandNames: 'Notion, Slack, Figma',
   },
   {
     title: 'Gaming & Gambling',
     description: <>Pay for Steam, bet365, PokerStars and other gaming platforms.</>,
-    iconSrc: '/images/flow-icon-2.png',
+    iconSrc: '/images/icons/gamepad.svg',
     brandsSrc: '/images/biz-brands-gaming.png',
     brandNames: 'Steam, bet365, PokerStars',
   },
   {
     title: 'AI Tools',
     description: <>Pay for ChatGPT, Claude, Midjourney and other AI services.</>,
-    iconSrc: '/images/flow-icon-1.png',
+    iconSrc: '/images/icons/ai-tools.svg',
     brandsSrc: '/images/biz-brands-ai.png',
     brandNames: 'ChatGPT, Claude, Midjourney',
   },
@@ -156,7 +156,7 @@ function FeatureCard({ feature }) {
         <img className={styles.featureCard__iconImg} src={feature.iconSrc} alt="" width="56" height="56" />
         <img className={styles.featureCard__brandsImg} src={feature.brandsSrc} alt={feature.brandNames} height="56" />
       </div>
-      <div>
+      <div className={styles.featureCard__copy}>
         <h3 className={styles.featureCard__title}>{feature.title}</h3>
         <p className={styles.featureCard__description}>{feature.description}</p>
       </div>
@@ -187,17 +187,17 @@ function BusinessSection() {
 
 const flowCards = [
   {
-    iconSrc: '/images/corporate-icon-3.png',
+    iconSrc: '/images/icons/privacy.svg',
     title: 'Anonymous',
     description: 'Get a virtual card without paperwork. Sign up by email and start paying in minutes.',
   },
   {
-    iconSrc: '/images/corporate-icon-2.png',
+    iconSrc: '/images/icons/wallet.svg',
     title: 'Hold Balance',
     description: 'Keep funds in USDT, USDC or USD and spend only when you need to. Your balance stays in one place.',
   },
   {
-    iconSrc: '/images/corporate-icon-1.png',
+    iconSrc: '/images/icons/exchange.svg',
     title: 'Convert Funds',
     description: 'Top up with crypto and pay in any currency. You can make small and large top-ups.',
   },
@@ -210,8 +210,7 @@ function FlowSection() {
         <SectionLabel>All in one card</SectionLabel>
         <h2 className={styles.flow__title} id="flow-title">One money flow</h2>
         <p className={styles.flow__description}>
-          Top up with crypto, hold the balance{' '}
-          <br className={styles.flow__mobileBreak} />and spend anywhere.
+          Top up with crypto, hold your card balance and spend anywhere.
           <br />One card. One account. One wallet.
         </p>
         <ul className={styles.flow__benefits} aria-label="Card benefits">
@@ -243,9 +242,9 @@ function ExchangeSection() {
         <p className={styles.exchange__description}><span>Check your billing currency and supported funding network before you start.</span>{' '}<span>Use a virtual crypto card where your merchant accepts it.</span></p>
         <ul className={styles.exchange__currencies} aria-label="Supported currencies">
           {[
-            { code: 'USD', icon: '/images/USD.png' },
-            { code: 'USDT', icon: '/images/USDT.png' },
-            { code: 'USDC', icon: '/images/USDC.png' },
+            { code: 'USD', icon: '/images/USD.svg' },
+            { code: 'USDT', icon: '/images/USDT.svg' },
+            { code: 'USDC', icon: '/images/USDC.svg' },
           ].map((c) => (
             <li className={styles.exchange__currency} key={c.code}>
               {c.icon ? <img className={styles.exchange__currencyIcon} src={c.icon} alt="" aria-hidden="true" /> : null}
@@ -300,7 +299,7 @@ function ComparisonSection() {
 
 function PricingImage({ variant, title }) {
   if (variant === 'physical') {
-    return <img className={styles.pricingCard__physicalImage} src="/images/pricing-physical.png" alt="Black Surf Card physical payment card" />
+    return <img className={styles.pricingCard__physicalImage} src="/images/surf-business.svg" width="1579" height="996" alt="Black Surf Card Business with a silver chip and Crypto &amp; Fiat lettering" />
   }
   const src = variant === 'virtual' ? '/images/pricing-phone-1.png' : '/images/pricing-phone-2.png'
   return <img className={styles.pricingCard__phoneImage} src={src} alt={`${title} card preview`} />
@@ -308,18 +307,16 @@ function PricingImage({ variant, title }) {
 
 function PricingCard({ card }) {
   return (
-    <article onPointerMove={highlightPlan} className={`${styles.pricingCard} ${styles[`pricingCard--${card.id}`]}`}>
+    <article data-plan={card.id} onPointerMove={highlightPlan} className={`${styles.pricingCard} ${styles[`pricingCard--${card.id}`]}`}>
       <div className={styles.pricingCard__visual}>
         {card.id !== 'physical' ? <img className={styles.pricingCard__orb} src="/images/pricing-gradient-orb.png" alt="" /> : null}
         <PricingImage variant={card.id} title={card.title} />
       </div>
-      <h3 id={'plan-' + card.id} className={styles.pricingCard__title}>{card.title}</h3>
+      <div className={styles.planHeading}>
+        <h3 id={'plan-' + card.id} className={styles.pricingCard__title}>{card.title}</h3>
+        {card.badge && <span className={styles.pricingCard__badge}>{card.badge}</span>}
+      </div>
       <p className={styles.pricingCard__description}>{card.subtitle}</p>
-      {card.badge ? (
-        <span className={styles.pricingCard__badge}>{card.badge}</span>
-      ) : (
-        <span className={styles.pricingCard__badgeSpacer} aria-hidden="true" />
-      )}
       <div className={styles.pricingCard__priceRow}>
         <strong className={styles.pricingCard__price}>{usd.format(card.priceUsd)}</strong>
         {card.compareUsd ? <del className={styles.pricingCard__compare}>{usd.format(card.compareUsd)}</del> : null}

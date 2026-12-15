@@ -72,13 +72,13 @@
 
 #markets #exchange-title > span {
   display: block;
-  color: #405bd8;
+  color: var(--color-purple);
 }
 
 @supports (background-clip: text) {
   #markets #exchange-title > span {
     width: fit-content;
-    background: linear-gradient(100deg, #3069ce, #6450ce);
+    background: linear-gradient(90deg, #4b7ffc, #6c53f5);
     background-clip: text;
     color: transparent;
   }
