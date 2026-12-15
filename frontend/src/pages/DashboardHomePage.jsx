@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { virtualTopUpBps, virtualTopUpFee } from '../cardPlans.js'
 import FirstCardPanel from '../components/FirstCardPanel.jsx'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import Icon from '../components/Icon.jsx'
@@ -28,7 +29,7 @@ const initialCards = [
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 const previewPortfolio = initialCards.map(card => ({
   saleReference: 'preview', cardNumber: Number(card.id), productName: card.name,
-  balanceCents: card.balanceCents, retailBps: 300,
+  balanceCents: card.balanceCents, retailBps: virtualTopUpBps,
 }))
 const noNetwork = () => { throw new Error('Design preview only.') }
 const previewIdentity = () => ({ user: { id: 'preview' }, withAccessToken: noNetwork })
@@ -184,7 +185,7 @@ export default function DashboardHomePage({ fundingPreview = false }) {
                       </div>
 
                       <dl className={styles.termsList}>
-                        <div><dt>Top up fee</dt><dd>3%</dd></div>
+                        <div><dt>Top up fee</dt><dd>{virtualTopUpFee}</dd></div>
                         <div><dt>Card maintenance</dt><dd>$0</dd></div>
                         <div><dt>1 transaction limit</dt><dd>—</dd></div>
                         <div><dt>Daily limit</dt><dd>Up to $50,000</dd></div>

@@ -12,7 +12,8 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
     if (onPreviewBuy || card.id === 'physical') return card
     const product = catalog?.find(item => item.slug === card.slug)
     const price = Number(product?.priceUsd)
-    return { ...card, priceUsd: Number.isFinite(price) && price > 0 ? price : null }
+    const topUpFee = Number.isInteger(product?.retailBps) ? `${product.retailBps / 100}%` : card.topUpFee
+    return { ...card, topUpFee, priceUsd: Number.isFinite(price) && price > 0 ? price : null }
   })
   const available = card => card.id !== 'physical' && card.priceUsd !== null
   const selected = plans.find(card => card.id === selectedId && available(card)) || plans.find(available)
@@ -49,6 +50,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
         {selected && <div className={styles.selectionSummary}>
           <strong>{selected.title}</strong>
           <p>{selected.id === 'wallet' ? 'No monthly fees · Tap-to-Pay in stores' : 'No monthly fees · Online payments'}</p>
+          <p>{selected.topUpFee} crypto top-up fee</p>
           <div className={styles.selectionTotal}>
             <label>Quantity <select value={quantities[selected.id]} onChange={event => setQuantities({...quantities, [selected.id]: Number(event.target.value)})}>
               {Array.from({length: 100}, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
@@ -77,6 +79,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
                 <span>{card.priceNote}</span>
               </div>
               <ul className={styles.cardOption__features}>
+                {card.topUpFee && <li>✓ {card.topUpFee} crypto top-up fee</li>}
                 {card.features.map((f) => (
                   <li key={f}>✓ {f}</li>
                 ))}

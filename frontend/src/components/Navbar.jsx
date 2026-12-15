@@ -28,7 +28,7 @@ function MegaMenu({ onNavigate }) {
         <Link className={styles.navbar__megaItem} to="/virtual-card" onClick={onNavigate}>
           <span className={styles.navbar__megaIcon}><Icon name="card" size={20} /></span>
           <span className={styles.navbar__megaCopy}>
-            <span className={styles.navbar__megaTitle}>Flex</span>
+            <span className={styles.navbar__megaTitle}>Virtual card</span>
             <span className={styles.navbar__megaDescription}>Instant card for online payments</span>
           </span>
         </Link>
@@ -151,7 +151,7 @@ export default function Navbar({ variant = 'default' }) {
         <div className={styles.navbar__mobileProduct}>
           <p className={styles.navbar__mobileProductTitle}>Product</p>
           <p className={styles.navbar__mobileGroup}>CARDS</p>
-          <Link to="/virtual-card" onClick={closeMenus}>Flex</Link>
+          <Link to="/virtual-card" onClick={closeMenus}>Virtual card</Link>
           <a className={styles.navbar__mobileDisabled} href="#pricing" onClick={closeMenus}>Physical Card (soon)</a>
           <p className={styles.navbar__mobileGroup}>USE CASES</p>
           {caseLinks.map(([title, , , to]) => <Link to={to} onClick={closeMenus} key={title}>{title}</Link>)}
