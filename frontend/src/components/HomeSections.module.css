@@ -1913,7 +1913,7 @@
 
 /* Allow the gradient to cover the descenders and the last glyph even
    when tight tracking makes the painted text wider than its line box. */
-.hero:not(.productHero) .hero__phrase {
+.hero .hero__phrase {
   padding: .09em .14em .18em 0;
   margin: -.09em -.14em -.18em 0;
 }

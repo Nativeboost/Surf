@@ -110,10 +110,10 @@ def check_gaming_guides(page):
     for index, path in enumerate(paths):
         link = links.nth(index)
         expect(link).to_have_attribute('href', path)
-        title = link.locator('span').first.inner_text()
-        heading = page.get_by_role('heading', level=1)
+        title = link.inner_text()
         link.click()
         expect(page).to_have_url(origin + path)
+        heading = page.get_by_role('heading', level=1)
         if path == '/about-us':
             expect(heading).to_contain_text('cryptocurrency payments')
         else:

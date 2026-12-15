@@ -1,4 +1,5 @@
 import styles from './CardsForIGamingPage.module.css'
+import Icon from '../components/Icon.jsx'
 import ServiceFan from '../components/ServiceFan.jsx'
 import Navbar from '../components/Navbar.jsx'
 import Footer from '../components/Footer.jsx'
@@ -18,7 +19,7 @@ const guides = [
   { title: 'About Us', href: '/about-us' },
   { title: 'How to add a card to Google Wallet', href: '/blog/how-to-add-a-card-to-google-wallet/' },
   {
-    title: 'The crypto security race is changing. Surf Card should keep up.',
+    title: 'The crypto security race is changing. Surf\u00a0Card should keep up.',
     href: '/blog/crypto-security-the-weak-link-is-not-always-the-chain/',
   },
   { title: 'How to add a card to Apple Wallet', href: '/blog/how-to-add-a-card-to-apple-wallet/' },
@@ -60,7 +61,7 @@ export default function CardsForIGamingPage() {
             {guides.map(({ title, href }) => (
               <a key={href} href={href}>
                 <span>{title}</span>
-                <span aria-hidden="true">↗</span>
+                <Icon name="arrow" className={styles.guideArrow} size={18} />
               </a>
             ))}
           </div>

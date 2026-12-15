@@ -319,7 +319,7 @@ function PricingImage({ variant, title }) {
 
 function PricingCard({ card }) {
   return (
-    <article data-plan={card.id} className={`${styles.pricingCard} ${styles[`pricingCard--${card.id}`]}`}>
+    <article data-plan={card.id} className={`${styles.pricingCard} ${styles[`pricingCard--${card.id}`] ?? ''}`}>
       <div className={styles.pricingCard__visual}>
         {card.id !== 'physical' ? <img className={styles.pricingCard__orb} src="/images/pricing-gradient-orb.png" alt="" /> : null}
         <PricingImage variant={card.id} title={card.title} />
