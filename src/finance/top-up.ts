@@ -6,6 +6,10 @@ export const paymentLabels = {
 } as const;
 export type PaymentPurpose = keyof typeof paymentLabels;
 
+// Retail price for new virtual card top-ups. Issuer costs stay product-specific.
+export const DEFAULT_TOP_UP_BPS = 350;
+export const DEFAULT_TOP_UP_PERCENT = DEFAULT_TOP_UP_BPS / 100;
+
 export const tariffs = {
   virtual_top_up_v1: { slug: 'virtual-card', product: 'virtual', costBps: 150 },
   apple_google_top_up_v1: { slug: 'apple-google-pay', product: 'apple_google_pay', costBps: 200 },

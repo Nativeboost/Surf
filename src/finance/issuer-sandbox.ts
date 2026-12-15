@@ -1,4 +1,4 @@
-import { quoteTopUp } from './top-up';
+import { DEFAULT_TOP_UP_BPS, quoteTopUp } from './top-up';
 
 // Requests are assembled locally. This sandbox has no issuer transport or credentials.
 export class IssuerDemoError extends Error {}
@@ -408,7 +408,7 @@ function apply(
 }
 export function runIssuerSandbox(
   input: unknown,
-  rates = { virtual: 300, apple: 300 }
+  rates = { virtual: DEFAULT_TOP_UP_BPS, apple: DEFAULT_TOP_UP_BPS }
 ) {
   const packet = input as { history?: unknown[]; action?: unknown } | null;
   if (!packet || !Array.isArray(packet.history) || packet.history.length > 48)

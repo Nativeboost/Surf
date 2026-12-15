@@ -1,4 +1,5 @@
 import { scheduleWelcomeDelivery } from './customer/welcome';
+import { upgradeVirtualTopUpFees } from './finance/top-up-settings';
 import { registerFinance } from './finance/routes';
 import type { Core } from '@strapi/strapi';
 
@@ -36,6 +37,7 @@ export default {
   register({ strapi }: { strapi: Core.Strapi }) { registerFinance(strapi); },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    await upgradeVirtualTopUpFees(strapi);
     scheduleWelcomeDelivery(strapi);
     const settings = strapi.store({type:'core',name:'surf-receiving'});
     if (!await settings.get({key:'pilot-price-initialized-v1'})) {

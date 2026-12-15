@@ -49,18 +49,21 @@ export async function portfolio(app: Core.Strapi, buyer: Buyer, summary = false)
     const key = row.saleReference + '/' + row.cardNumber;
     balances.set(key, (balances.get(key) ?? 0) + Number(row.creditedCents));
   }
+  const retailBpsFor = (slug?: string) =>
+    rates.find(r => tariffs[r.purpose as keyof typeof tariffs].slug === slug)?.retailBps ?? null;
   const cards = orders.flatMap(order => {
-    const rate = rates.find(r => tariffs[r.purpose as keyof typeof tariffs].slug === order.product?.slug);
+    const retailBps = retailBpsFor(order.product?.slug);
     return Array.from({length: order.quantity}, (_, i) => ({
       saleReference: order.reference, cardNumber: i + 1, productName: order.productName,
       nickname: order.cardNicknames?.[i + 1] || '',
       status: (order.frozenCardNumbers ?? []).includes(i + 1) ? 'frozen' : 'active',
       slug: order.product?.slug, activeSince: order.paidAt,
       balanceCents: balances.get(order.reference + '/' + (i + 1)) ?? 0,
-      retailBps: rate?.retailBps ?? null,
+      retailBps,
     }));
   });
-  const snapshot = { cards, catalog, lastFundingReference: funding[0]?.reference ?? null,
+  const snapshot = { cards, catalog: catalog.map(product => ({ ...product, retailBps: retailBpsFor(product.slug) })),
+    lastFundingReference: funding[0]?.reference ?? null,
     balanceCents: cards.reduce((sum,c) => sum+c.balanceCents,0) };
   if (summary) return snapshot;
   const fundingHistory = funding.map(({reference,saleReference,cardNumber,creditedCents,createdAt}) =>

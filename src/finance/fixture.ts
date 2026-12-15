@@ -1,5 +1,5 @@
 import type { Deposit, Pool } from './ledger';
-import { isTopUp, quoteTopUp, tariffs, type PaymentPurpose } from './top-up';
+import { DEFAULT_TOP_UP_BPS, isTopUp, quoteTopUp, tariffs, type PaymentPurpose } from './top-up';
 
 export function fixture(now = Date.now()) {
   const pools: Pool[] = ['TRON', 'ETHEREUM', 'BNB'].map((network, i) => ({
@@ -22,7 +22,7 @@ export function fixture(now = Date.now()) {
     const id = i + 1,
       pool = pools[i % pools.length],
       value = BigInt(amount) * 100n;
-    const quote = isTopUp(paymentPurpose) ? quoteTopUp(value, 300, tariffs[paymentPurpose].costBps) : null;
+    const quote = isTopUp(paymentPurpose) ? quoteTopUp(value, DEFAULT_TOP_UP_BPS, tariffs[paymentPurpose].costBps) : null;
     return {
       id,
       createdAt: new Date(now - id * 86400000).toISOString(),
@@ -34,7 +34,7 @@ export function fixture(now = Date.now()) {
       toAddress: pool.rotationEnabled ? 'DEMO-ADDRESS-' + id : pool.publicAddress!,
       entryStatus: status,
       paymentPurpose,
-      topUpFeeBps: quote ? 300 : null,
+      topUpFeeBps: quote ? DEFAULT_TOP_UP_BPS : null,
       order: { orderRef: 'DEMO-ORDER-' + id },
       paymentAddress: { treasuryWallet: pool },
       conversions:

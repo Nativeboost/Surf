@@ -71,14 +71,14 @@ async function main() {
       reference: 'CI-TOP-UP',
       deposit,
       grossUsdCents: '100000',
-      feeUsdCents: '3000',
-      netUsdCents: '97000',
+      feeUsdCents: '3500',
+      netUsdCents: '96500',
       entryStatus: 'settled',
     });
     const funding = await create('card-funding', {
       reference: 'CI-FUND',
       conversion,
-      amountUsdCents: '97000',
+      amountUsdCents: '96500',
       entryStatus: 'credited',
     });
     await create('card-transaction', {
@@ -91,6 +91,9 @@ async function main() {
     const cm = base + '/content-manager/collection-types/api::';
     const products = (await (await fetch(cm+'card-product.card-product',{headers})).json()).results;
     const product = products.find(p => p.slug === 'virtual-card');
+    assert.equal(Number(product.topUpFeePercent),3.5);
+    assert.equal(Number(products.find(p=>p.slug==='apple-google-pay').topUpFeePercent),3.5);
+    assert.equal(Number(products.find(p=>p.slug==='physical-crypto-card').topUpFeePercent),3);
     const update = (path,data) => fetch(cm+path,{method:'PUT',headers,body:JSON.stringify(data)});
     const productPath = 'card-product.card-product/'+product.documentId;
     assert.equal((await update(productPath,{topUpFeePercent:1})).status,400);
@@ -121,11 +124,11 @@ async function main() {
     assert.equal(result.rows.length, section === 'reconciliation' ? 3 : 1);
     const row = section === 'reconciliation' ? result.rows.find(x=>x[0] === 'CI-DEPOSIT') : result.rows[0];
     assert.equal(row.at(-1), end);
-    assert.equal(result.metrics.funded, '970.00');
+    assert.equal(result.metrics.funded, '965.00');
     assert.equal(result.metrics.sale,'59.00');
     assert.equal(result.metrics.cost,'30.00');
-    assert.equal(result.metrics.fees,'70.00');
-    assert.equal(result.metrics.margin,'40.00');
+    assert.equal(result.metrics.fees,'75.00');
+    assert.equal(result.metrics.margin,'45.00');
   }
 }
 main().catch((e) => {

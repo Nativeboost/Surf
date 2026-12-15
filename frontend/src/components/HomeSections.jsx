@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { cardOptions, usd } from '../cardPlans.js'
+import { cardOptions, usd, virtualTopUpFee } from '../cardPlans.js'
 import { enableMotion } from './homeMotion.js'
 import Icon from './Icon.jsx'
 import styles from './HomeSections.module.css'
@@ -339,6 +339,7 @@ function PricingCard({ card }) {
         href={card.id === 'physical' ? undefined : '/dashboard/cards'}>Get a new card</a>
       <p className={styles.pricingCard__includesTitle}>INCLUDES</p>
       <ul className={styles.pricingCard__includes}>
+        {card.topUpFee && <li><CheckMark />{card.topUpFee} crypto top-up fee</li>}
         {card.features.map((item) => <li key={item}><CheckMark />{item}</li>)}
       </ul>
     </article>
@@ -366,7 +367,7 @@ function PricingSection({ standalone = false }) {
 const feeRows = [
   ['One-time issuance fee', '$49.00', '$99.00  $59.00', '$450.00'],
   ['Monthly maintenance fee', '$0.00', '$0.00', '$0.00'],
-  ['Crypto top-up fee', '3%', '3%', '3%'],
+  ['Crypto top-up fee', virtualTopUpFee, virtualTopUpFee, '3%'],
   ['Online purchases', '$0.00', '$0.00', '$0.00'],
   ['Card validity', 'Lifetime', 'Lifetime', 'Lifetime'],
   ['Apple Pay & Google Pay', '—', '✓', '✓'],
@@ -590,7 +591,7 @@ const faqItems = [
   ['What is Surf Card?', <>Surf Card is a payment card you can <strong>top up with crypto</strong> and use for everyday payments.</>],
   ['Which cryptocurrencies are supported?', 'You can top up with USDT, USDC, BTC and ETH. Check the supported networks in your dashboard before sending.'],
   ['Where can I use my card?', 'Use Flex for online purchases. To pay in stores with Apple Pay or Google Pay, choose Business.'],
-  ['Are there any monthly fees?', 'No. There’s a one-time fee to issue your card. Crypto top-ups have a separate fee.'],
+  ['Are there any monthly fees?', `No. You pay once to get your card. Crypto top-ups on Flex and Business cost ${virtualTopUpFee} of the amount you add.`],
   ['How long does it take to get my card?', 'You can usually get a virtual card in about two minutes after signing up and topping up.'],
   ['Is it safe to use Surf Card?', 'We verify your email with a one-time code when you log in. If you spot a payment you don’t recognize, you can freeze your card in the dashboard.'],
 ]
