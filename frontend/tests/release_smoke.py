@@ -713,6 +713,39 @@ def check(browser, width, height):
     context.close()
     print(f'{width}×{height}: OTP, retry after expiry or interruption, account refresh, logout, cards and simulated funding passed')
 
+def verify_production(browser):
+    context = browser.new_context(reduced_motion='reduce')
+    page = context.new_page()
+    for width in (320,375,390,430,768,1024,1025,1366,1920):
+        page.set_viewport_size(dict(width=width,height=844))
+        response=page.goto('https://surf.cards/',wait_until='domcontentloaded')
+        assert response.ok
+        expect(page.locator('#flow-title')).to_be_visible()
+        page.evaluate('document.fonts.ready')
+        flow = page.locator('section[aria-labelledby="flow-title"] article')
+        expect(flow).to_have_count(3)
+        for card in flow.all():
+            icon = card.locator('img').bounding_box()
+            title = card.locator('h3')
+            box = title.bounding_box()
+            assert abs(icon['y'] + icon['height']/2 - box['y'] - box['height']/2) < 1, (width, box)
+            assert box['x'] >= icon['x'] + icon['width']
+            assert title.evaluate("e => e.scrollWidth <= e.clientWidth+1"), (width, title.inner_text())
+        panel = page.locator('section[aria-label="Get a Surf Card"] > div')
+        expect(panel).to_have_css('background-image', re.compile('cta-edge-glow'))
+        levels = panel.evaluate("""async el => {
+            const img = new Image()
+            img.src = getComputedStyle(el).backgroundImage.split('"')[1]
+            await img.decode()
+            const ctx = document.createElement('canvas').getContext('2d')
+            ctx.drawImage(img, 0, 0, 240, 50)
+            return [0,25,49].map(y => ctx.getImageData(120,y,1,1).data[2])
+        }""")
+        assert min(levels[0],levels[2]) > levels[1]+20, levels
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        print('LIVE CTA and flow OK', width, levels, flush=True)
+    context.close()
+
 if __name__ == '__main__':
     from portfolio_cache import check_cache
     with sync_playwright() as pw:
@@ -720,4 +753,5 @@ if __name__ == '__main__':
         for viewport in [(1366, 768), (390, 844)]:
             check(browser, *viewport)
             check_cache(browser, dist, origin, viewport[0])
+        verify_production(browser)
         browser.close()
