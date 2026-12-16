@@ -1,4 +1,5 @@
 """Exercise the production bundle at the public origin with an isolated account API."""
+import base64
 import os
 import re
 from pathlib import Path
@@ -72,6 +73,11 @@ def check_public_layout(page):
             expect(page.locator('main h1').first).to_be_visible()
             page.evaluate('document.fonts.ready')
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (path, width)
+            if path == '/about-us':
+                intro = page.locator('main section').first
+                assert abs(intro.bounding_box()['y']) < 1
+                expect(page.locator('header').first).to_have_css('background-color', 'rgba(0, 0, 0, 0)')
+                expect(intro).to_have_css('background-image', re.compile('closing/map-'))
             if path in ('/', '/virtual-card') or path.startswith('/cards-for-'):
                 fan = page.get_by_role('region', name='Supported services')
                 expect(fan.locator('button:visible')).to_have_count(18)
@@ -133,15 +139,22 @@ def check_responsive_storefront(page):
             assert abs(box['x'] - icon['x']) < 1, (width, icon, box)
             assert title.evaluate("e => e.scrollWidth <= e.clientWidth+1"), (width, title.inner_text())
         panel = page.locator('section[aria-label="Get a Surf Card"] > div')
-        expect(panel).to_have_css('background-image', re.compile('cta-edge-glow'))
-        levels = panel.evaluate("""async el => {
+        variant = 'mobile' if mobile else 'tablet' if width <= 1024 else 'desktop'
+        expect(panel).to_have_css('background-image', re.compile(f'labels-{variant}'))
+        panel.evaluate("""async el => Promise.all([...getComputedStyle(el).backgroundImage.matchAll(/url\\("([^"]+)"\\)/g)].map(m => {
             const img = new Image()
-            img.src = getComputedStyle(el).backgroundImage.split('"')[1]
+            img.src = m[1]
+            return img.decode()
+        }))""")
+        pixels = base64.b64encode(panel.screenshot()).decode()
+        levels = panel.evaluate("""async (el, pixels) => {
+            const img = new Image()
+            img.src = 'data:image/png;base64,' + pixels
             await img.decode()
             const ctx = document.createElement('canvas').getContext('2d')
             ctx.drawImage(img, 0, 0, 240, 50)
             return [0,25,49].map(y => ctx.getImageData(120,y,1,1).data[2])
-        }""")
+        }""", pixels)
         assert min(levels[0],levels[2]) > levels[1]+20, levels
         print('CTA and flow aligned', width, levels, flush=True)
         if mobile:
