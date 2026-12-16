@@ -25,9 +25,11 @@ function positionCoach(dialog, step) {
     const rect = target?.getBoundingClientRect()
     const { clientWidth: w, clientHeight: h } = dialog
     const { offsetWidth: width, offsetHeight: height } = panel
-    const geometry = [rect?.x, rect?.y, rect?.width, rect?.height, w, h, width, height]
-    if (previous && geometry.every((value, i) => previous[i] === value)) return
-    previous = geometry
+    if (previous && previous.w === w && previous.h === h &&
+        previous.width === width && previous.height === height &&
+        previous.rect?.x === rect?.x && previous.rect?.y === rect?.y &&
+        previous.rect?.width === rect?.width && previous.rect?.height === rect?.height) return
+    previous = { rect, w, h, width, height }
     const below = rect && rect.bottom + height + 32 <= h
     const fits = rect && rect.top >= 4 && rect.bottom <= h - 4 && (below || rect.top >= height + 32)
     ring.hidden = !fits
@@ -104,7 +106,7 @@ export default function DashboardTour({ userId, account, testing }) {
     {open && <dialog ref={dialog} className={styles.tour} aria-labelledby="tour-title"
       onCancel={event => { event.preventDefault(); finish() }}>
       {step === 0 ? <div className={styles.welcome} role="status">
-        <img src="/images/surf-card-mark.png" width="64" height="64" alt="" />
+        <img src="/images/surf-card-mark.png" width="64" height="64" decoding="async" alt="" />
         <h2 id="tour-title">We're glad you're here, <span>Surf</span></h2>
         <p>Next, let's set up your card workspace.</p>
         <div className={styles.spinner}/>
@@ -113,7 +115,7 @@ export default function DashboardTour({ userId, account, testing }) {
         <section>
           <strong>Step {step} of 2</strong>
           <h2 id="tour-title">{step === 1 ? 'Choose your first card' : 'Add money to your card'}</h2>
-          <p>{step === 1 ? 'Choose a card and complete the payment. Your card activates automatically once payment is confirmed.' : 'Your card is active. Choose Add money to top up with crypto.'}</p>
+          <p>{step === 1 ? 'Your card activates automatically after payment confirmation.' : 'Your card is active. Choose Add money to top up with crypto.'}</p>
           <footer>
             {step === 1 && <button type="button" onClick={() => finish()}>Skip</button>}
             <button type="button" onClick={() => finish(step === 1)}>{step === 1 ? 'Next' : 'Got it'}</button>

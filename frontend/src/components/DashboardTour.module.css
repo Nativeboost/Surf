@@ -24,6 +24,7 @@ body:has(.tour[open]) { overflow: hidden; }
   max-height: none;
   background: transparent;
   overflow: hidden;
+  contain: layout paint;
   color: #111115;
   font-family: Inter, sans-serif;
   --shade: rgb(12 17 38 / 58%);
@@ -34,7 +35,7 @@ body:has(.tour[open]) { overflow: hidden; }
   position: absolute;
   border: 2px solid #a995ff;
   border-radius: 11px;
-  box-shadow: 0 0 0 200vmax var(--shade);
+  box-shadow: 0 0 0 100vmax var(--shade);
 }
 .tour section {
   position: absolute;
