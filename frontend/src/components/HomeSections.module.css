@@ -2133,3 +2133,6 @@
 .planInk [data-caption]::after { content: attr(data-caption); }
 
 .tile [data-closing] canvas { opacity: 1; }
+/* Web Animations controls the reveal. Avoid a second CSS transition
+   on each clip-path update under the global reduced-motion rules. */
+.ink, .planInk { transition-property: none; }
