@@ -81,9 +81,9 @@ export default function DashboardTour({ userId, account, testing }) {
     return positionCoach(node, step)
   }, [step])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (step !== 0) return
-    const timer = setTimeout(() => setStep(1), 2000)
+    const timer = setTimeout(() => setStep(1), 1000)
     return () => clearTimeout(timer)
   }, [step])
 
