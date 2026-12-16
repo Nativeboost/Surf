@@ -495,8 +495,8 @@
 
 .flowCard {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: start;
   align-content: start;
   gap: 14px;
   padding: 30px;
@@ -517,9 +517,8 @@
 }
 
 .flowCard__title {
-  margin: 0;
+  margin: 4px 0 0;
   line-height: 1.2;
-  white-space: nowrap;
   font-size: 20px;
   font-weight: 600;
 }
@@ -1568,7 +1567,7 @@
   .flow__cards { gap: 20px; margin-top: 20px; }
   .flowCard { position: relative; }
   @media (min-width: 768px) {
-    .flowCard { grid-template-columns: 40px minmax(0, 1fr); gap: 10px; padding: 20px 14px; }
+    .flowCard { padding: 20px 14px; }
     .flowCard__iconImg { width: 40px; height: 40px; }
     .flowCard__title { font-size: clamp(16px, 2vw, 19px); }
   }
@@ -1827,9 +1826,6 @@
 
 
   .flowCard {
-    grid-template-columns: 48px minmax(0, 1fr);
-    gap: 12px;
-    align-items: center;
     padding: 20px;
   }
   .flowCard__iconImg { width: 48px; height: 48px; }
@@ -2013,7 +2009,8 @@
 }
 .tile:nth-child(n+3) .featureCard__brandsImg{--row:54.55%}
 .tile .featureCard__brandsImg{transition:transform .38s var(--ease),mask-image 0s allow-discrete .46s}
-.tile.isLit .featureCard__brandsImg{mask-image:var(--discs);transition-delay:0s}
+.tile:has(> [data-closing]) .featureCard__brandsImg,
+.tile.isLit .featureCard__brandsImg{-webkit-mask-image:var(--discs);mask-image:var(--discs);transition-delay:0s}
 
 @media(max-width:1024px){
   .business__title{transform-origin:left center}
@@ -2134,3 +2131,18 @@
 }
 
 .planInk [data-caption]::after { content: attr(data-caption); }
+
+.tile [data-closing] canvas { opacity: 1; }
+.motionToggle {
+  position: fixed;
+  bottom: max(15px, env(safe-area-inset-bottom));
+  left: 15px;
+  border: 0;
+  border-radius: 22px;
+  background: #5147de;
+  color: white;
+  z-index: 99;
+  padding: 12px 17px;
+  font: 500 14px system-ui;
+  cursor: pointer;
+}
