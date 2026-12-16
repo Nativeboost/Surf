@@ -55,8 +55,8 @@ def check_responsive_storefront(page):
             icon = card.locator('img').bounding_box()
             title = card.locator('h3')
             box = title.bounding_box()
-            assert abs(icon['y'] + icon['height']/2 - box['y'] - box['height']/2) < 1, (width, box)
-            assert box['x'] >= icon['x'] + icon['width']
+            assert box['y'] > icon['y'] + icon['height'], (width, icon, box)
+            assert abs(box['x'] - icon['x']) < 1, (width, icon, box)
             assert title.evaluate("e => e.scrollWidth <= e.clientWidth+1"), (width, title.inner_text())
         panel = page.locator('section[aria-label="Get a Surf Card"] > div')
         expect(panel).to_have_css('background-image', re.compile('cta-edge-glow'))
@@ -81,7 +81,7 @@ def check_responsive_storefront(page):
                 return {
                   gutter: Math.abs(rect(document.querySelector('#fees')).left - 21) < 1,
                   titles: cards.length > 0 && cards.every(c =>
-                    Math.abs(center(c.querySelector('img')) - center(c.querySelector('h3'))) < 1),
+                    rect(c.querySelector('img')).bottom < rect(c.querySelector('h3')).top),
                   header: heads.length === 3 && heads.every(h => h.height === heads[0].height),
                   columns: rows.length > 0 && rows.every(row =>
                     [...row.querySelectorAll('td')].every((td,i) =>
@@ -147,6 +147,11 @@ def check_card_reveals(page, width):
     for section, index, shape in [('#built-for-business', 0, 'circle'), ('#pricing', int(width >= 768), 'polygon')]:
         tile = page.locator(section + ' article').nth(index)
         tile.evaluate("node => node.scrollIntoView({block:'center',behavior:'instant'})")
+        page.wait_for_timeout(200)
+        assert not tile.locator(':scope > [inert]').evaluate("el => el.getAnimations().some(a=>a.effect.getKeyframes()[0].clipPath)")
+        tile.focus()
+        tile.press('Escape')
+        tile.press('Enter')
         page.wait_for_function("""([selector, index, shape]) => {
           const layer = document.querySelectorAll(selector+' article')[index].querySelector(':scope > [inert]')
           return layer && layer.getAnimations().some(a => a.playState==='running' &&
@@ -165,6 +170,34 @@ def check_card_reveals(page, width):
         }""")
         assert len(set(clips)) == 3 and all(x.startswith(shape) for x in clips), clips
         print('Verified reveal', width, section, shape, flush=True)
+        tile.press('Escape')
+        if width >= 1025:
+            for i in [index] + [n for n in range(page.locator(section+' article').count()) if n != index]:
+                card = page.locator(section+' article').nth(i)
+                card.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
+                page.wait_for_timeout(200)
+                pos = card.bounding_box()
+                x, y = pos['x']+pos['width']/2, pos['y']+pos['height']/2
+                surface = card.locator(':scope > [inert]')
+                for attempt in range(2):
+                    page.mouse.move(x, y)
+                    sample = surface.evaluate("""async el => {
+                      const a = el.getAnimations().find(a=>a.effect.getKeyframes()[0].clipPath)
+                      if (!a) return null
+                      await a.ready
+                      const start = a.currentTime / a.effect.getTiming().duration
+                      const first = getComputedStyle(el).clipPath
+                      await new Promise(resolve=>setTimeout(resolve, 180))
+                      return [start, first, getComputedStyle(el).clipPath, a.playbackRate]
+                    }""")
+                    assert sample and sample[0] < .35 and sample[3] > 0, (section,i,attempt,sample)
+                    assert sample[1] != sample[2] and sample[2].startswith(shape), (section,i,attempt,sample)
+                    page.mouse.move(1, 1)
+                    assert surface.evaluate("""el => el.hasAttribute('data-closing') &&
+                      el.getAnimations().some(a => a.effect.getKeyframes()[0].clipPath)""")
+                    page.wait_for_timeout(100)
+                print('Pointer entry and re-entry OK', width, section, i, flush=True)
+
 
 
 def check_public_waves(page):

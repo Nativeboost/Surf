@@ -529,7 +529,7 @@ function BrandStrip({
     <section className={styles.brandStrip} aria-label="Supported services">
       <picture>
         {mobileSrc && <source media="(max-width: 767px)" srcSet={mobileSrc} />}
-        <img className={styles.brandStrip__arc} src={src} alt={alt} loading="lazy" />
+        <img className={styles.brandStrip__arc} src={src} alt={alt} width={3360} height={686} loading="eager" fetchPriority="low" decoding="async" />
       </picture>
     </section>
   )
