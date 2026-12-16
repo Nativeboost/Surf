@@ -217,9 +217,9 @@ def check_motion_alignment(card, section):
     errors = card.evaluate("""(tile, plans) => {
         const layer = tile.querySelector(':scope > [inert]')
         const originals = plans ? [...tile.children].filter(n => n !== layer)
-            : [...tile.querySelectorAll(':scope > h2, :scope > h3, :scope > p')]
+            : [...tile.querySelectorAll('h2, h3, p')].filter(n => !layer.contains(n))
         const copies = plans ? [...layer.children]
-            : [...layer.querySelectorAll(':scope > h2, :scope > h3, :scope > p')]
+            : [...layer.querySelectorAll('h2, h3, p')]
         if (!originals.length || originals.length !== copies.length) return ['missing cells']
         return originals.flatMap((node,i) => {
             const a = node.getBoundingClientRect(), b = copies[i].getBoundingClientRect()
