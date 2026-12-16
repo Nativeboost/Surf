@@ -153,6 +153,7 @@ def check_card_reveals(page, width, preference):
         assert not tile.locator(':scope > [inert]').evaluate("el => el.getAnimations().some(a=>a.effect.getKeyframes()[0].clipPath)")
         tile.focus()
         tile.press('Escape')
+        tile.locator(':scope > [data-closing]').wait_for(state='detached')
         tile.press('Enter')
         page.wait_for_function("""([selector, index, shape]) => {
           const layer = document.querySelectorAll(selector+' article')[index].querySelector(':scope > [inert]')
@@ -160,9 +161,11 @@ def check_card_reveals(page, width, preference):
             a.effect.getKeyframes().some(k => k.clipPath?.startsWith(shape)))
         }""", arg=[section, index, shape], timeout=5000)
         layer = tile.locator(':scope > [inert]')
-        clips = layer.evaluate("""el => {
+        clips = layer.evaluate("""async el => {
             const a = el.getAnimations().find(a=>a.effect.getKeyframes()[0].clipPath)
+            await a.ready
             a.pause()
+            await a.ready
             const samples = [.15,.55,.95].map(t=>{
               a.currentTime = t*a.effect.getTiming().duration
               return getComputedStyle(el).clipPath
