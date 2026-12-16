@@ -165,6 +165,31 @@ def check_card_reveals(page, width):
         }""")
         assert len(set(clips)) == 3 and all(x.startswith(shape) for x in clips), clips
         print('Verified reveal', width, section, shape, flush=True)
+        if width >= 1025:
+            # Enter the featured card while its intro is almost complete, then
+            # return before the outgoing reveal finishes. Never seek the hover.
+            for i in [index] + [n for n in range(page.locator(section+' article').count()) if n != index]:
+                card = page.locator(section+' article').nth(i)
+                card.evaluate("el => el.scrollIntoView({block:'center',behavior:'instant'})")
+                pos = card.bounding_box()
+                x, y = pos['x']+pos['width']/2, pos['y']+pos['height']/2
+                surface = card.locator(':scope > [inert]')
+                for attempt in range(2):
+                    page.mouse.move(x, y)
+                    sample = surface.evaluate("""async el => {
+                      const a = el.getAnimations().find(a=>a.effect.getKeyframes()[0].clipPath)
+                      if (!a) return null
+                      await a.ready
+                      const start = a.currentTime / a.effect.getTiming().duration
+                      const first = getComputedStyle(el).clipPath
+                      await new Promise(resolve=>setTimeout(resolve, 180))
+                      return [start, first, getComputedStyle(el).clipPath, a.playbackRate]
+                    }""")
+                    assert sample and sample[0] < .35 and sample[3] > 0, (section,i,attempt,sample)
+                    assert sample[1] != sample[2] and sample[2].startswith(shape), (section,i,attempt,sample)
+                    page.mouse.move(1, 1)
+                print('Pointer entry and re-entry OK', width, section, i, flush=True)
+
 
 
 def check_public_waves(page):

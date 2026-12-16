@@ -83,21 +83,19 @@ function revealFrames(effect, rect) {
 // A single clipping surface contains background, grid and light type. That
 // lets even a curved edge cross a word without losing contrast.
 function revealLayer(layer) {
-  let running, variant;
+  let running;
   function cancel() {
-    running?.cancel();
+    if (running) {
+      running.onfinish = null;
+      running.cancel();
+    }
     running = null;
   }
   return {
     enter(effect, event) {
       if (reduceMotion.matches || !layer.animate) return;
-      if (variant === effect && running && running.playbackRate < 0 && running.currentTime > 0) {
-        running.playbackRate = 1;
-        running.play();
-        return;
-      }
+      // Each entry starts at the closed shape, even during a reverse animation.
       cancel();
-      variant = effect;
       const [duration, clipPath] = revealFrames(effect,layer.getBoundingClientRect(),event);
       running = layer.animate({clipPath}, {
         duration, fill:'both',
@@ -356,7 +354,9 @@ export function enableMotion(section, effect) {
   let touchTimer;
   let introTimer;
   let introObserver;
+  let introStopped = false;
   const stopIntro = () => {
+    introStopped = true;
     introObserver?.disconnect();
     clearTimeout(introTimer);
   };
@@ -381,7 +381,7 @@ export function enableMotion(section, effect) {
     if (kind !== 'intro') stopIntro();
     if (active === tile) {
       const {field} = entries.get(tile);
-      if (kind === 'touch') {
+      if (kind === 'touch' || (kind === 'hover' && source !== 'hover')) {
         field.reset();
         field.show(effect, evt);
       } else if (evt) field.move(evt);
@@ -414,7 +414,9 @@ export function enableMotion(section, effect) {
       if (e.pointerType !== 'touch') select(tile, 'hover', e);
     }, {signal});
     tile.addEventListener('pointermove', e => {
-      if (e.pointerType !== 'touch' && active === tile) { field.move(e);  }
+      if (e.pointerType === 'touch') return;
+      if (active !== tile || source === 'intro') select(tile, 'hover', e);
+      else field.move(e);
     }, {signal, passive:true});
     tile.addEventListener('pointerleave', e => {
       if (e.pointerType !== 'touch' && source === 'hover') clear(tile);
@@ -444,7 +446,7 @@ export function enableMotion(section, effect) {
   if (featured && window.IntersectionObserver && !reduceMotion.matches &&
       !section.closest('[inert], [aria-hidden="true"]')) {
     introObserver = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting || entry.intersectionRatio < .32 ||
+      if (introStopped || !entry.isIntersecting || entry.intersectionRatio < .32 ||
           document.hidden || active || reduceMotion.matches || signal.aborted) return;
       introObserver.disconnect();
       select(featured, 'intro');
