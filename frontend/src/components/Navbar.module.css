@@ -257,7 +257,7 @@
 
 @media (min-width: 768px) and (max-width: 1024px) {
 
-  .navbar__desktopNav { gap: clamp(10px, 2vw, 22px); }
+  .navbar__desktopNav { gap: clamp(10px, calc(2 * var(--layout-vw, 1vw)), 22px); }
   .navbar__login, .navbar__signup { width: auto; padding-inline: 18px; }
 }
 
@@ -391,7 +391,7 @@
 
   .navbar__mobileMainLinks a {
     color: var(--color-text-strong);
-    font-size: clamp(23px, 3.2vw, 34px);
+    font-size: clamp(23px, calc(3.2 * var(--layout-vw, 1vw)), 34px);
     font-weight: 600;
     letter-spacing: -0.7px;
     line-height: 1.15;

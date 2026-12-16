@@ -1,7 +1,7 @@
 .journal {
   max-width: 1680px;
   margin: auto;
-  padding: 56px clamp(32px, calc(50vw - 720px), 120px) 64px;
+  padding: 56px clamp(32px, calc(calc(50 * var(--layout-vw, 1vw)) - 720px), 120px) 64px;
   overflow-wrap: anywhere;
   color: #171a21;
 }
@@ -20,7 +20,7 @@
   color: inherit;
 }
 .journal header h1 {
-  font-size: clamp(40px, 5.47vw, 56px);
+  font-size: clamp(40px, calc(5.47 * var(--layout-vw, 1vw)), 56px);
   line-height: 1.02;
   letter-spacing: -0.045em;
 }
@@ -34,7 +34,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: clamp(28px, 3.4vw, 56px) 0;
+  margin: clamp(28px, calc(3.4 * var(--layout-vw, 1vw)), 56px) 0;
 }
 .journal-topics a,
 .journal-pagination a,
@@ -69,7 +69,7 @@
   align-content: center;
   justify-items: start;
   gap: 20px;
-  padding: clamp(24px, 3vw, 46px) clamp(24px, 2.6vw, 40px);
+  padding: clamp(24px, calc(3 * var(--layout-vw, 1vw)), 46px) clamp(24px, calc(2.6 * var(--layout-vw, 1vw)), 40px);
 }
 .journal-pill {
   display: inline-flex;
@@ -100,7 +100,7 @@
   object-fit: cover;
 }
 .journal-feature h2 {
-  font-size: clamp(26px, 2.6vw, 38px);
+  font-size: clamp(26px, calc(2.6 * var(--layout-vw, 1vw)), 38px);
   letter-spacing: -0.045em;
   line-height: 1.05;
 }
@@ -116,7 +116,7 @@
   font-size: 36px;
   line-height: 1.03;
   letter-spacing: -0.035em;
-  margin: clamp(32px, 3.4vw, 56px) 0;
+  margin: clamp(32px, calc(3.4 * var(--layout-vw, 1vw)), 56px) 0;
 }
 .journal-grid,
 .journal-directory {
@@ -144,7 +144,7 @@
   padding: 24px 8px 0;
 }
 .journal-card h3 {
-  font-size: clamp(22px, 2vw, 26px);
+  font-size: clamp(22px, calc(2 * var(--layout-vw, 1vw)), 26px);
   line-height: 1.2;
 }
 .journal a:hover h2,
@@ -185,7 +185,7 @@
 .journal-story header :is(h1, p, small) { grid-column: 1 / -1; }
 .journal-story header h1 {
   max-width: 1100px;
-  font-size: clamp(40px, 4.3vw, 52px);
+  font-size: clamp(40px, calc(4.3 * var(--layout-vw, 1vw)), 52px);
 }
 .journal-story header > p {
   max-width: 1000px;
