@@ -520,21 +520,6 @@ const brands = [
   { name: 'Wise', mark: '◒', type: 'wise' },
 ]
 
-function BrandStrip({
-  mobileSrc,
-  src = '/images/services-arc.png',
-  alt = 'Supported services including Netflix, bet365, Gmail, Canva, Slack, Steam, Telegram, Figma, ChatGPT, Airbnb, AWS, Dropbox, Notion, Claude, and Atlassian',
-}) {
-  return (
-    <section className={styles.brandStrip} aria-label="Supported services">
-      <picture>
-        {mobileSrc && <source media="(max-width: 767px)" srcSet={mobileSrc} />}
-        <img className={styles.brandStrip__arc} src={src} alt={alt} width={3360} height={686} loading="eager" fetchPriority="low" decoding="async" />
-      </picture>
-    </section>
-  )
-}
-
 const reviews = [
   { name: 'James O.', date: 'Oct 24, 2026', title: 'A business account that gets crypto', copy: 'Opening the account took two days. Separate cards for ad spend work flawlessly.' },
   { name: 'Aylin D.', date: 'Oct 19, 2026', title: 'Great OTC desk', copy: 'Converted a large ticket at a fair rate with no slippage. Very professional team.' },
@@ -661,4 +646,4 @@ function CTASection() {
   )
 }
 
-export { Hero, BusinessSection, FlowSection, ExchangeSection, ComparisonSection, PricingSection, FeesSection, StepsSection, BrandStrip, ReviewsSection, FAQSection, CTASection }
+export { Hero, BusinessSection, FlowSection, ExchangeSection, ComparisonSection, PricingSection, FeesSection, StepsSection, ReviewsSection, FAQSection, CTASection }

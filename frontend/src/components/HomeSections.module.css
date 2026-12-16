@@ -1219,21 +1219,6 @@
 }
 
 /* Brand strip */
-.brandStrip {
-  width: min(1440px, calc(100% - 48px));
-  margin: clamp(20px, 3.2vw, 52px) auto;
-  padding: 10px 0;
-  overflow: hidden;
-}
-
-.brandStrip__arc {
-  display: block;
-  width: 100%;
-  height: auto;
-  transform: scale(1.15);
-  transform-origin: center;
-}
-
 /* Reviews */
 .reviews {
   width: min(1440px, calc(100% - 48px));
@@ -1554,7 +1539,7 @@
     margin: 0;
   }
 
-  .business, .flow, .exchange, .pricing__cards, .fees, .steps, .brandStrip, .cta {
+  .business, .flow, .exchange, .pricing__cards, .fees, .steps, .cta {
     width: calc(100% - 64px);
   }
 
@@ -1609,8 +1594,6 @@
   .fees, .steps, .faq { padding-block: 52px; }
   .steps__title { font-size: 44px; }
   .steps__list { margin-top: 22px; }
-  .brandStrip picture { display: block; }
-  .brandStrip__arc { transform: none; }
   .reviews { width: 100%; padding-block: 48px; }
   .reviews__title { font-size: 32px; }
   .reviews__viewport { overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: 32px; mask-image: none; }
@@ -1656,7 +1639,7 @@
   .hero__promiseIcon { width: 16px; height: 16px; }
   .hero > .hero__visual, .hero > .hero__composite { width: min(100%, 520px); margin: 28px auto 0; }
 
-  .business, .flow, .exchange, .pricing__cards, .fees, .steps, .comparison, .faq, .brandStrip, .cta {
+  .business, .flow, .exchange, .pricing__cards, .fees, .steps, .comparison, .faq, .cta {
     width: calc(100% - 2 * var(--mobile-gutter));
   }
   .business__grid, .business__featureGrid, .flow__cards, .exchange, .pricing__cards {
@@ -1702,7 +1685,6 @@
   .steps__benefits { margin-top: 12px; font-size: 12px; }
   .steps__benefits li { gap: 4px; }
   .steps__list { margin-top: 12px; }
-  .brandStrip picture:has(source) { max-width: 390px; margin: auto; }
   .reviews__title { font-size: 27px; line-height: 1.15; }
   .reviews__track { padding-inline: var(--mobile-gutter); gap: 12px; }
   .reviews__rating { gap: 8px; margin-inline: 16px; font-size: 12px; }

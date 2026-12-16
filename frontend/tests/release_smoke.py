@@ -45,6 +45,24 @@ def check_public_layout(page):
             expect(page.locator('main h1').first).to_be_visible()
             page.evaluate('document.fonts.ready')
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (path, width)
+            if path in ('/', '/virtual-card') or path.startswith('/cards-for-'):
+                fan = page.get_by_role('region', name='Supported services')
+                expect(fan.locator('button:visible')).to_have_count(18)
+                assert fan.evaluate("""async el => {
+                    const box = el.getBoundingClientRect()
+                    const tiles = [...el.querySelectorAll('button')]
+                    const urls = new Set(tiles.map(t => getComputedStyle(t.querySelector('i')).backgroundImage))
+                    await Promise.all([...urls].map(src => {
+                        const img = new Image()
+                        img.src = src.split('"')[1]
+                        return img.decode()
+                    }))
+                    return tiles.every(t => {
+                        const r = t.getBoundingClientRect()
+                        return r.top >= box.top + 10 && r.bottom <= box.bottom + 1 &&
+                            r.left >= 0 && r.right <= innerWidth && Math.abs(r.width - r.height) < 1
+                    })
+                }"""), (path, width)
             if path.startswith('/cards-for-') or path == '/virtual-card':
                 expect(page.get_by_role('region', name='Guides & News')).to_be_visible()
             if path in ('/', '/pricing'):
