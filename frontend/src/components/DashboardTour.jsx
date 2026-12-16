@@ -16,13 +16,18 @@ function positionCoach(dialog, step) {
   const panel = dialog.querySelector('section')
   const ring = dialog.querySelector('i')
   const path = step === 1 ? '/dashboard/cards' : '/dashboard/add-money'
+  const selector = '[data-surf-account] section a[href="' + path + '"]'
+  let primary, frame, previous
   function place() {
-    const targets = document.querySelectorAll('[data-surf-account] section a[href="' + path + '"], nav a[href="' + path + '"]')
-    const visible = [...targets].filter(el => el.offsetWidth && el.offsetHeight)
-    const target = visible.find(el => el.closest('[data-surf-account]')) || visible[0]
+    if (!primary?.isConnected) primary = document.querySelector(selector)
+    const target = primary?.offsetWidth ? primary :
+      [...document.querySelectorAll('nav a[href="' + path + '"]')].find(el => el.offsetWidth && el.offsetHeight)
     const rect = target?.getBoundingClientRect()
     const { clientWidth: w, clientHeight: h } = dialog
     const { offsetWidth: width, offsetHeight: height } = panel
+    const geometry = [rect?.x, rect?.y, rect?.width, rect?.height, w, h, width, height]
+    if (previous && geometry.every((value, i) => previous[i] === value)) return
+    previous = geometry
     const below = rect && rect.bottom + height + 32 <= h
     const fits = rect && rect.top >= 4 && rect.bottom <= h - 4 && (below || rect.top >= height + 32)
     ring.hidden = !fits
@@ -38,15 +43,14 @@ function positionCoach(dialog, step) {
     panel.style.left = Math.max(12, Math.min(w - width - 12, rect.left + (rect.width - width) / 2)) + 'px'
     panel.style.top = (below ? rect.bottom + 20 : rect.top - height - 20) + 'px'
   }
-  const observer = new ResizeObserver(place)
-  observer.observe(dialog)
-  observer.observe(panel)
-  place()
-  window.addEventListener('scroll', place, true)
-  return () => {
-    observer.disconnect()
-    window.removeEventListener('scroll', place, true)
+  // A snap/maximize can move the action after the last viewport resize.
+  // Follow its actual position only while a coach mark is visible.
+  function follow() {
+    place()
+    frame = requestAnimationFrame(follow)
   }
+  follow()
+  return () => cancelAnimationFrame(frame)
 }
 
 export default function DashboardTour({ userId, account, testing }) {

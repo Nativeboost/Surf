@@ -590,7 +590,23 @@ def check(browser, width, height):
     for _ in range(2):
         page.get_by_text('↻ Replay tour', exact=True).click()
         expect(page.get_by_text("We're glad you're here, Surf")).to_be_visible()
+        def check_anchor(path, size):
+            page.set_viewport_size(size)
+            page.wait_for_function("""path => {
+                const a = document.querySelector('[data-surf-account] section a[href="' + path + '"]')
+                const ring = document.querySelector('dialog[open] i')
+                if (!a || !ring || ring.hidden) return false
+                const r = ring.getBoundingClientRect(), b = a.getBoundingClientRect()
+                return Math.abs(r.x - b.x + 4) < 1 && Math.abs(r.y - b.y + 4) < 1
+            }""", arg=path, timeout=5000)
+        original = dict(width=width, height=height)
+        other = dict(width=390, height=844) if width > 767 else dict(width=1536, height=864)
+        tour.wait_for()
+        check_anchor('/dashboard/cards', other)
+        check_anchor('/dashboard/cards', original)
         tour.get_by_text('Next', exact=True).click()
+        check_anchor('/dashboard/add-money', other)
+        check_anchor('/dashboard/add-money', original)
         page.get_by_text('Got it', exact=True).click()
     page.goto(origin + '/dashboard')
     expect(page.get_by_role('region', name='Total Balance')).to_contain_text('0.00')
