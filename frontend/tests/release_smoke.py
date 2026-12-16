@@ -699,4 +699,14 @@ if __name__ == '__main__':
         for viewport in [(1366, 768), (390, 844)]:
             check(browser, *viewport)
             check_cache(browser, dist, origin, viewport[0])
+        for w,h in [(390,844),(1366,768)]:
+            context = browser.new_context(viewport=dict(width=w,height=h),is_mobile=w<768,has_touch=w<768)
+            live = context.new_page()
+            check_card_reveals(live,w)
+            strip = live.locator('section[aria-label="Supported services"]')
+            margins = strip.evaluate("el => [getComputedStyle(el).marginTop,getComputedStyle(el).marginBottom].map(x=>parseFloat(x))")
+            assert min(margins)>=20 and margins[0]==margins[1], margins
+            assert live.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            print('Production spacing', w, margins, flush=True)
+            context.close()
         browser.close()
