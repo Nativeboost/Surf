@@ -35,7 +35,7 @@ def check_card_plans(page):
 
 def check_responsive_storefront(page):
     original = page.viewport_size
-    for width in (320, 375, 390, 430, 768, 1024):
+    for width in (320, 375, 390, 430, 768, 1024, 1025, 1366, 1920):
         page.set_viewport_size({'width': width, 'height': 844})
         page.goto(origin)
         mobile = width < 768
@@ -49,6 +49,27 @@ def check_responsive_storefront(page):
         plans = page.locator('#pricing article')
         expect(plans).to_have_count(3)
         page.evaluate('document.fonts.ready')
+        flow = page.locator('section[aria-labelledby="flow-title"] article')
+        expect(flow).to_have_count(3)
+        for card in flow.all():
+            icon = card.locator('img').bounding_box()
+            title = card.locator('h3')
+            box = title.bounding_box()
+            assert abs(icon['y'] + icon['height']/2 - box['y'] - box['height']/2) < 1, (width, box)
+            assert box['x'] >= icon['x'] + icon['width']
+            assert title.evaluate("e => e.scrollWidth <= e.clientWidth+1"), (width, title.inner_text())
+        panel = page.locator('section[aria-label="Get a Surf Card"] > div')
+        expect(panel).to_have_css('background-image', re.compile('cta-edge-glow'))
+        levels = panel.evaluate("""async el => {
+            const img = new Image()
+            img.src = getComputedStyle(el).backgroundImage.split('"')[1]
+            await img.decode()
+            const ctx = document.createElement('canvas').getContext('2d')
+            ctx.drawImage(img, 0, 0, 240, 50)
+            return [0,25,49].map(y => ctx.getImageData(120,y,1,1).data[2])
+        }""")
+        assert min(levels[0],levels[2]) > levels[1]+20, levels
+        print('CTA and flow aligned', width, levels, flush=True)
         if mobile:
             checks = page.evaluate("""
               () => {
