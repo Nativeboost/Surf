@@ -33,6 +33,33 @@ def check_card_plans(page):
     expect(page.locator('#fees thead th')).to_have_text(['FEATURES', 'FLEX', 'BUSINESS', 'PHYSICAL CRYPTO CARD'])
 
 
+def check_laptop_layout(page):
+    original = page.viewport_size
+    for path in ('/', '/virtual-card', '/cards-for-igaming', '/cards-for-ai-tools',
+                 '/cards-for-ads', '/cards-for-saas', '/cards-for-subscriptions',
+                 '/pricing', '/about-us', '/terms-and-conditions', '/aml-policy',
+                 '/privacy-policy', '/cookie-policy', '/blog/', '/blog/how-to-top-up-your-account/'):
+        page.set_viewport_size({'width': 1920, 'height': 1080})
+        page.goto(origin + path)
+        expect(page.locator('main h1').first).to_be_visible()
+        page.evaluate('document.fonts.ready')
+        measure = """() => Array.from(document.querySelectorAll(
+            'main h1, main h2, #pricing article, [aria-label="Supported services"] button, footer'
+        )).map(el => {
+            const r = el.getBoundingClientRect()
+            return [r.x, r.width, r.height].map(n => n * 1920 / innerWidth)
+        })"""
+        full = page.evaluate(measure)
+        page.set_viewport_size({'width': 1366, 'height': 768})
+        laptop = page.evaluate(measure)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), path
+        assert len(full) == len(laptop) > 0
+        for index, (ref, actual) in enumerate(zip(full, laptop)):
+            assert max(abs(a-b) for a,b in zip(ref, actual)) < 5, (path, index, ref, actual)
+        print('Laptop parity', path)
+    page.set_viewport_size(original)
+
+
 def check_public_layout(page):
     original = page.viewport_size
     for width in (1680, 1024, 390):
@@ -539,6 +566,7 @@ def check(browser, width, height):
     check_step_animations(page, 'reduce' if width < 768 else 'no-preference')
     if width == 390:
         check_public_layout(page)
+        check_laptop_layout(page)
         check_responsive_storefront(page)
         page.goto(origin)
     expect(page.locator('#markets #exchange-title')).to_have_text('Pay for business across borders')
