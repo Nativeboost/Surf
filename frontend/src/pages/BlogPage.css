@@ -69,7 +69,7 @@
   align-content: center;
   justify-items: start;
   gap: 20px;
-  padding: clamp(24px, 3vw, 48px) clamp(24px, 2.6vw, 40px);
+  padding: clamp(24px, 3vw, 46px) clamp(24px, 2.6vw, 40px);
 }
 .journal-pill {
   display: inline-flex;
@@ -290,6 +290,7 @@
   .journal header h1 { font-size: clamp(28px, 9.24vw, 36px); }
   .journal-story header h1 { font-size: clamp(28px, 8.21vw, 32px); }
   .journal-story header { column-gap: 8px; }
+  .journal-story header .journal-pill { min-height: 32px; }
   .journal-story header .journal-pill { padding-inline: 8px; font-size: 10px; }
   .journal .journal-subtitle { font-size: 28px; line-height: 1.2; }
   .journal-card { padding: 23px; }

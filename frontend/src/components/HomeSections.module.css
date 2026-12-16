@@ -1443,7 +1443,7 @@
 /* Responsive CTA */
 .cta {
   position: relative;
-  width: min(1440px, 100%);
+  width: min(1440px, calc(100% - 48px));
   margin: 28px auto 20px;
 }
 
@@ -1536,7 +1536,7 @@
   }
 
   .hero__content { display: contents; }
-  .hero__copy { grid-area: copy; min-width: 0; }
+  .hero__copy { grid-area: copy; min-width: 0; align-self: start; }
   .hero__title { max-width: 100%; line-height: 1.02; margin-top: 20px; font-size: clamp(38px, 5.08vw, 52px); }
   .hero:not(.productHero) .hero__title { font-size: clamp(36px, 4.3vw, 44px); }
   .hero__phrase { display: block; width: fit-content; }
@@ -1689,7 +1689,7 @@
     margin-top: 16px;
     margin-inline: calc(12px - var(--mobile-gutter));
   }
-  .comparison { padding-block: 32px; }
+  .comparison { padding-block: 32px 16px; }
   .comparison__title { font-size: 29px; margin: 14px 0 24px; }
   .pricing__title, .cta__title { font-size: 32px; line-height: 1.1; }
   .pricing__description { font-size: 16px; }
@@ -1738,7 +1738,8 @@
 
   .comparison__table tbody th {
     grid-column: 1 / -1;
-    padding: 10px 14px;
+    padding: 8px 14px;
+    line-height: 1.375;
     border-bottom: 1px solid #f0f1f6;
     font-size: 16px;
     font-weight: 600;
@@ -1750,7 +1751,7 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 10px 12px;
+    padding: 8px 12px;
     border-bottom: none;
     font-size: 14px;
     line-height: 1.4;
@@ -1928,7 +1929,7 @@
   .productHero {
     --hero-width: min(1440px, calc(100% - 64px));
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr);
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
     grid-template-areas: "copy art";
     align-items: center;
     gap: clamp(28px, 3vw, 56px);
@@ -1939,7 +1940,7 @@
     position: relative; inset: auto; grid-area: art; width: 100%; height: auto;
   }
   .productHero .hero__content { grid-area: copy; width: 100%; min-width: 0; }
-  .productHero .hero__title { font-size: clamp(42px, 4.1vw, 68px); letter-spacing: -.045em; }
+  .productHero .hero__title { max-width: 100%; font-size: clamp(42px, 4.1vw, 68px); letter-spacing: -.045em; }
   .productHero .hero__description { max-width: 55ch; margin-top: 18px; }
   .productHero .hero__actions { margin-top: clamp(22px, 2.2vw, 34px); }
   .productHero .hero__promises { margin-top: clamp(22px, 2.4vw, 40px); }
@@ -2158,15 +2159,24 @@
   .pricing__cards { min-height: 812px; }
 }
 @media (min-width: 768px) and (max-width: 1024px) {
+  .pricing__intro { width: calc(100% - 64px); min-height: 124px; }
   .pricing__cards { min-height: 805px; }
   .pricing { padding-block: 48px 56px; }
   .pricing__title { margin-top: 16px; }
-  .pricing__intro { min-height: 124px; }
 }
 @media (max-width: 767px) {
+  .pricing__intro { width: calc(100% - 2 * var(--mobile-gutter)); }
   .pricing { padding-block: 16px 56px; }
   .pricing__cards { gap: 24px; }
   .pricingCard[data-plan="virtual"] { min-height: 764px; }
   .pricingCard[data-plan="wallet"] { min-height: 797px; }
   .pricingCard[data-plan="physical"] { min-height: 734px; }
+}
+
+@media (min-width: 768px) {
+  .comparison { padding-block: 0 56px; }
+  .comparison__title { margin: 16px 0 24px; }
+  .comparison__table { table-layout: fixed; }
+  .comparison__table :is(th, td) { height: 60px; padding: 10px clamp(12px, 2vw, 32px); line-height: 1.2; }
+  .comparison__table tbody :is(th, td) { font-size: 16px; }
 }

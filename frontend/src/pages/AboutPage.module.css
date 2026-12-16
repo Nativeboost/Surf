@@ -36,3 +36,8 @@
     line-height: 1.1;
   }
 }
+
+.tabletBreak { display: none; }
+@media (min-width: 930px) and (max-width: 1024px) {
+  .tabletBreak { display: block; }
+}
