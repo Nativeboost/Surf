@@ -56,7 +56,7 @@ function MegaMenu({ onNavigate }) {
   )
 }
 
-export default function Navbar({ variant = 'default' }) {
+export default function Navbar({ variant = 'default', showAbout = false }) {
   const [productOpen, setProductOpen] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const rootRef = useRef(null)
@@ -102,6 +102,8 @@ export default function Navbar({ variant = 'default' }) {
             Product <Icon name="chevron" size={14} />
           </button>
           <Link className={styles.navbar__link} to="/pricing">Pricing</Link>
+          <a className={styles.navbar__link} href="/#markets">Markets</a>
+          {showAbout && <Link className={styles.navbar__link} to="/about-us">About Us</Link>}
           <a className={styles.navbar__link} href="#faq">FAQ</a>
           <a className={styles.navbar__link} href="/blog">Blog</a>
         </nav>

@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import styles from './CardsForIGamingPage.module.css'
-import Icon from '../components/Icon.jsx'
+import GuidesSection from '../components/GuidesSection.jsx'
 import ServiceFan from '../components/ServiceFan.jsx'
 import Navbar from '../components/Navbar.jsx'
 import Footer from '../components/Footer.jsx'
@@ -15,17 +15,6 @@ import {
   FAQSection,
   CTASection,
 } from '../components/HomeSections.jsx'
-
-// The new guide follows this deployment. Existing stories open on the public blog.
-const guides = [
-  { title: 'How to top up your account', href: '/blog/how-to-top-up-your-account/' },
-  { title: 'How to add a card to Google Wallet', href: 'https://surf.cards/blog/how-to-add-a-card-to-google-wallet/' },
-  {
-    title: 'The crypto security race is changing',
-    href: 'https://surf.cards/blog/crypto-security-the-weak-link-is-not-always-the-chain/',
-  },
-  { title: 'How to add a card to Apple Wallet', href: 'https://surf.cards/blog/how-to-add-a-card-to-apple-wallet/' },
-]
 
 export default function CardsForIGamingPage() {
   useEffect(() => {
@@ -64,17 +53,7 @@ export default function CardsForIGamingPage() {
         <ServiceFan variant="igaming" id="supported-sites" />
         <ReviewsSection />
         <FAQSection />
-        <section className={styles.guides} aria-labelledby="gaming-guides">
-          <h2 id="gaming-guides">Guides &amp; News</h2>
-          <div>
-            {guides.map(({ title, href }) => (
-              <a key={href} href={href}>
-                <span>{title}</span>
-                <Icon name="arrow" className={styles.guideArrow} size={18} />
-              </a>
-            ))}
-          </div>
-        </section>
+        <GuidesSection id="gaming-guides" />
         <CTASection />
       </main>
       <Footer />

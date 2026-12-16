@@ -1,11 +1,12 @@
 .journal {
   max-width: 1680px;
   margin: auto;
-  padding: clamp(32px, 3.4vw, 56px) clamp(18px, 7.14vw, 120px) 64px;
+  padding: 56px clamp(32px, calc(50vw - 720px), 120px) 64px;
+  overflow-wrap: anywhere;
   color: #171a21;
 }
 @media (max-width: 767px) {
-  .journal { padding-inline: 7.45vw; }
+  .journal { padding: 2px min(24px, 6.16vw) 32px; }
 }
 .journal h1,
 .journal h2,
@@ -19,7 +20,7 @@
   color: inherit;
 }
 .journal header h1 {
-  font-size: clamp(40px, 4.4vw, 56px);
+  font-size: clamp(40px, 5.47vw, 56px);
   line-height: 1.02;
   letter-spacing: -0.045em;
 }
@@ -68,7 +69,7 @@
   align-content: center;
   justify-items: start;
   gap: 20px;
-  padding: clamp(24px, 3vw, 48px) clamp(24px, 2.6vw, 40px);
+  padding: clamp(24px, 3vw, 46px) clamp(24px, 2.6vw, 40px);
 }
 .journal-pill {
   display: inline-flex;
@@ -94,7 +95,8 @@
 .journal-feature > img {
   width: 100%;
   height: 100%;
-  max-height: 370px;
+  min-height: 296px;
+  contain: size;
   object-fit: cover;
 }
 .journal-feature h2 {
@@ -111,7 +113,8 @@
   line-height: 1.6;
 }
 .journal .journal-subtitle {
-  font-size: 32px;
+  font-size: 36px;
+  line-height: 1.03;
   letter-spacing: -0.035em;
   margin: clamp(32px, 3.4vw, 56px) 0;
 }
@@ -130,7 +133,7 @@
 .journal-card > img {
   width: 100%;
   height: auto;
-  aspect-ratio: 1.78;
+  aspect-ratio: 674 / 445;
   object-fit: cover;
   border-radius: 16px;
 }
@@ -174,11 +177,15 @@
 }
 .journal-story header {
   display: grid;
+  grid-template-columns: auto 1fr;
   gap: 16px;
+  align-items: center;
   justify-items: start;
 }
+.journal-story header :is(h1, p, small) { grid-column: 1 / -1; }
 .journal-story header h1 {
   max-width: 1100px;
+  font-size: clamp(40px, 4.3vw, 52px);
 }
 .journal-story header > p {
   max-width: 1000px;
@@ -207,6 +214,7 @@
   margin-top: 32px;
 }
 .journal-story article h2 {
+  line-height: 1.5;
   color: #0f172a;
   font-size: 24px;
 }
@@ -272,14 +280,29 @@
   background: #f6f6fb;
   border-radius: 16px;
 }
-@media (max-width: 700px) {
+@media (min-width: 768px) and (max-width: 1024px) {
+  .journal-feature > img { min-height: 319px; }
+  .journal-story header h1 { max-width: 880px; }
+  .journal-cover { aspect-ratio: 960 / 450; }
+  .journal-story article, .journal-share { max-width: 960px; }
+}
+@media (max-width: 767px) {
+  .journal header h1 { font-size: clamp(28px, 9.24vw, 36px); }
+  .journal-story header h1 { font-size: clamp(28px, 8.21vw, 32px); }
+  .journal-story header { column-gap: 8px; }
+  .journal-story header .journal-pill { min-height: 32px; }
+  .journal-story header .journal-pill { padding-inline: 8px; font-size: 10px; }
+  .journal .journal-subtitle { font-size: 28px; line-height: 1.2; }
+  .journal-card { padding: 23px; }
+  .journal-card > img { aspect-ratio: 294 / 190; }
   .journal-feature {
     display: flex;
     flex-direction: column-reverse;
   }
   .journal-feature > img {
     height: auto;
-    aspect-ratio: 1.8;
+    min-height: 0;
+    aspect-ratio: 342 / 240;
   }
   .journal-grid,
   .journal-directory {
@@ -298,7 +321,8 @@
     font-size: 19px;
   }
   .journal-cover {
-    margin: 28px 0;
+    aspect-ratio: 342 / 250;
+    margin: 32px 0;
   }
   .journal-story article h2 {
     line-height: 1.25;

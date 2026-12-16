@@ -13,7 +13,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr 1fr auto;
   gap: 48px;
-  padding-bottom: 44px;
+  padding-bottom: 28px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
@@ -27,7 +27,8 @@
 .footer__list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  line-height: 21px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -163,6 +164,7 @@
   .footer__top {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 28px 16px;
+    padding-bottom: 35px;
   }
 
   .footer__bottom {
