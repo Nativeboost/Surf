@@ -61,62 +61,79 @@ function clearance(x, y, radius, zones) {
   return fade * fade * (3 - 2 * fade);
 }
 
-// Fluid front built from matching polygon vertices for native interpolation.
-const waves = amplitude => Array.from({length:17}, (_,frame) => {
-  const p = frame / 16;
-  const line = Array.from({length:41}, (_,index) => {
-    const x = index / 40;
-    const phase = Math.PI * 2 * (x * .92 - p * .62 + .28);
-    const y = 104 - 108 * p - Math.sin(Math.PI * p) * (amplitude * (Math.sin(phase) + .72 * (x - .5)));
+function waveAt(progress) {
+  const line = Array.from({length:61}, (_, index) => {
+    const x = index / 60;
+    const crest = 16 * Math.sin(2 * Math.PI * (x - .85 * progress + .18)) + 10 * (x - .5);
+    const y = 101 - 102 * progress - Math.sin(Math.PI * progress) * crest;
     return (100 * x) + '% ' + y.toFixed(2) + '%';
   });
   return 'polygon(0% 100%,' + line.join(',') + ',100% 100%)';
-});
-
-const planWave = waves(11.5)
-
-function revealFrames(effect, rect) {
-  if (effect === 'plan-wave') return [940, planWave]
-  return [rect.width < 385 ? 580 : 680, ['circle(0% at 50% 50%)', 'circle(71.5% at 50% 50%)']]
 }
+const wave = Array.from({length:41}, (_, i) => waveAt(i / 40));
+const reverseWave = [...wave].reverse();
 
-// A single clipping surface contains background, grid and light type. That
-// lets even a curved edge cross a word without losing contrast.
+let motionOptIn = false;
+let sections = 0;
+let toggle, renderToggle;
+function attachToggle() {
+  if (++sections > 1) return;
+  toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = styles.motionToggle;
+  renderToggle = () => {
+    toggle.hidden = !reduceMotion.matches;
+    toggle.setAttribute('aria-pressed', String(motionOptIn));
+    const ru = navigator.language.startsWith('ru');
+    toggle.textContent = motionOptIn
+      ? (ru ? 'Выключить анимацию' : 'Disable animations')
+      : (ru ? 'Включить анимацию' : 'Enable animations');
+  };
+  toggle.onclick = () => { motionOptIn = !motionOptIn; renderToggle(); };
+  renderToggle();
+  document.body.append(toggle);
+}
 function revealLayer(layer) {
-  let running;
+  let animation, from = 0, to = 0, mode;
   function cancel() {
-    if (running) {
-      running.onfinish = null;
-      running.cancel();
+    if (animation) {
+      animation.onfinish = null;
+      animation.cancel();
+      animation = null;
     }
-    running = null;
+    from = to = 0;
+    delete layer.dataset.closing;
+  }
+  function play(target) {
+    // Resume from the currently visible contour, even on rapid direction changes.
+    const progress = animation?.effect.getComputedTiming().progress ?? 0;
+    const start = from + (to - from) * progress;
+    cancel();
+    if ((reduceMotion.matches && !motionOptIn) || !layer.animate || Math.abs(start-target) < .001) return;
+    from = start;
+    to = target;
+    const plan = mode === 'plan-wave';
+    const length = target ? (plan ? 940 : 760) : (plan ? 800 : 680);
+    const duration = length * Math.sqrt(Math.abs(to-from));
+    const circle = p => 'circle(' + (72*p) + '% at 50% 50%)';
+    let clipPath;
+    if (!plan) clipPath = [circle(from), circle(to)];
+    else if (from === 0 && to === 1) clipPath = wave;
+    else if (from === 1 && to === 0) clipPath = reverseWave;
+    else clipPath = Array.from({length:41}, (_,i) => waveAt(from + (to-from)*i/40));
+    if (!target) layer.dataset.closing = 'true';
+    const enterEase = plan ? 'cubic-bezier(.32,.08,.28,1)' : 'cubic-bezier(.23,.58,.3,1)';
+    animation = layer.animate({clipPath}, {
+      duration, fill:'both', easing: target ? enterEase : 'cubic-bezier(.32,.04,.32,1)'
+    });
+    if (!target) animation.onfinish = cancel;
   }
   return {
-    enter(effect, event) {
-      if (reduceMotion.matches || !layer.animate) return;
-      // Each entry starts at the closed shape, even during a reverse animation.
-      cancel();
-      const [duration, clipPath] = revealFrames(effect,layer.getBoundingClientRect(),event);
-      running = layer.animate({clipPath}, {
-        duration, fill:'both',
-        easing: effect.endsWith('wave') ? 'cubic-bezier(.32,.08,.28,1)'
-          : effect === 'center' ? 'cubic-bezier(.23,.58,.3,1)' : 'cubic-bezier(.25,.46,.25,1)'
-      });
-    },
-    exit() {
-      if (!running || reduceMotion.matches || !running.currentTime) return cancel();
-      running.playbackRate = -2.6;
-      running.play();
-      running.onfinish = () => { if (running?.playbackRate < 0) cancel() };
-    },
-    closeTime() {
-      return running?.playbackRate < 0 ? Math.min(300, running.currentTime / 2.6 + 20) : 0;
-    },
+    enter(effect) { mode = effect; play(1); },
+    exit() { play(0); },
     cancel
   };
 }
-
-
 
 // The points share one square lattice across all five tiles. Only the lighting
 // responds to the pointer. Use whole pixels for pitch and center each dot on a pixel.
@@ -255,7 +272,6 @@ function dotField(tile, lead) {
   }
   return {
     measure, move,
-    closeTime: reveal.closeTime,
     show(effect,evt) {
       measure();
       enabled = true;
@@ -337,7 +353,6 @@ function planField(tile) {
   }
   return {
     measure, move() {},
-    closeTime:reveal.closeTime,
     show() {measure(); reveal.enter('plan-wave')},
     hide:reveal.exit, reset:reveal.cancel,
     destroy() {reveal.cancel(); layer.remove()}
@@ -352,14 +367,12 @@ export function enableMotion(section, effect) {
   let active = null;
   let source = '';
   let touchTimer;
-  let introTimer;
-  let introObserver;
-  let introStopped = false;
-  const stopIntro = () => {
-    introStopped = true;
-    introObserver?.disconnect();
-    clearTimeout(introTimer);
-  };
+  attachToggle();
+  let pointerX, pointerY, lastScroll = -Infinity;
+  window.addEventListener('scroll', () => {
+    lastScroll = performance.now();
+    if (source === 'hover') clear();
+  }, {signal, passive:true});
   const resize = new ResizeObserver(changes => {
     for (const {target} of changes) update(target);
   });
@@ -378,7 +391,6 @@ export function enableMotion(section, effect) {
     source = '';
   }
   function select(tile, kind, evt) {
-    if (kind !== 'intro') stopIntro();
     if (active === tile) {
       const {field} = entries.get(tile);
       if (kind === 'touch' || (kind === 'hover' && source !== 'hover')) {
@@ -410,15 +422,16 @@ export function enableMotion(section, effect) {
         field.show(effect,e);
       }
     }, {signal});
-    tile.addEventListener('pointerenter', e => {
-      if (e.pointerType !== 'touch') select(tile, 'hover', e);
-    }, {signal});
     tile.addEventListener('pointermove', e => {
-      if (e.pointerType === 'touch') return;
-      if (active !== tile || source === 'intro') select(tile, 'hover', e);
+      if (e.pointerType === 'touch' || (pointerX === e.clientX && pointerY === e.clientY)) return;
+      pointerX = e.clientX;
+      pointerY = e.clientY;
+      if (performance.now() - lastScroll < 100) return;
+      if (active !== tile || source !== 'hover') select(tile, 'hover', e);
       else field.move(e);
     }, {signal, passive:true});
     tile.addEventListener('pointerleave', e => {
+      pointerX = pointerY = undefined;
       if (e.pointerType !== 'touch' && source === 'hover') clear(tile);
     }, {signal});
     tile.addEventListener('pointerdown', e => {
@@ -439,30 +452,13 @@ export function enableMotion(section, effect) {
       }
     }, {signal});
   }
-  // Preview once on scroll, then leave control with the visitor.
-  // On phones the first plan enters well before the other two.
-  const tiles = [...entries.keys()];
-  const featured = tiles[plans && window.innerWidth >= 768 ? 1 : 0];
-  if (featured && window.IntersectionObserver && !reduceMotion.matches &&
-      !section.closest('[inert], [aria-hidden="true"]')) {
-    introObserver = new IntersectionObserver(([entry]) => {
-      if (introStopped || !entry.isIntersecting || entry.intersectionRatio < .32 ||
-          document.hidden || active || reduceMotion.matches || signal.aborted) return;
-      introObserver.disconnect();
-      select(featured, 'intro');
-      introTimer = setTimeout(() => {
-        if (source === 'intro') clear(featured);
-      }, plans ? 2100 : 1650);
-    }, {threshold: [.32, .55, .85]});
-    introObserver.observe(featured);
-  }
   document.addEventListener('keydown', e => { if (e.key === 'Escape') clear() }, {signal});
   document.addEventListener('pointerdown', e => {
     if (!section.contains(e.target)) clear();
   }, {signal, passive:true});
   reduceMotion.addEventListener('change', () => {
-    stopIntro();
-    if (source === 'intro') clear();
+    motionOptIn = false;
+    renderToggle();
     entries.forEach(({field})=>field.reset());
     if (active) update(active);
   }, {signal});
@@ -470,7 +466,10 @@ export function enableMotion(section, effect) {
   return {
     destroy() {
       clear();
-      stopIntro();
+      if (--sections === 0) {
+        toggle.remove();
+        motionOptIn = false;
+      }
       cleanup.abort();
       resize.disconnect();
       entries.forEach(({field}, tile) => {
