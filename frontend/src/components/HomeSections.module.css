@@ -1212,7 +1212,7 @@
 /* Brand strip */
 .brandStrip {
   width: min(1440px, calc(100% - 48px));
-  margin: 0 auto;
+  margin: clamp(20px, 3.2vw, 52px) auto;
   padding: 10px 0;
   overflow: hidden;
 }
