@@ -118,6 +118,34 @@ def check_step_animations(page, reduced_motion):
     page.emulate_media(reduced_motion='no-preference')
 
 
+def check_card_reveals(page, width):
+    page.emulate_media(reduced_motion='no-preference')
+    page.mouse.move(1, 1)
+    page.goto(origin)
+    page.evaluate('document.fonts.ready')
+    for section, index, shape in [('#built-for-business', 0, 'circle'), ('#pricing', int(width >= 768), 'polygon')]:
+        tile = page.locator(section + ' article').nth(index)
+        tile.evaluate("node => node.scrollIntoView({block:'center',behavior:'instant'})")
+        page.wait_for_function("""([selector, index, shape]) => {
+          const layer = document.querySelectorAll(selector+' article')[index].querySelector(':scope > [inert]')
+          return layer && layer.getAnimations().some(a => a.playState==='running' &&
+            a.effect.getKeyframes().some(k => k.clipPath?.startsWith(shape)))
+        }""", arg=[section, index, shape], timeout=5000)
+        layer = tile.locator(':scope > [inert]')
+        clips = layer.evaluate("""el => {
+            const a = el.getAnimations().find(a=>a.effect.getKeyframes()[0].clipPath)
+            a.pause()
+            const samples = [.15,.55,.95].map(t=>{
+              a.currentTime = t*a.effect.getTiming().duration
+              return getComputedStyle(el).clipPath
+            })
+            a.play()
+            return samples
+        }""")
+        assert len(set(clips)) == 3 and all(x.startswith(shape) for x in clips), clips
+        print('Verified reveal', width, section, shape, flush=True)
+
+
 def check_public_waves(page):
     paths = ('/', '/virtual-card', '/cards-for-igaming', '/cards-for-ai-tools',
              '/cards-for-ads', '/cards-for-saas', '/cards-for-subscriptions')
@@ -377,6 +405,7 @@ def check(browser, width, height):
         expect(page).to_have_url(origin + destination)
         expect(page.get_by_role('dialog').get_by_label('Email', exact=True)).to_be_visible()
     assert calls.count('request-code') == 0
+    check_card_reveals(page, width)
     check_public_waves(page)
     page.goto(origin + '/cards-for-igaming#gaming-guides')
     check_gaming_guides(page)
