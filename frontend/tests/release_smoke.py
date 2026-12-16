@@ -139,11 +139,13 @@ def check_step_animations(page, reduced_motion):
     page.emulate_media(reduced_motion='no-preference')
 
 
-def check_card_reveals(page, width):
-    page.emulate_media(reduced_motion='no-preference')
+def check_card_reveals(page, width, preference):
+    page.emulate_media(reduced_motion=preference)
     page.mouse.move(1, 1)
     page.goto(origin)
     page.evaluate('document.fonts.ready')
+    expect(page.get_by_role('button', name=re.compile(r'^(Enable animations|Включить анимацию)$'))).to_have_count(0)
+    print('Card motion preference', preference, width, flush=True)
     for section, index, shape in [('#built-for-business', 0, 'circle'), ('#pricing', int(width >= 768), 'polygon')]:
         tile = page.locator(section + ' article').nth(index)
         tile.evaluate("node => node.scrollIntoView({block:'center',behavior:'instant'})")
@@ -151,6 +153,7 @@ def check_card_reveals(page, width):
         assert not tile.locator(':scope > [inert]').evaluate("el => el.getAnimations().some(a=>a.effect.getKeyframes()[0].clipPath)")
         tile.focus()
         tile.press('Escape')
+        tile.locator(':scope > [data-closing]').wait_for(state='detached')
         tile.press('Enter')
         page.wait_for_function("""([selector, index, shape]) => {
           const layer = document.querySelectorAll(selector+' article')[index].querySelector(':scope > [inert]')
@@ -158,9 +161,11 @@ def check_card_reveals(page, width):
             a.effect.getKeyframes().some(k => k.clipPath?.startsWith(shape)))
         }""", arg=[section, index, shape], timeout=5000)
         layer = tile.locator(':scope > [inert]')
-        clips = layer.evaluate("""el => {
+        clips = layer.evaluate("""async el => {
             const a = el.getAnimations().find(a=>a.effect.getKeyframes()[0].clipPath)
+            await a.ready
             a.pause()
+            await a.ready
             const samples = [.15,.55,.95].map(t=>{
               a.currentTime = t*a.effect.getTiming().duration
               return getComputedStyle(el).clipPath
@@ -459,7 +464,8 @@ def check(browser, width, height):
         expect(page).to_have_url(origin + destination)
         expect(page.get_by_role('dialog').get_by_label('Email', exact=True)).to_be_visible()
     assert calls.count('request-code') == 0
-    check_card_reveals(page, width)
+    for preference in ('reduce', 'no-preference'):
+        check_card_reveals(page, width, preference)
     check_public_waves(page)
     page.goto(origin + '/cards-for-igaming#gaming-guides')
     check_gaming_guides(page)
