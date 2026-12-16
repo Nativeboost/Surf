@@ -1,3 +1,4 @@
+import DashboardTour from '../components/DashboardTour.jsx'
 import React, { useEffect, useCallback } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from 'react-redux'
@@ -47,7 +48,12 @@ export default function AccountPage({ page }) {
     }
   }, [location.key, refetch, fulfilledTimeStamp])
 
-  return <AccountView key={location.pathname + location.search} page={page} {...bindings}
+  return <>
+    <AccountView key={location.pathname + location.search} page={page} {...bindings}
     showCardOffer={showCardOffer} dismissCardOffer={() => setShowCardOffer(false)}
     navigate={navigate} portfolio={portfolio} onAccountChanged={changed} />
+    {page === 'home' && portfolio.currentData && !portfolio.isError &&
+      <DashboardTour key={user.id} userId={user.id} account={portfolio.currentData}
+        testing={new URLSearchParams(location.search).get('tour') === '1'} />}
+  </>
 }

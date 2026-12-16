@@ -581,6 +581,15 @@ def check(browser, width, height):
     page.wait_for_function("!sessionStorage.getItem('surf.email-code.pending.v1')")
     assert 'fixture-token-' not in page.evaluate('JSON.stringify([localStorage,sessionStorage])')
     expire_account = True
+    page.goto(origin + '/dashboard?tour=1')
+    tour = page.get_by_role('dialog', name='Choose your first card')
+    expect(tour).to_be_visible(timeout=10000)
+    tour.get_by_text('Skip', exact=True).click()
+    for _ in range(2):
+        page.get_by_text('↻ Replay tour', exact=True).click()
+        expect(page.get_by_text("We're glad you're here, Surf")).to_be_visible()
+        tour.get_by_text('Next', exact=True).click()
+        page.get_by_text('Got it', exact=True).click()
     page.goto(origin + '/dashboard')
     expect(page.get_by_role('region', name='Total Balance')).to_contain_text('0.00')
     expect(page.get_by_role('link', name='Choose your card')).to_be_visible()
