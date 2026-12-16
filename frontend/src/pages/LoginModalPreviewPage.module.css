@@ -177,11 +177,10 @@
   opacity: 1;
 }
 
-.googleMark {
-  color: #4285f4;
-  font-size: 16px;
-  font-weight: 700;
-}
+.googleMark { flex: none; }
+.codeLabel { display: flex; align-items: center; justify-content: space-between; gap: 4px; flex-wrap: wrap; }
+.codeLabel .label { margin: 0; }
+.pasteCode { color: #4938de; background: transparent; padding: 8px 0 8px 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
 
 .terms {
   margin: 15px 0 0;

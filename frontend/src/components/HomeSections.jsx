@@ -266,7 +266,17 @@ function ExchangeSection() {
         </ul>
       </div>
       <div className={styles.exchange__art} aria-hidden="true">
-        <HeroVisual />
+        <div className={styles.exchangeScene}>
+          <img className={styles.hero__worldDots} src="/images/hero-world-dots.png" alt="" />
+          <svg viewBox="0 0 947 557" className={styles.exchangeLayers} focusable="false">
+            <ellipse cx="474" cy="278" rx="318" ry="158" fill="none" stroke="#9aaef8" strokeWidth="2" opacity=".6" />
+            <ellipse cx="474" cy="278" rx="242" ry="117" fill="none" stroke="#ad96f8" opacity=".6" />
+          </svg>
+          <img className={styles.exchangeLayers} src="/images/exchange/wallet.svg" alt="" />
+          {['ads', 'topup', 'meta', 'notion'].map(name => (
+            <img key={name} className={styles.exchangeLayers} src={`/images/exchange/${name}.svg`} alt="" />
+          ))}
+        </div>
       </div>
     </section>
   )
@@ -566,7 +576,9 @@ function ReviewCard({ review }) {
   )
 }
 
+// Restore only after the Trustpilot content has been reviewed.
 function ReviewsSection() {
+  if (import.meta.env.VITE_SHOW_TRUSTPILOT !== 'true') return null
   return (
     <section className={styles.reviews} id="reviews" aria-labelledby="reviews-title">
       <h2 className={styles.reviews__title} id="reviews-title">Trusted by businesses worldwide</h2>
