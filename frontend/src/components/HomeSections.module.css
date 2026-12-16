@@ -595,12 +595,18 @@
   overflow: visible;
 }
 
-.exchange__art .hero__composite {
+.exchangeScene {
   position: relative;
-  top: auto;
-  right: auto;
+  width: min(100%, 784.52px);
+  aspect-ratio: 947 / 557;
+  isolation: isolate;
+}
+.exchangeLayers {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  max-width: 784.52px;
+  height: 100%;
+  pointer-events: none;
 }
 
 .exchange__worldMap {
@@ -1671,13 +1677,18 @@
   .flow__description, .exchange__description { font-size: 16px; }
     .exchange__currencies { gap: 6px; margin-top: 16px; }
   .exchange__currency { font-size: 12px; padding-inline: 9px; }
-  .exchange__art { min-height: 0; margin-top: 20px; }
+  .exchange__art {
+    min-height: 0;
+    margin-top: 16px;
+    margin-inline: calc(12px - var(--mobile-gutter));
+  }
   .comparison__title { font-size: 29px; }
   .pricing__title, .cta__title { font-size: 32px; line-height: 1.1; }
   .pricing__description { font-size: 16px; }
   .pricingCard { padding: 24px; }
     .pricingCard__includes { gap: 12px; }
-  .fees__title { font-size: 31px; }
+  .fees { padding-top: 22px; }
+  .fees__title { margin: 12px 0 28px; font-size: clamp(26px, 8vw, 31px); }
   .steps__title { font-size: 27px; }
   .steps__number { width: 1.55em; height: 1.55em; margin: 0 1px; }
   .steps__benefits { margin-top: 12px; font-size: 12px; }
@@ -1845,6 +1856,8 @@
 
   .fees__table thead tr {
     background: #f7f8fb;
+    min-height: 54px;
+    align-items: stretch;
     border-bottom: 1px solid var(--color-border-soft);
   }
 

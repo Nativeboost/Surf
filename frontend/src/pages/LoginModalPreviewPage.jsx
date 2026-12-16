@@ -78,6 +78,25 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
   const codeStep = sending || Boolean(pending) || step === 'code'
   const title = codeStep ? 'Enter the code' : signup ? 'Create your Surf Card account' : 'Log in to Surf Card'
 
+  async function pasteCode() {
+    const field = codeInput.current
+    if (!field || !pending || busy || expired) return
+    field.focus({ preventScroll: true })
+    try {
+      const value = await navigator.clipboard.readText()
+      if (field !== codeInput.current || submitting.current || pending.expires <= Date.now()) return
+      const digits = value.trim().replace(/[\s-]/g, '')
+      if (!/^[0-9]{6}$/.test(digits)) {
+        setError('Copy just the six digits from your email.')
+        return
+      }
+      setCode(digits)
+      setError('')
+    } catch {
+      setError('Touch and hold the code field, then choose Paste.')
+    }
+  }
+
   function changeCode(event) {
     // A keyboard suggestion may insert all six digits after a partial entry.
     const inserted = event.nativeEvent.data?.replace(/[\s-]/g, '')
@@ -134,7 +153,11 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
                 : pending ? <>Enter the 6-digit code sent to <strong>{pending.email}</strong>.</>
                 : codeStep ? 'Enter the 6-digit code from your email.' : 'We’ll send a one-time code to your email.'}</p>
               {codeStep ? <>
-                <label className={styles.label} htmlFor="modal-code">Verification code</label>
+                <div className={styles.codeLabel}>
+                  <label className={styles.label} htmlFor="modal-code">Verification code</label>
+                  {active && pending && !expired && <button type="button" className={styles.pasteCode}
+                    disabled={busy} onClick={pasteCode}>Paste code</button>}
+                </div>
                 <div className={styles.codeFields}>
                   {Array.from({ length: 6 }, (_, index) =>
                     <span key={index} aria-hidden="true" data-current={index === Math.min(code.length, 5)} className={styles.codeInput}>{code[index] || '–'}</span>)}
@@ -170,7 +193,12 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
                 : <Link className={styles.changeEmail} to="/login-modal-preview">Change email</Link>)
                 : <>
                   <button className={styles.googleButton} type="button" disabled>
-                    <span className={styles.googleMark} aria-hidden="true">G</span>Google
+                    <svg className={styles.googleMark} width="19" height="19" viewBox="0 0 24 24" aria-hidden="true">
+                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.76h3.57c2.09-1.92 3.27-4.74 3.27-8.09Z"/>
+                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.76c-.99.66-2.25 1.05-3.71 1.05-2.86 0-5.29-1.93-6.16-4.53H2.15v2.84A11 11 0 0 0 12 23Z"/>
+                      <path fill="#FBBC05" d="M5.84 14.1a6.65 6.65 0 0 1 0-4.2V7.06H2.15a11 11 0 0 0 0 9.88Z"/>
+                      <path fill="#EA4335" d="M12 5.37c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.58 10.58 0 0 0 12 1a11 11 0 0 0-9.85 6.06L5.84 9.9C6.71 7.3 9.14 5.37 12 5.37Z"/>
+                    </svg>Google
                   </button>
                   <p className={styles.terms}>By continuing, you agree to our <Link to="/terms-and-conditions">Terms of Service</Link> and{' '}
                     <Link to="/privacy-policy">Privacy Policy</Link>.</p>
@@ -178,7 +206,7 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
               {active && !codeStep && !design && <p className={styles.terms}>
                 <Link to={{pathname: signup ? '/login' : '/register', search: new URLSearchParams(location.search).get('next') === 'cards' ? '?next=cards' : ''}} state={location.state}>
                   {signup ? 'Already have an account? Log in' : 'New here? Sign up'}
-                </Link>{!signup && <> · <Link to="/login?password=1" state={location.state}>Use existing password</Link></>}
+                </Link>
               </p>}
               {active && import.meta.env.VITE_DESIGN_PREVIEW === true && (
                 <small className={styles.previewNote}>{pending ? 'Preview code: ' + pending.previewCode : 'Design preview · No email will be sent.'}</small>
