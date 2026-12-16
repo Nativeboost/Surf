@@ -141,6 +141,8 @@
 }
 
 .hero__title {
+  /* Contain the gradient's negative bleed margins within the two title lines. */
+  display: flow-root;
   max-width: min(758px, 53%);
   margin: 24px 0 0;
   color: var(--color-text);

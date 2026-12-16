@@ -51,7 +51,8 @@ def check_public_layout(page):
                 card = page.locator('#pricing article').first.bounding_box()
                 assert abs(card['width'] - {1680:464, 1024:304, 390:348}[width]) < 2, (path, width, card)
             if path == '/virtual-card' and width == 1024:
-                assert page.locator('main h1').bounding_box()['height'] < 110
+                heading = page.locator('main h1').bounding_box()
+                assert heading['height'] < 110, heading
             if path == '/terms-and-conditions':
                 assert page.locator('main aside').bounding_box()['y'] < page.locator('main article').bounding_box()['y']
             if path.startswith('/blog/how-'):
