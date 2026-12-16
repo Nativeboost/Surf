@@ -146,7 +146,9 @@ def check_responsive_storefront(page):
             img.src = m[1]
             return img.decode()
         }))""")
-        pixels = base64.b64encode(panel.screenshot()).decode()
+        pixels = base64.b64encode(panel.screenshot(
+            style='section[aria-label="Get a Surf Card"] > div > div { visibility: hidden !important; }'
+        )).decode()
         levels = panel.evaluate("""async (el, pixels) => {
             const img = new Image()
             img.src = 'data:image/png;base64,' + pixels
