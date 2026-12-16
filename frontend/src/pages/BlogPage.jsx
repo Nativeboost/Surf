@@ -351,7 +351,7 @@ export default function BlogPage() {
   }, [a, slug, loc.search])
   return (
     <>
-      <Navbar />
+      <Navbar showAbout />
       {a ? (
         <Story key={slug} a={a} />
       ) : slug ? (
