@@ -670,4 +670,29 @@ if __name__ == '__main__':
         for viewport in [(1366, 768), (390, 844)]:
             check(browser, *viewport)
             check_cache(browser, dist, origin, viewport[0])
+        live = browser.new_context(is_mobile=True, has_touch=True, reduced_motion='reduce')
+        tab = live.new_page()
+        for w in (320, 375, 390, 430):
+            tab.set_viewport_size(dict(width=w,height=844))
+            tab.goto(origin, wait_until='domcontentloaded')
+            art = tab.locator('#markets img[src$="wallet.svg"]')
+            expect(art).to_be_visible()
+            tab.evaluate('document.fonts.ready')
+            for img in tab.locator('#markets img[src*="/exchange/"]').all():
+                img.evaluate('e => e.decode()')
+            assert tab.locator('#markets img[src*="/exchange/"]').count() == 5
+            assert abs(art.bounding_box()['width'] - (w-24)) < 1
+            expect(tab.locator('#reviews')).to_have_count(0)
+            assert tab.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            assert tab.locator('#fees').evaluate("e => getComputedStyle(e).paddingTop") == '22px'
+            headers = tab.locator('#fees thead th:visible')
+            assert headers.count()==3 and len(set(h.bounding_box()['height'] for h in headers.all()))==1
+            print('Live wallet, fees and reviews OK', w, flush=True)
+        tab.goto(origin+'/login', wait_until='domcontentloaded')
+        dialog=tab.get_by_role('dialog')
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_text('Use existing password')).to_have_count(0)
+        assert dialog.get_by_role('button',name='Google').locator('svg path').count()==4
+        print('Live login OK',flush=True)
+        live.close()
         browser.close()
