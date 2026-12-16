@@ -1,10 +1,10 @@
 .fan {
   display: grid;
   grid-template-columns: repeat(9, minmax(0, 1fr));
-  gap: min(1.05vw, 15px);
+  gap: min(calc(1.05 * var(--layout-vw, 1vw)), 15px);
   width: min(85%, 1220px);
-  margin: clamp(20px, 3.2vw, 52px) auto;
-  padding: 26px 0 min(6vw, 86px);
+  margin: clamp(20px, calc(3.2 * var(--layout-vw, 1vw)), 52px) auto;
+  padding: 26px 0 min(calc(6 * var(--layout-vw, 1vw)), 86px);
 }
 
 .tile {

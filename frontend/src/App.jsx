@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { lazy, Suspense, useEffect } from 'react'
 import HomePage from './pages/HomePage.jsx'
 import CardsForIGamingPage from './pages/CardsForIGamingPage.jsx'
@@ -67,6 +67,7 @@ function JournalRoute() {
 export default function App() {
   return (
     <Routes>
+      <Route element={<div className="public-layout"><Outlet /></div>}>
       <Route path="/" element={<HomePage />} />
       <Route path="/blog" element={<JournalRoute />} />
       <Route path="/blog/:slug" element={<JournalRoute />} />
@@ -155,6 +156,7 @@ export default function App() {
         }
       />
 
+      </Route>
       <Route element={<GuestOnly />}>
         <Route path="/login" element={<AccountEntry />} />
         <Route path="/register" element={<AccountEntry signup />} />
