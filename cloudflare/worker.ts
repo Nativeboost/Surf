@@ -102,6 +102,7 @@ export class SurfStrapi extends Container {
     SURF_PROVIDER_MODE: env.SURF_PROVIDER_MODE || "demo",
     ...(env.SURF_PROVIDER_TOKEN ? { SURF_PROVIDER_TOKEN: env.SURF_PROVIDER_TOKEN } : {}),
     ...(env.TATUM_TESTNET_API_KEY ? { TATUM_TESTNET_API_KEY: env.TATUM_TESTNET_API_KEY } : {}),
+    ...(env.SURF_USDT_PILOT ? { SURF_USDT_PILOT: env.SURF_USDT_PILOT } : {}),
     ...(env.TATUM_API_KEY ? { TATUM_API_KEY: env.TATUM_API_KEY } : {}),
     TRUST_PROXY: "true",
     DATABASE_CLIENT: "postgres",
@@ -119,6 +120,7 @@ export class SurfStrapi extends Container {
 interface SurfEnv {
   SURF_VERSION: { id: string };
   TATUM_API_KEY?: string;
+  SURF_USDT_PILOT?: string;
   SURF_ISSUER_PILOT_TOKEN?: string;
   SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
   ISSUER_DEMO_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };

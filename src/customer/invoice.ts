@@ -1,3 +1,4 @@
+import { openNetwork, pilotNetworks } from '../finance/network-pilot';
 import { pilotPrice } from '../finance/pilot';
 import { receivingConfig } from '../finance/receiving-wallet';
 import { activateTestCard, testCardDetails, testCards } from '../finance/manual-activation';
@@ -45,10 +46,11 @@ export async function accountInvoices(
       if (price !== null) livePrices[product.slug] = price;
     }
     if (!Object.keys(livePrices).length) return {...data,liveCards,livePurchases};
-    return {...data, liveCards, liveTronPilot:true,
+    return {...data, liveCards, liveTronPilot:true, pilotNetworks:await pilotNetworks(app),
       livePrices,
       livePurchases};
   }
+  if (action === 'live-tron' && input.network !== undefined && input.network !== 'TRON') return openNetwork(app,buyer,input);
   if (action === 'live-tron') return createLiveDeposit(app,buyer,input);
   if (action === 'view' && typeof input.reference === 'string' && /^live-[0-9a-f]{32}$/.test(input.reference))
     return liveInvoice(app,buyer,input.reference);

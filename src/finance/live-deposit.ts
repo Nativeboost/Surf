@@ -1,3 +1,4 @@
+import { networkUid, networkView, reconcileNetworks } from './network-pilot';
 import { events, recordEvent, transition } from './payment-events';
 import { pilotPrice } from './pilot';
 import { receivingConfig } from './receiving-wallet';
@@ -96,15 +97,18 @@ export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
 }
 
 export async function recentLiveDeposits(app: Core.Strapi, buyer: Buyer) {
-  return app.db.query(deposits).findMany({where:{customerRef:buyer.subject}, orderBy:{id:'desc'},limit:10,
+  const pilots=await app.db.query(networkUid).findMany({where:{customerRef:buyer.subject},orderBy:{id:'desc'},limit:10,
+    select:['reference','productName','totalCents','paymentState','network']});
+  const tron=await app.db.query(deposits).findMany({where:{customerRef:buyer.subject}, orderBy:{id:'desc'},limit:10,
     select:['reference','productName','totalCents','paymentState','issuerState']});
+  return [...tron,...pilots];
 }
 
 export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: string) {
   const where = {reference,customerRef:buyer.subject};
   const store = app.db.query(deposits);
   const row = await store.findOne({where});
-  if (!row) return null;
+  if (!row) return networkView(app,buyer,reference);
   await checkLiveDeposit(app,row).catch(() => app.log.warn('Mainnet payment verification deferred.'));
   const current = await store.findOne({where});
   const accepted=acceptedReceipt(app,current);
@@ -120,7 +124,7 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
 
 export function registerLiveDeposits(app: Core.Strapi) {
   app.documents.use(async (ctx,next) => {
-    if ((ctx.uid === events || ctx.uid === deposits || ctx.uid === activationUid) && !['findOne','findFirst','findMany','count'].includes(ctx.action))
+    if ((ctx.uid === networkUid || ctx.uid === events || ctx.uid === deposits || ctx.uid === activationUid) && !['findOne','findFirst','findMany','count'].includes(ctx.action))
       throw new errors.ValidationError('Live deposit records are maintained by the payment service.');
     return next();
   });
@@ -133,5 +137,6 @@ export async function reconcileLiveDeposits(app: Core.Strapi) {
     const received = await app.db.query(deposits).findMany({where:{paymentState:'received',nextCheckAt:{$lte:new Date()}},orderBy:{nextCheckAt:'asc'},limit:8});
     for (const row of received) await reconcileTreasury(app,row).catch(()=>app.log.warn('Mainnet collection deferred.'));
     for (const row of due) await checkLiveDeposit(app,row).catch(()=>app.log.warn('Mainnet payment verification deferred.'));
+    await reconcileNetworks(app).catch(()=>app.log.warn('Pilot scan unavailable'));
   }
 }
