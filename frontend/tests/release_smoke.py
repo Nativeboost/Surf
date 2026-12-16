@@ -213,6 +213,23 @@ def check_step_animations(page, reduced_motion):
     page.emulate_media(reduced_motion='no-preference')
 
 
+def check_motion_alignment(card, section):
+    errors = card.evaluate("""(tile, plans) => {
+        const layer = tile.querySelector(':scope > [inert]')
+        const originals = plans ? [...tile.children].filter(n => n !== layer)
+            : [...tile.querySelectorAll(':scope > h2, :scope > h3, :scope > p')]
+        const copies = plans ? [...layer.children]
+            : [...layer.querySelectorAll(':scope > h2, :scope > h3, :scope > p')]
+        if (!originals.length || originals.length !== copies.length) return ['missing cells']
+        return originals.flatMap((node,i) => {
+            const a = node.getBoundingClientRect(), b = copies[i].getBoundingClientRect()
+            return ['left','top','width','height'].filter(k => Math.abs(a[k]-b[k]) > 2)
+                .map(k => [i,k,a[k],b[k]])
+        })
+    }""", section == '#pricing')
+    assert not errors, (section, errors)
+
+
 def check_card_reveals(page, width, preference):
     page.emulate_media(reduced_motion=preference)
     page.mouse.move(1, 1)
@@ -271,10 +288,12 @@ def check_card_reveals(page, width, preference):
                     }""")
                     assert sample and sample[0] < .35 and sample[3] > 0, (section,i,attempt,sample)
                     assert sample[1] != sample[2] and sample[2].startswith(shape), (section,i,attempt,sample)
+                    check_motion_alignment(card, section)
                     page.mouse.move(1, 1)
                     assert surface.evaluate("""el => el.hasAttribute('data-closing') &&
                       el.getAnimations().some(a => a.effect.getKeyframes()[0].clipPath)""")
                     page.wait_for_timeout(100)
+                    check_motion_alignment(card, section)
                 print('Pointer entry and re-entry OK', width, section, i, flush=True)
 
 
@@ -540,6 +559,10 @@ def check(browser, width, height):
     assert calls.count('request-code') == 0
     for preference in ('reduce', 'no-preference'):
         check_card_reveals(page, width, preference)
+    if width == 1366:
+        page.set_viewport_size({'width': 1920, 'height': 1080})
+        check_card_reveals(page, 1920, 'no-preference')
+        page.set_viewport_size({'width': width, 'height': 768})
     check_public_waves(page)
     page.goto(origin + '/cards-for-igaming#gaming-guides')
     check_gaming_guides(page)

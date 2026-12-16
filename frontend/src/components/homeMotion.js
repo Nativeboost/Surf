@@ -4,11 +4,12 @@ const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(pref
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(x, a));
 const bell = n => Math.exp(-n * n);
 
-// Home scales the whole #root between 1025px and 1680px. CSS layout
-// offsets and rendered line boxes use different units within this range.
+// DOMRects are rendered pixels. Position the reveal in the tile's local
+// CSS pixels, including zoom applied by the public layout above the tile.
 function pageScale(node) {
-  const root = node.closest('#root');
-  return root ? Number(getComputedStyle(root).zoom) || root.getBoundingClientRect().width / root.offsetWidth : 1;
+  if (node.currentCSSZoom > 0) return node.currentCSSZoom;
+  const layout = node.closest('.public-layout');
+  return layout ? Number(getComputedStyle(layout).zoom) || 1 : 1;
 }
 
 // Measure each real line, including partial last lines. Each protected area
@@ -359,7 +360,7 @@ export function enableMotion(section, effect) {
     const data = entries.get(tile);
     if (!data) return;
     if (!plans) fitTitle(tile, data.lead);
-    if (active === tile) data.field.measure();
+    if (active === tile || tile.querySelector(':scope > [data-closing]')) data.field.measure();
   }
   function clear(tile) {
     if (!active || (tile && active !== tile)) return;
