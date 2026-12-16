@@ -39,6 +39,13 @@ def check_responsive_storefront(page):
         page.set_viewport_size({'width': width, 'height': 844})
         page.goto(origin)
         mobile = width < 768
+        expect(page.locator('#reviews')).to_have_count(0)
+        artwork = page.locator('#markets img[src$="wallet.svg"]')
+        expect(artwork).to_be_visible()
+        artwork.evaluate("img => img.decode()")
+        if mobile:
+            assert abs(artwork.bounding_box()['x'] - 12) < 1
+            assert abs(artwork.bounding_box()['width'] - width + 24) < 1
         plans = page.locator('#pricing article')
         expect(plans).to_have_count(3)
         page.evaluate('document.fonts.ready')
@@ -443,6 +450,13 @@ def check(browser, width, height):
     page.keyboard.insert_text('123 4567')
     expect(code).to_have_value('')
     expect(dialog.get_by_role('alert')).to_contain_text('six digits')
+    page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
+      configurable:true, value:{readText:async () => '012-345'}
+    })""")
+    dialog.get_by_role('button', name='Paste code').click()
+    expect(code).to_have_value('012345')
+    assert calls.count('verify-code') == 0
+    page.evaluate("delete navigator.clipboard")
     code.fill('12')
     code.press('End')
     page.keyboard.insert_text('074 829')
