@@ -2133,16 +2133,3 @@
 .planInk [data-caption]::after { content: attr(data-caption); }
 
 .tile [data-closing] canvas { opacity: 1; }
-.motionToggle {
-  position: fixed;
-  bottom: max(15px, env(safe-area-inset-bottom));
-  left: 15px;
-  border: 0;
-  border-radius: 22px;
-  background: #5147de;
-  color: white;
-  z-index: 99;
-  padding: 12px 17px;
-  font: 500 14px system-ui;
-  cursor: pointer;
-}

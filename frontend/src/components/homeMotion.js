@@ -73,26 +73,6 @@ function waveAt(progress) {
 const wave = Array.from({length:41}, (_, i) => waveAt(i / 40));
 const reverseWave = [...wave].reverse();
 
-let motionOptIn = false;
-let sections = 0;
-let toggle, renderToggle;
-function attachToggle() {
-  if (++sections > 1) return;
-  toggle = document.createElement('button');
-  toggle.type = 'button';
-  toggle.className = styles.motionToggle;
-  renderToggle = () => {
-    toggle.hidden = !reduceMotion.matches;
-    toggle.setAttribute('aria-pressed', String(motionOptIn));
-    const ru = navigator.language.startsWith('ru');
-    toggle.textContent = motionOptIn
-      ? (ru ? 'Выключить анимацию' : 'Disable animations')
-      : (ru ? 'Включить анимацию' : 'Enable animations');
-  };
-  toggle.onclick = () => { motionOptIn = !motionOptIn; renderToggle(); };
-  renderToggle();
-  document.body.append(toggle);
-}
 function revealLayer(layer) {
   let animation, from = 0, to = 0, mode;
   function cancel() {
@@ -109,7 +89,7 @@ function revealLayer(layer) {
     const progress = animation?.effect.getComputedTiming().progress ?? 0;
     const start = from + (to - from) * progress;
     cancel();
-    if ((reduceMotion.matches && !motionOptIn) || !layer.animate || Math.abs(start-target) < .001) return;
+    if (!layer.animate || Math.abs(start-target) < .001) return;
     from = start;
     to = target;
     const plan = mode === 'plan-wave';
@@ -264,7 +244,7 @@ function dotField(tile, lead) {
     frame = requestAnimationFrame(now => {frame = 0; draw(now)});
   }
   function move(evt) {
-    if (reduceMotion.matches || !enabled) return;
+    if (!enabled) return;
     const bounds = layer.getBoundingClientRect();
     aimX = clamp(evt.clientX - bounds.left, 0, width);
     aimY = clamp(evt.clientY - bounds.top, 0, height);
@@ -367,7 +347,6 @@ export function enableMotion(section, effect) {
   let active = null;
   let source = '';
   let touchTimer;
-  attachToggle();
   let pointerX, pointerY, lastScroll = -Infinity;
   window.addEventListener('scroll', () => {
     lastScroll = performance.now();
@@ -457,8 +436,6 @@ export function enableMotion(section, effect) {
     if (!section.contains(e.target)) clear();
   }, {signal, passive:true});
   reduceMotion.addEventListener('change', () => {
-    motionOptIn = false;
-    renderToggle();
     entries.forEach(({field})=>field.reset());
     if (active) update(active);
   }, {signal});
@@ -466,10 +443,6 @@ export function enableMotion(section, effect) {
   return {
     destroy() {
       clear();
-      if (--sections === 0) {
-        toggle.remove();
-        motionOptIn = false;
-      }
       cleanup.abort();
       resize.disconnect();
       entries.forEach(({field}, tile) => {
