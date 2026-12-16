@@ -17,9 +17,9 @@ function positionCoach(dialog, step) {
   const ring = dialog.querySelector('i')
   const path = step === 1 ? '/dashboard/cards' : '/dashboard/add-money'
   function place() {
-    const targets = document.querySelectorAll('[data-surf-account] a[href="' + path + '"], nav a[href="' + path + '"]')
+    const targets = document.querySelectorAll('[data-surf-account] section a[href="' + path + '"], nav a[href="' + path + '"]')
     const visible = [...targets].filter(el => el.offsetWidth && el.offsetHeight)
-    const target = visible.find(el => el.closest('[data-surf-account]') && el.closest('section')) || visible[0]
+    const target = visible.find(el => el.closest('[data-surf-account]')) || visible[0]
     const rect = target?.getBoundingClientRect()
     const { clientWidth: w, clientHeight: h } = dialog
     const { offsetWidth: width, offsetHeight: height } = panel
@@ -51,8 +51,8 @@ function positionCoach(dialog, step) {
 
 export default function DashboardTour({ userId, account, testing }) {
   const key = 'surf:tour:v1:' + userId
-  const active = Boolean(account.cards.some(card => card.status !== 'frozen') || account.liveCards?.length)
-  const fresh = !account.cards.length && !account.liveCards?.length && !account.livePurchases?.length
+  const active = Boolean(account.cards.some(card => card.status !== 'frozen') || account.liveCards?.some(card => card.status === 'active'))
+  const fresh = !account.balanceCents && !account.cards.length && !account.liveCards?.length && !account.livePurchases?.length
   const [step, setStep] = useState(() => fresh && !read(key) ? 0 : null)
   const replay = useRef(false)
   const dialog = useRef(null)
@@ -100,15 +100,7 @@ export default function DashboardTour({ userId, account, testing }) {
     {open && <dialog ref={dialog} className={styles.tour} aria-labelledby="tour-title"
       onCancel={event => { event.preventDefault(); finish() }}>
       {step === 0 ? <div className={styles.welcome} role="status">
-        <svg width="64" height="64" viewBox="0 0 64 64" aria-hidden="true">
-          <defs><linearGradient id="surf-wave" x2="0" y2="1">
-            <stop stopColor="#00d9ff"/><stop offset="1" stopColor="#503aff"/>
-          </linearGradient></defs>
-          <g stroke="url(#surf-wave)" fill="none" strokeWidth="3" strokeLinecap="round">
-            <circle cx="32" cy="32" r="30"/>
-            <path d="M4 39 Q16 50 28 31 Q38 16 50 26 M38 35 Q49 48 61 36"/>
-          </g>
-        </svg>
+        <img src="/images/surf-card-mark.png" width="64" height="64" alt="" />
         <h2 id="tour-title">We're glad you're here, <span>Surf</span></h2>
         <p>Next, let's set up your card workspace.</p>
         <div className={styles.spinner}/>

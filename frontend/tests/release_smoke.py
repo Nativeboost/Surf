@@ -584,7 +584,9 @@ def check(browser, width, height):
     page.goto(origin + '/dashboard?tour=1')
     tour = page.get_by_role('dialog', name='Choose your first card')
     expect(tour).to_be_visible(timeout=10000)
-    tour.get_by_text('Skip', exact=True).click()
+    tour.get_by_text('Next', exact=True).click()
+    page.wait_for_url(origin + '/dashboard/cards')
+    page.goto(origin + '/dashboard?tour=1')
     for _ in range(2):
         page.get_by_text('↻ Replay tour', exact=True).click()
         expect(page.get_by_text("We're glad you're here, Surf")).to_be_visible()
@@ -646,6 +648,7 @@ def check(browser, width, height):
     expect(page.get_by_role('link', name='Change payment method')).to_have_attribute('href', '/dashboard/cards?buy=virtual-card&quantity=1')
     page.get_by_role('button', name='Simulate USDT payment').click()
     page.wait_for_url(origin + '/dashboard')
+    page.get_by_role('dialog', name='Add money to your card').get_by_text('Got it').click()
     balance = page.get_by_role('region', name='Total Balance')
     expect(balance).to_contain_text('0.00')
     expect(balance).to_contain_text('1 card')
