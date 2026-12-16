@@ -48,7 +48,7 @@
 .navbar__desktopNav {
   display: flex;
   align-items: center;
-  gap: 50px;
+  gap: clamp(24px, 2.98vw, 50px);
   height: 100%;
   margin-left: 0;
 }
@@ -246,7 +246,7 @@
   }
 
   .navbar__desktopNav {
-    gap: 30px;
+    gap: 20px;
   }
 
   .navbar__desktopMenuWrap {
@@ -256,8 +256,8 @@
 }
 
 @media (min-width: 768px) and (max-width: 1024px) {
-  .navbar { height: 100px; }
-  .navbar__desktopNav { gap: clamp(14px, 2.4vw, 26px); }
+
+  .navbar__desktopNav { gap: clamp(10px, 2vw, 22px); }
   .navbar__login, .navbar__signup { width: auto; padding-inline: 18px; }
 }
 
@@ -491,4 +491,11 @@
   .navbar__inner { padding-inline: 12px; }
   .navbar__brand { gap: 5px; font-size: 15px; }
   .navbar__login, .navbar__signup { padding-inline: 9px; }
+}
+
+@media (min-width: 768px) and (max-width: 980px) {
+  .navbar__inner { grid-template-columns: auto 1fr auto; }
+  .navbar__desktopNav { gap: 12px; justify-self: center; }
+  .navbar__desktopNav :is(button, a) { font-size: 14px; }
+  .navbar__login, .navbar__signup { padding-inline: 10px; font-size: 15px; }
 }

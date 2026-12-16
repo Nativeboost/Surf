@@ -1,0 +1,12 @@
+.guides { width: min(1040px, calc(100% - 64px)); margin: 0 auto; padding: clamp(32px, 5vw, 76px) 0; }
+.guides h2 { line-height: 1.03; margin: 0 0 32px; scroll-margin-top: 32px; text-align: center; font-size: 38px; letter-spacing: -.04em; }
+.guides div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; }
+.guides a { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 0; border-bottom: 1px solid var(--color-border); text-wrap: balance; }
+.guideArrow { flex: none; margin-right: 4px; color: var(--color-muted); transform: rotate(-45deg); }
+.guides a:is(:hover, :focus-visible),
+.guides a:is(:hover, :focus-visible) .guideArrow { color: var(--color-purple); }
+@media (max-width: 767px) {
+  .guides { width: calc(100% - 2 * var(--mobile-gutter)); }
+  .guides h2 { font-size: 30px; }
+  .guides div { grid-template-columns: 1fr; }
+}

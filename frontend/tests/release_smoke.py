@@ -33,6 +33,34 @@ def check_card_plans(page):
     expect(page.locator('#fees thead th')).to_have_text(['FEATURES', 'FLEX', 'BUSINESS', 'PHYSICAL CRYPTO CARD'])
 
 
+def check_public_layout(page):
+    original = page.viewport_size
+    for width in (1680, 1024, 390):
+        page.set_viewport_size({'width':width, 'height':900})
+        for path in ('/', '/virtual-card', '/cards-for-igaming', '/cards-for-ai-tools',
+                     '/cards-for-ads', '/cards-for-saas', '/cards-for-subscriptions',
+                     '/pricing', '/about-us', '/terms-and-conditions', '/aml-policy',
+                     '/privacy-policy', '/cookie-policy', '/blog/', '/blog/how-to-top-up-your-account/'):
+            page.goto(origin + path)
+            expect(page.locator('main h1').first).to_be_visible()
+            page.evaluate('document.fonts.ready')
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (path, width)
+            if path.startswith('/cards-for-') or path == '/virtual-card':
+                expect(page.get_by_role('region', name='Guides & News')).to_be_visible()
+            if path in ('/', '/pricing'):
+                card = page.locator('#pricing article').first.bounding_box()
+                assert abs(card['width'] - {1680:464, 1024:304, 390:348}[width]) < 2, (path, width, card)
+            if path == '/virtual-card' and width == 1024:
+                assert page.locator('main h1').bounding_box()['height'] < 110
+            if path == '/terms-and-conditions':
+                assert page.locator('main aside').bounding_box()['y'] < page.locator('main article').bounding_box()['y']
+            if path.startswith('/blog/how-'):
+                cover = page.locator('.journal-cover').bounding_box()
+                assert abs(cover['width'] - {1680:1440, 1024:960, 390:342}[width]) < 2, cover
+            print('Public layout', path, width, flush=True)
+    page.set_viewport_size(original)
+
+
 def check_responsive_storefront(page):
     original = page.viewport_size
     for width in (320, 375, 390, 430, 768, 1024, 1025, 1366, 1920):
@@ -491,6 +519,7 @@ def check(browser, width, height):
     expect(answer).to_be_hidden()
     check_step_animations(page, 'reduce' if width < 768 else 'no-preference')
     if width == 390:
+        check_public_layout(page)
         check_responsive_storefront(page)
         page.goto(origin)
     expect(page.locator('#markets #exchange-title')).to_have_text('Pay for business across borders')

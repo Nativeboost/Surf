@@ -104,7 +104,7 @@ function Hero({
         <div className={styles.hero__copy}>
           <SectionLabel>{label}</SectionLabel>
           <h1 className={styles.hero__title} id="hero-title">
-            {title}{' '}<span className={styles.hero__phrase}><span className={styles.hero__joiner}>{joiner} </span>{accent}</span>
+            {title}{' '}<span className={styles.hero__phrase}>{joiner && <span className={styles.hero__joiner}>{joiner} </span>}{accent}</span>
           </h1>
           <p className={styles.hero__description}>{description}</p>
         </div>

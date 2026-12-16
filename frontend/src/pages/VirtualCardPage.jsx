@@ -1,3 +1,4 @@
+import GuidesSection from '../components/GuidesSection.jsx'
 import ServiceFan from '../components/ServiceFan.jsx'
 import Navbar from '../components/Navbar.jsx'
 import Footer from '../components/Footer.jsx'
@@ -21,8 +22,8 @@ export default function VirtualCardPage() {
         <Hero
           product
           label="VIRTUAL CARDS"
-          title="Flex"
-          joiner="for"
+          title="Flex for"
+          joiner=""
           accent="online payments"
           description="Get your Flex virtual card in minutes. Top it up with USDT, USDC or BTC and pay online anywhere in the world."
           primaryText="Get Flex"
@@ -44,6 +45,7 @@ export default function VirtualCardPage() {
         <ServiceFan variant="virtual" id="supported-services" />
         <ReviewsSection />
         <FAQSection />
+        <GuidesSection />
         <CTASection />
       </main>
       <Footer />
