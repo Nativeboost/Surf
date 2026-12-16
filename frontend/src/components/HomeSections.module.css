@@ -1971,17 +1971,17 @@
 .tile .ink{
   position:absolute;inset:0;z-index:1;pointer-events:none;user-select:none;
   display:flex;flex-direction:column;justify-content:space-between;padding:inherit;color:white;
-  background:radial-gradient(ellipse at 82% 42%,#081a37 0%,#060f22 48%,#040917 86%);
-  clip-path:inset(0 100% 0 0);
+  background:radial-gradient(ellipse at 82% 42%,#102a55 0%,#091630 48%,#040917 86%);
+  clip-path:circle(0% at 50% 50%);
 }
 .ink .featureCard__copy{margin-top:auto}
 .featureCard__topRow{position:relative;z-index:2}
 .ink canvas{position:absolute;inset:0;z-index:-1;width:100%;height:100%;display:block;opacity:0;transition:opacity .23s ease}
 .tile.isLit{border-color:transparent;box-shadow:0 14px 34px #07193917}
-.isLit .ink{clip-path:inset(0)}
+.isLit .ink{clip-path:circle(72% at 50% 50%)}
 .isLit canvas{opacity:1;transition:opacity .32s ease .08s}
 .ink .sectionLabel{color:#e4edff;background:#ffffff0c;border-color:#ffffff30}
-.ink .sectionLabel span{background:#34d698}
+.ink .sectionLabel__dot{background:#34d698}
 .business__title,.featureCard__title{
   position:relative;
   transform:translateY(var(--y)) scale(var(--zoom));
@@ -2045,7 +2045,7 @@
 .planInk{
   position:absolute;inset:0;pointer-events:none;user-select:none;z-index:2;overflow:hidden;
   border-radius:inherit;clip-path:inset(100% 0 0);
-  background:radial-gradient(ellipse 108% 56% at 66% 0,#173973 0%,#0b1e45 45%,transparent 93%),
+  background:radial-gradient(ellipse 112% 70% at 74% 0,#244987 0%,#102854 45%,transparent 93%),
     linear-gradient(165deg,#0c1b39 0%,#071126 58%,#040917 100%);
   color:#f7faff;
 }

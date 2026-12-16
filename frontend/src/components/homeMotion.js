@@ -73,11 +73,11 @@ const waves = amplitude => Array.from({length:17}, (_,frame) => {
   return 'polygon(0% 100%,' + line.join(',') + ',100% 100%)';
 });
 
-const planWave = waves(7.6)
+const planWave = waves(11.5)
 
 function revealFrames(effect, rect) {
-  if (effect === 'plan-wave') return [800, planWave]
-  return [rect.width < 385 ? 490 : 580, ['circle(0% at 50% 50%)', 'circle(71.5% at 50% 50%)']]
+  if (effect === 'plan-wave') return [940, planWave]
+  return [rect.width < 385 ? 580 : 680, ['circle(0% at 50% 50%)', 'circle(71.5% at 50% 50%)']]
 }
 
 // A single clipping surface contains background, grid and light type. That
@@ -101,7 +101,7 @@ function revealLayer(layer) {
       const [duration, clipPath] = revealFrames(effect,layer.getBoundingClientRect(),event);
       running = layer.animate({clipPath}, {
         duration, fill:'both',
-        easing: effect.endsWith('wave') ? 'cubic-bezier(.29,.055,.23,1)'
+        easing: effect.endsWith('wave') ? 'cubic-bezier(.32,.08,.28,1)'
           : effect === 'center' ? 'cubic-bezier(.23,.58,.3,1)' : 'cubic-bezier(.25,.46,.25,1)'
       });
     },
@@ -183,7 +183,7 @@ function dotField(tile, lead) {
   function measure() {
     if (!ctx) return;
     const rect = layer.getBoundingClientRect();
-    if (enabled && (rect.width !== width || rect.height !== height)) reveal.cancel();
+    // Percentage clips follow resizes without interrupting the reveal.
     const section = tile.closest('.' + styles.business).getBoundingClientRect();
     const ratio = Math.min(3, window.devicePixelRatio || 1);
     const left = rect.left - section.left;
@@ -354,6 +354,12 @@ export function enableMotion(section, effect) {
   let active = null;
   let source = '';
   let touchTimer;
+  let introTimer;
+  let introObserver;
+  const stopIntro = () => {
+    introObserver?.disconnect();
+    clearTimeout(introTimer);
+  };
   const resize = new ResizeObserver(changes => {
     for (const {target} of changes) update(target);
   });
@@ -372,6 +378,7 @@ export function enableMotion(section, effect) {
     source = '';
   }
   function select(tile, kind, evt) {
+    if (kind !== 'intro') stopIntro();
     if (active === tile) {
       const {field} = entries.get(tile);
       if (kind === 'touch') {
@@ -430,11 +437,30 @@ export function enableMotion(section, effect) {
       }
     }, {signal});
   }
+  // Preview once on scroll, then leave control with the visitor.
+  // On phones the first plan enters well before the other two.
+  const tiles = [...entries.keys()];
+  const featured = tiles[plans && window.innerWidth >= 768 ? 1 : 0];
+  if (featured && window.IntersectionObserver && !reduceMotion.matches &&
+      !section.closest('[inert], [aria-hidden="true"]')) {
+    introObserver = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting || entry.intersectionRatio < .32 ||
+          document.hidden || active || reduceMotion.matches || signal.aborted) return;
+      introObserver.disconnect();
+      select(featured, 'intro');
+      introTimer = setTimeout(() => {
+        if (source === 'intro') clear(featured);
+      }, plans ? 2100 : 1650);
+    }, {threshold: [.32, .55, .85]});
+    introObserver.observe(featured);
+  }
   document.addEventListener('keydown', e => { if (e.key === 'Escape') clear() }, {signal});
   document.addEventListener('pointerdown', e => {
     if (!section.contains(e.target)) clear();
   }, {signal, passive:true});
   reduceMotion.addEventListener('change', () => {
+    stopIntro();
+    if (source === 'intro') clear();
     entries.forEach(({field})=>field.reset());
     if (active) update(active);
   }, {signal});
@@ -442,6 +468,7 @@ export function enableMotion(section, effect) {
   return {
     destroy() {
       clear();
+      stopIntro();
       cleanup.abort();
       resize.disconnect();
       entries.forEach(({field}, tile) => {
