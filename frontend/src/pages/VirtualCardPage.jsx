@@ -22,11 +22,11 @@ export default function VirtualCardPage() {
         <Hero
           product
           label="VIRTUAL CARDS"
-          title="Flex for"
+          title="Flex+ for"
           joiner=""
           accent="online payments"
-          description="Get your Flex virtual card in minutes. Top it up with USDT, USDC or BTC and pay online anywhere in the world."
-          primaryText="Get Flex"
+          description="Get your Flex+ virtual card in minutes. Top it up with USDT, USDC or BTC and pay online anywhere in the world."
+          primaryText="Get Flex+"
           primaryHref="/register"
           secondaryText={null}
           promises={['Faster payouts', 'Bank-grade security', 'Crypto & Fiat']}
