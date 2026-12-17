@@ -8,10 +8,15 @@ export const portfolioApi = createApi({
   refetchOnMountOrArgChange: freshSeconds,
   tagTypes: ['Portfolio'],
   async baseQuery(body, { extra, signal }) {
+    const request = new AbortController()
+    const cancel = () => request.abort()
+    if (signal.aborted) cancel()
+    else signal.addEventListener('abort', cancel, { once: true })
+    const timer = setTimeout(cancel, 20000)
     try {
       const response = await extra.withAccessToken(async token => {
         const read = () => fetch('/dashboard/account-api/portfolio', {
-          method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+          method: 'POST', credentials: 'same-origin', cache: 'no-store', signal: request.signal,
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
           body: JSON.stringify(body),
         })
@@ -20,7 +25,7 @@ export const portfolioApi = createApi({
         if (res.status === 503 && (body.view === 'summary' || body.view === 'history')) {
           await res.body?.cancel()
           await new Promise(resolve => setTimeout(resolve, 1500))
-          signal.throwIfAborted()
+          request.signal.throwIfAborted()
           res = await read()
         }
         if (!res.ok) throw Object.assign(new Error('Account data unavailable'), { status: res.status })
@@ -48,6 +53,9 @@ export const portfolioApi = createApi({
       return { data }
     } catch (error) {
       return { error: { status: error.status ?? 'NETWORK_ERROR' } }
+    } finally {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', cancel)
     }
   },
   endpoints: build => ({

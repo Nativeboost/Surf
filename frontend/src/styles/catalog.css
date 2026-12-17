@@ -111,3 +111,13 @@
 [data-surf-owned]:not(:empty) { margin-top: 2rem; }
 [data-surf-account] [class*="networkBtn_"]:disabled { color: inherit; opacity: .55; cursor: default; }
 [data-surf-account] [class*="qrPreview"] img { width: 112px; max-width: 100%; height: auto; }
+
+/* The recommended dashboard plan retains its accent outside interaction. */
+#root article[class*="cardOption--featured"]:not(:hover):not(:focus-within) {
+  border-color: #6c53f5;
+}
+#root article[class*="cardOption--featured"] button[class*="cardOption__btn"]:enabled:not(:hover) {
+  background: #6546ec;
+  border-color: #6546ec;
+  color: white;
+}

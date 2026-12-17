@@ -9,8 +9,8 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  width: 260px;
-  flex: 0 0 260px;
+  width: 286px;
+  flex: 0 0 286px;
   padding: 28px 20px;
   border-right: 1px solid #ececf3;
   background: #ffffff;
@@ -46,7 +46,7 @@
   color: #5035c0;
   font-weight: 600;
 }
-.email { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.email { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
 
 .sidebar__nav {
   display: flex;
@@ -163,7 +163,7 @@
 
 .content {
   flex: 1;
-  padding: 36px 48px 64px;
+  padding: 32px clamp(24px, 3vw, 48px) 64px;
   max-width: 1200px;
   width: 100%;
   margin: 0 auto;

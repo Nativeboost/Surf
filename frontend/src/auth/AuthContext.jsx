@@ -5,10 +5,17 @@ import { strapiRequest } from './strapiApi.js'
 let sessionRestorePromise = null
 
 async function restoreSessionFromCookie() {
-  const session = await strapiRequest('/api/auth/refresh', { method: 'POST', body: {} })
-  if (!session?.jwt) return null
-  const user = await strapiRequest('/api/users/me', { token: session.jwt })
-  return { token: session.jwt, user }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 20000)
+  try {
+    const { signal } = controller
+    const session = await strapiRequest('/api/auth/refresh', { method: 'POST', body: {}, signal })
+    if (!session?.jwt) return null
+    const user = await strapiRequest('/api/users/me', { token: session.jwt, signal })
+    return { token: session.jwt, user }
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 function getSessionRestorePromise() {
@@ -23,6 +30,7 @@ function getSessionRestorePromise() {
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [ready, setReady] = useState(false)
+  const [restoreFailed, setRestoreFailed] = useState(false)
   const current = useRef(null)
   const epoch = useRef(0)
   const verifiedAttempt = useRef(null)
@@ -31,6 +39,7 @@ export function AuthProvider({ children }) {
 
   const saveSession = useCallback((token, user) => {
     current.current = token && user ? { token, user } : null
+    setRestoreFailed(false)
     setSession(current.current)
   }, [])
 
@@ -58,7 +67,11 @@ export function AuthProvider({ children }) {
     let mounted = true
     getSessionRestorePromise().then((session) => {
       if (mounted && started === epoch.current && session) saveSession(session.token, session.user)
-    }).catch(() => { /* An unauthenticated visitor can use the sign-in form. */ }).finally(() => {
+    }).catch(error => {
+      if (mounted && started === epoch.current && (!error.status || error.status >= 500)) {
+        setRestoreFailed(true)
+      }
+    }).finally(() => {
       if (mounted) setReady(true)
     })
     return () => { mounted = false }
@@ -195,6 +208,7 @@ export function AuthProvider({ children }) {
     user,
     accessToken,
     ready,
+    restoreFailed,
     login,
     register,
     forgotPassword,
@@ -202,8 +216,7 @@ export function AuthProvider({ children }) {
     logout,
     authenticatedRequest, withAccessToken,
     requestEmailCode, confirmEmailCode,
-  }), [user, accessToken, ready, login, register, forgotPassword, resetPassword, logout, authenticatedRequest, withAccessToken, requestEmailCode, confirmEmailCode])
+  }), [user, accessToken, ready, restoreFailed, login, register, forgotPassword, resetPassword, logout, authenticatedRequest, withAccessToken, requestEmailCode, confirmEmailCode])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
-

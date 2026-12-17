@@ -614,7 +614,7 @@
 .cardActivity .txSection {margin-top:4px}
 .cardActivity .txRow:last-child {border-bottom:0}
 .cardActivity button {min-height:44px;padding:8px 12px;border-radius:10px;background:var(--color-lavender);color:#5035c0;cursor:pointer}
-@media(min-width:768px){.balanceCard,.cardsPanel {max-width:900px}.balanceCard {border-radius:16px;background:linear-gradient(115deg,#eee7fc,#f8f6ff)}}
+@media(min-width:768px){.balanceCard,.cardsPanel {max-width:828px}.balanceCard {border-radius:16px;background:linear-gradient(115deg,#eee7fc,#f8f6ff)}}
 @media(max-width:767px){
 .balanceCard {background:transparent;border:none;margin:0 auto 16px;padding:12px 0 0}
 .balanceCard__amount {font-size:38px;margin:0}
@@ -665,3 +665,13 @@
 .topupAlias .namePencil { display:block; min-width:44px; min-height:44px; padding:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:white; text-shadow:0 1px 3px #16102b70; }
 .topupAlias svg { display:inline-block; vertical-align:middle; margin-right:4px; }
 .topupAlias button:focus-visible { outline:2px solid white; outline-offset:-3px; border-radius:8px; }
+
+@media (min-width: 768px) and (max-width: 1024px) {
+  .balanceCard, .cardsPanel { max-width: 736px; }
+}
+@media (max-width: 767px) {
+  .balanceCard__actions .actionCircle:first-child {
+    background: linear-gradient(110deg, #7651ff, #5935da);
+    color: white;
+  }
+}

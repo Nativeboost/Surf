@@ -114,7 +114,7 @@
   line-height: 1.5;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 767px) {
   .contactGrid,
   .faqGrid {
     grid-template-columns: 1fr;

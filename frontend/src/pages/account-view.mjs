@@ -56,7 +56,7 @@ function IssuedCard({React, card, title, api, styles}) {
     }
   }
   return h('article',{className:styles.methodCard},
-    h('h3',null,title),h('p',null,card.network.toUpperCase()+' •••• '+card.last4+' · '+card.status),
+    h('h3',null,title),h('p',null,String(card.network || 'Card').toUpperCase()+' •••• '+card.last4+' · '+card.status),
     card.providerMode === 'simulation' && h('p',null,card.origin === 'gift' ? 'Gift · Test card' : 'Test card', ' · Demo details only'),
     details ? h('div',null,h('p',null,'Card number ',h('strong',null,details.pan.match(/.{1,4}/g).join(' '))),
       h('p',null,'Valid until ',h('strong',null,String(details.expMonth).padStart(2,'0')+' / '+details.expYear)),
@@ -344,8 +344,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
       h('h2',{className:H.cardsPanel__title},title),
       h('div',{className:H.cardsList},items.map(renderRow)));
     return h('section',{id:'owned-cards',className:catalog?H.ownedCatalog:H.cardsPanel,'aria-label':'Your cards'},
-      catalog ? group('Active cards',cards.filter(card=>card.status!=='frozen')) : group('Cards',cards),
-      catalog && group('Frozen cards',cards.filter(card=>card.status==='frozen')));
+      catalog ? group(account.liveCards?.length ? 'Active sandbox cards' : 'Active cards',cards.filter(card=>card.status!=='frozen')) : group(account.liveCards?.length ? 'Sandbox cards' : 'Cards',cards),
+      catalog && group(account.liveCards?.length ? 'Frozen sandbox cards' : 'Frozen cards',cards.filter(card=>card.status==='frozen')));
 
   }
   function mobileCards(cards) {
@@ -387,7 +387,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
               h('span',{className:H.flipNote},'Sandbox · Demo details only')))));
     }
     return h('section',{id:'owned-cards',className:H.mobileCards,'aria-label':'Your cards'},
-      h('header',null,h('h2',null,'My cards'),routeLink(shop,H.newCard,h(Icon,{name:'plus',title:'Get a new card'}))),
+      h('header',null,h('h2',null,account.liveCards?.length ? 'Sandbox cards' : 'My cards'),routeLink(shop,H.newCard,h(Icon,{name:'plus',title:'Get a new card'}))),
       h('div',{className:H.carousel,onScroll:event=>{
         const rail = event.currentTarget;
         const pitch = rail.children[1]?.offsetLeft - rail.children[0].offsetLeft;
@@ -403,7 +403,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         FundingHistory ? h(FundingHistory,{key:currentKey,card:current,currency,renderRows:activityRows,timeline:true}) : activityRows(transactions(current),null)));
   }
   function liveCards() {
-    return account?.liveCards?.length ? h('section',{'aria-label':'Issued cards'},h('h2',{className:H.cardsPanel__title},'Issued cards'),
+    return account?.liveCards?.length ? h('section',{className:H.cardsPanel,'aria-label':'My cards'},h('h2',{className:H.cardsPanel__title},'My cards'),
       account.liveCards.map(card=>h(IssuedCard,{key:user.id+'/'+card.reference,React,card,title:planFor(card).title,api,styles:C}))) : null;
   }
   function home() {
@@ -427,7 +427,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
           cards.length > 0 && cardDetails(cards.find(c=>cardKey(c)===openCard)??cards[0])),
         CardPlans ? h('section',null,h('h2',{className:H.cardsPanel__title},'Card plans'),h(CardPlans,{catalog:account.catalog})) : link('View card plans',shop,H.quickBtn)) : h(React.Fragment,null,
       mobile && showCardOffer && h('div',{className:H.cardOffer},
-        routeLink(shop,H.moreWays,h('div',null,h('strong',null,'More ways to pay'),h('p',null,'Get a new card for your next plan.'),h('b',null,'Get a card →')),h(Icon,{name:'card',size:32})),
+        routeLink(shop,H.moreWays,h('div',null,h('strong',null,cards.length || account.liveCards?.length ? 'More ways to pay' : 'Your first Surf Card'),h('p',null,'Get a new card for your next plan.'),h('b',null,'Get a card →')),h(Icon,{name:'card',size:32})),
         dismissCardOffer && h('button',{type:'button',className:H.dismissOffer,'aria-label':'Dismiss new card offer',onClick:dismissCardOffer},h(Icon,{name:'close',size:16}))),
       h('section',{className:H.balanceCard,'aria-label':account.liveCards?.length ? 'Sandbox balance' : 'Total Balance',hidden:!cards.length && Boolean(account.liveCards?.length)},
         h('p',{className:H.balanceCard__label},account.liveCards?.length?'Sandbox balance':'Total Balance',mobile && h('button',{type:'button',className:H.eye,'aria-label':hiddenAmounts?'Show balances':'Hide balances','aria-pressed':hiddenAmounts,onClick:()=>setHiddenAmounts(!hiddenAmounts)},h(Icon,{name:'eye',size:16}))),h('p',{className:H.balanceCard__amount},
@@ -467,7 +467,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     const cards=account.cards;
     const card = query.has('fund') ? cards.find(c=>cardKey(c)===query.get('fund')) : cards.length===1 ? cards[0] : null;
     if (!card) {
-      const message = cards.length ? 'Select the card you want to top up.' : 'Choose a card before adding money.';
+      const message = cards.length ? 'Select the card you want to top up.' : account.liveCards?.length ? 'Top-ups are not available for these cards yet.' : 'Choose a card before adding money.';
       const choices = cards.length
         ? h('ul',{className:H.fundingChoices,'aria-label':'Choose a card to top up'},cards.map(c => {
             const editing = editingName === cardKey(c);
@@ -483,7 +483,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
               h('span',{className:H.fundingChevron},h(Icon,{name:'chevron',size:16})),
               editing && nameEditor(c,true));
           }))
-        : account.liveCards?.length ? null : FirstCardPanel ? h(FirstCardPanel) : link('Get a new card',shop+'?step=plans',H.quickBtn);
+        : account.liveCards?.length ? link('View my cards',shop,H.quickBtn) : FirstCardPanel ? h(FirstCardPanel) : link('Get a new card',shop+'?step=plans',H.quickBtn);
       return h(React.Fragment,null,header('Add money',message),choices);
     }
     if (card.status === 'frozen') return area('Card frozen',link('Manage card',shop+'#owned-cards',H.quickBtn));
@@ -591,8 +591,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
     return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},invoice?'Payment invoice':'Pay with crypto'),
       h('p',{className:C.subtitle},invoice?'Payment details for your card order.':'Choose the asset and network you’ll pay with.'),
       h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!invoice),' — ',step('03 Done',!!invoice))),
-      h('div',{className:C.grid},summary(invoice ?? product,units+(units===1?' card':' cards'),live || (!invoice && pilot) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && pilot ? liveCents : total),
-        live || (!invoice && pilot) ? 'This pilot purchase activates a test card.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),body));
+      h('div',{className:C.grid},mobile && body,summary(invoice ?? product,units+(units===1?' card':' cards'),live || (!invoice && pilot) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && pilot ? liveCents : total),
+        live || (!invoice && pilot) ? 'This pilot purchase activates a test card.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
   }
   if (page==='cards' && query.get('test')==='nile' && loc.hash) return h(Catalog);
   if (page==='cards' && !funding && !invoiceId && !buy) {
