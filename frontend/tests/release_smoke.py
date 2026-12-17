@@ -23,7 +23,10 @@ def check_card_plans(page):
     plans = page.locator('#pricing article')
     expect(page.locator('#pricing article > [inert][aria-hidden="true"]')).to_have_count(3)
     expect(plans.locator('h3')).to_have_text(['Flex', 'Business', 'Physical Crypto Card'])
-    expect(plans.nth(1).get_by_text('Most popular', exact=True).locator('svg[aria-hidden="true"] path')).to_have_count(2)
+    badges = plans.nth(1).get_by_text('Most popular', exact=True)
+    expect(badges).to_have_count(2)  # Base and inert wave layer
+    for badge in badges.all():
+        expect(badge.locator('svg[aria-hidden="true"] path')).to_have_count(2)
     expect(plans.first).not_to_contain_text('Apple Pay')
     for plan in ('virtual', 'wallet'):
         expect(page.locator(f'#pricing article[data-plan="{plan}"]')).to_contain_text('4% crypto top-up fee')
