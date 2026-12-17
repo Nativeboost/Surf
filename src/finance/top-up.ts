@@ -7,7 +7,7 @@ export const paymentLabels = {
 export type PaymentPurpose = keyof typeof paymentLabels;
 
 // Retail price for new virtual card top-ups. Issuer costs stay product-specific.
-export const DEFAULT_TOP_UP_BPS = 350;
+export const DEFAULT_TOP_UP_BPS = 400;
 export const DEFAULT_TOP_UP_PERCENT = DEFAULT_TOP_UP_BPS / 100;
 
 export const tariffs = {
