@@ -126,10 +126,11 @@
 .navbar__desktopMenuWrap {
   position: absolute;
   z-index: 5;
-  top: 56px;
+  top: 67px;
+  padding-top: 18px;
   left: min(446px, 100% - 674px);
   width: 674px;
-  height: 365px;
+  height: auto;
   pointer-events: none;
 }
 
@@ -139,8 +140,8 @@
 
 .navbar__megaMenu {
   display: grid;
-  grid-template-columns: 288px 1fr;
-  gap: 40px;
+  grid-template-columns: 306px 1fr;
+  gap: 22px;
   width: 674px;
   height: 365px;
   padding: 18px 24px 22px;
