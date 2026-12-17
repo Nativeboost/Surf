@@ -8,6 +8,25 @@
       name="description"
       content="Surf Card — crypto cards for global business. Unlock a new level of crypto payments."
     />
+    <script>
+      // One HTML shell serves all public routes. Only preload the current hero.
+      (() => {
+        const path = location.pathname.replace(/\/$/, '')
+        const link = document.createElement('link')
+        link.rel = 'preload'
+        link.as = 'image'
+        link.fetchPriority = 'high'
+        link.imageSizes = '(max-width: 767px) min(90vw, 520px), (max-width: 1024px) 50vw, (max-width: 1280px) 55vw, 820px'
+        if (!path) link.imageSrcset = '/images/fast/hero-composition-600.webp 600w, /images/fast/hero-composition-900.webp 900w, /images/fast/hero-composition-1536.webp 1536w'
+        else if (/^\/(virtual-card|cards-for-(ads|saas|subscriptions|ai-tools))$/.test(path))
+          link.imageSrcset = '/images/fast/hero-world-dots-600.webp 600w, /images/fast/hero-world-dots-900.webp 900w, /images/fast/hero-world-dots-1570.webp 1570w'
+        else if (path === '/pricing') {
+          link.imageSizes = '100vw'
+          link.imageSrcset = '/images/fast/pricing-backdrop-1080.webp 1080w, /images/fast/pricing-backdrop-1920.webp 1920w, /images/fast/pricing-backdrop-3360.webp 3360w'
+        } else return
+        document.head.append(link)
+      })()
+    </script>
     <title>Surf Card — Crypto cards for global business</title>
   </head>
   <body>

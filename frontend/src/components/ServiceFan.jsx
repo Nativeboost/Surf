@@ -1,3 +1,4 @@
+import useNearbyArtwork from './useNearbyArtwork.js'
 import { useState } from 'react'
 import styles from './ServiceFan.module.css'
 
@@ -24,7 +25,7 @@ function sprite(sheet, index) {
     ? [55.5 + 85 * ((index % 4) + (index >= 16 ? 1 : 0)), 60 + 87 * Math.floor(index / 4)]
     : centers[index]
   return {
-    backgroundImage: home ? 'url(/images/services-mobile-home.webp)' : 'url(/images/services-arc-' + sheet + '.png)',
+    backgroundImage: home ? 'url(/images/services-mobile-home.webp)' : 'url(/images/fast/services-arc-' + sheet + '.webp)',
     backgroundSize: width / size * 100 + '% auto',
     backgroundPosition: (x - size/2) / (width - size) * 100 + '% ' + (y - size/2) / (height - size) * 100 + '%',
   }
@@ -37,9 +38,10 @@ const sets = { ...icons, home: icons.virtual }
 const offsets = [66, 39, 19, 6, 0, 6, 19, 39, 66]
 
 export default function ServiceFan({ variant, id, items = sets[variant] }) {
+  const [artRef, nearby] = useNearbyArtwork()
   const [selected, select] = useState(null)
   return (
-    <section id={id} className={styles.fan} aria-label="Supported services"
+    <section ref={artRef} id={id} className={styles.fan} aria-label="Supported services"
       onKeyDown={event => { if (event.key === 'Escape') select(null) }}>
       {items.map(({ name, style }, index) => {
         const shift = columns => selected !== null && Math.floor(selected / columns) === Math.floor(index / columns)
@@ -51,7 +53,7 @@ export default function ServiceFan({ variant, id, items = sets[variant] }) {
             aria-pressed={selected === index} data-shift={!!(desktop || mobile) || undefined}
             style={{ '--offset': offsets[index % 9] + '%', '--desktop': desktop + 'px', '--mobile': mobile + 'px' }}
             onClick={() => select(selected === index ? null : index)}>
-            <span><i style={style} /></span>
+            <span><i style={nearby ? style : undefined} /></span>
           </button>
         )
       })}

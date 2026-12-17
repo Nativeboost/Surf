@@ -92,6 +92,8 @@ def check_public_layout(page):
                     clip = dict(x=8, y=strip['y'] + strip['height']/2, width=12, height=40)
                     first = page.screenshot(clip=clip)
                     assert first != page.screenshot(clip=clip, style='main {background-image:none!important}'), (path, width)
+            if path == '/pricing':
+                expect(page.locator('header').first).to_have_css('background-color', 'rgb(255, 255, 255)')
             if path == '/about-us':
                 intro = page.locator('main section').first
                 assert abs(intro.bounding_box()['y']) < 1
@@ -100,6 +102,8 @@ def check_public_layout(page):
             if path in ('/', '/virtual-card') or path.startswith('/cards-for-'):
                 fan = page.get_by_role('region', name='Supported services')
                 expect(fan.locator('button:visible')).to_have_count(18)
+                fan.scroll_into_view_if_needed()
+                expect(fan.locator('i').first).to_have_css('background-image', re.compile('services-'))
                 assert fan.evaluate("""async el => {
                     const box = el.getBoundingClientRect()
                     const tiles = [...el.querySelectorAll('button')]
@@ -139,6 +143,7 @@ def check_responsive_storefront(page):
         page.goto(origin)
         mobile = width < 768
         expect(page.locator('#reviews')).to_have_count(0)
+        page.locator('#markets').scroll_into_view_if_needed()
         artwork = page.locator('#markets img[src$="wallet.svg"]')
         expect(artwork).to_be_visible()
         artwork.evaluate("img => img.decode()")
@@ -158,6 +163,7 @@ def check_responsive_storefront(page):
             assert abs(box['x'] - icon['x']) < 1, (width, icon, box)
             assert title.evaluate("e => e.scrollWidth <= e.clientWidth+1"), (width, title.inner_text())
         panel = page.locator('section[aria-label="Get a Surf Card"] > div')
+        panel.scroll_into_view_if_needed()
         variant = 'mobile' if mobile else 'tablet' if width <= 1024 else 'desktop'
         expect(panel).to_have_css('background-image', re.compile(f'labels-{variant}'))
         panel.evaluate("""async el => Promise.all([...getComputedStyle(el).backgroundImage.matchAll(/url\\("([^"]+)"\\)/g)].map(m => {
