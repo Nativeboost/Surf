@@ -2201,3 +2201,5 @@
   .comparison__table :is(th, td) { height: 60px; padding: 10px clamp(12px, calc(2 * var(--layout-vw, 1vw)), 32px); line-height: 1.2; }
   .comparison__table tbody :is(th, td) { font-size: 16px; }
 }
+
+.cta[data-pending] .cta__box { background: #04091d; }
