@@ -21,7 +21,7 @@ export class StrapiApiError extends Error {
   }
 }
 
-export async function strapiRequest(path, { method = 'GET', body, token, headers = {} } = {}) {
+export async function strapiRequest(path, { method = 'GET', body, token, signal, headers = {} } = {}) {
   const requestHeaders = new Headers(headers)
   if (body !== undefined && !requestHeaders.has('Content-Type')) {
     requestHeaders.set('Content-Type', 'application/json')
@@ -32,7 +32,7 @@ export async function strapiRequest(path, { method = 'GET', body, token, headers
   try {
     response = await fetch(`${API_ROOT}${path}`, {
       method,
-      credentials: 'include',
+      credentials: 'include', signal,
       headers: requestHeaders,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     })
