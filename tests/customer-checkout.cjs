@@ -46,17 +46,17 @@ async function main() {
     const catalogQuery = app.db.query('api::card-product.card-product');
     const rates = async () => (await catalogQuery.findMany({orderBy:{sortOrder:'asc'}}))
       .map(p=>Number(p.topUpFeePercent));
-    assert.deepEqual(await rates(),[3.5,3.5,3]);
+    assert.deepEqual(await rates(),[4,4,3.5]);
     const {upgradeVirtualTopUpFees} = require('../dist/src/finance/top-up-settings');
     const virtual = {slug:{$in:['virtual-card','apple-google-pay']}};
-    await catalogQuery.updateMany({where:virtual,data:{topUpFeePercent:3}});
-    await app.store({type:'core',name:'surf-receiving'}).set({key:'virtual-top-up-350-v1',value:false});
+    await catalogQuery.updateMany({where:{issuanceType:{$in:['virtual','apple_google_pay','physical']}},data:{topUpFeePercent:3}});
+    await app.store({type:'core',name:'surf-receiving'}).set({key:'catalog-top-up-400-350-v1',value:false});
     await upgradeVirtualTopUpFees(app);
-    assert.deepEqual(await rates(),[3.5,3.5,3]);
+    assert.deepEqual(await rates(),[4,4,3.5]);
+    await catalogQuery.updateMany({where:virtual,data:{topUpFeePercent:4.25}});
+    await upgradeVirtualTopUpFees(app);
+    assert.deepEqual(await rates(),[4.25,4.25,3.5]);
     await catalogQuery.updateMany({where:virtual,data:{topUpFeePercent:4}});
-    await upgradeVirtualTopUpFees(app);
-    assert.deepEqual(await rates(),[4,4,3]);
-    await catalogQuery.updateMany({where:virtual,data:{topUpFeePercent:3.5}});
     await require('./live-deposit.cjs')(app);
     assert.equal(app.cron.jobs.filter((job) => job.name === 'customerWelcomeDelivery').length, 1);
     app.plugin('email').service('email').send = async (data) => {
@@ -225,15 +225,15 @@ async function main() {
       assert.deepEqual(before.fundingHistory,[]);
       assert.equal(before.issuanceRevenueCents,4900);
       assert.equal(before.cards.length,1);
-      assert.equal(before.cards[0].retailBps,350);
+      assert.equal(before.cards[0].retailBps,400);
       for (const slug of ['virtual-card','apple-google-pay'])
-        assert.equal(before.catalog.find(p=>p.slug===slug)?.retailBps,350);
+        assert.equal(before.catalog.find(p=>p.slug===slug)?.retailBps,400);
       assert.equal((await wallet(b)).cards.length,0);
-      const topUp = {saleReference:first.reference,cardNumber:1,grossCents:100000,retailBps:350,nonce:randomUUID().replaceAll('-','')};
+      const topUp = {saleReference:first.reference,cardNumber:1,grossCents:100000,retailBps:400,nonce:randomUUID().replaceAll('-','')};
       assert.equal((await api(b,'fund',topUp)).status,404);
       assert.equal((await api(a,'fund',{...topUp,cardNumber:2})).status,404);
       assert.equal((await api(a,'fund',{...topUp,retailBps:100})).status,422);
-      assert.equal((await api(a,'fund',{...topUp,retailBps:300})).status,422);
+      assert.equal((await api(a,'fund',{...topUp,retailBps:350})).status,422);
       const control = {saleReference:first.reference, cardNumber:1, status:'frozen'};
       const name = {...control, nickname:'Travel'};
       assert.equal((await api(b,'card-name',name)).status,404);
@@ -248,24 +248,24 @@ async function main() {
       assert.equal((await api(a,'fund',topUp)).status,422);
       assert.equal((await receipt(a,'card-status',{...control,status:'active'})).status,'active');
       const funded = await receipt(a,'fund',topUp);
-      assert.equal(funded.creditedCents,96500);
+      assert.equal(funded.creditedCents,96000);
       const posted = await app.db.query('api::card-top-up.card-top-up').findOne({where:{reference:funded.reference}});
-      assert.equal(posted.surfRevenueCents,2000);
-      assert.equal(posted.issuerCents,98000);
+      assert.equal(posted.surfRevenueCents,2500);
+      assert.equal(posted.issuerCents,97500);
       assert.equal(posted.providerFeeCents,1500);
       assert.equal(funded.surfRevenueCents,undefined);
       const { salesOverview } = require('../dist/src/finance/sales');
       const overview = await salesOverview(app);
       assert.equal(overview.simulatedTotals.issuance,4900);
-      assert.deepEqual(overview.simulatedTotals,{issuance:4900,gross:100000,credited:96500,surf:2000,issuer:98000});
+      assert.deepEqual(overview.simulatedTotals,{issuance:4900,gross:100000,credited:96000,surf:2500,issuer:97500});
       assert.equal((await receipt(a,'fund',topUp)).reference,funded.reference);
       assert.equal((await api(a,'fund',{...topUp,grossCents:120000})).status,422);
       const after = await wallet(a);
-      assert.equal(after.balanceCents,96500);
-      assert.equal(after.cards[0].balanceCents,96500);
+      assert.equal(after.balanceCents,96000);
+      assert.equal(after.cards[0].balanceCents,96000);
       assert.deepEqual(after.fundingHistory,[{
         reference:funded.reference, saleReference:first.reference, cardNumber:1,
-        creditedCents:96500, createdAt:funded.createdAt
+        creditedCents:96000, createdAt:funded.createdAt
       }]);
       assert.deepEqual((await wallet(b)).fundingHistory,[]);
       const summary = await receipt(a,'portfolio',{view:'summary'});
@@ -417,7 +417,7 @@ async function main() {
       const oldest = await receipt(a,'portfolio',{view:'history',before:newest.nextBefore});
       assert.equal(oldest.nextBefore,null);
       assert.deepEqual(oldest.items,after.fundingHistory);
-      assert.equal((await receipt(a,'portfolio',{view:'summary'})).balanceCents,21*96500);
+      assert.equal((await receipt(a,'portfolio',{view:'summary'})).balanceCents,21*96000);
       await require('./nile-sweep.cjs')(app);
       console.log(
         'PASS: one-time mail codes, sessions, attempts, identity isolation, QR, idempotent receipts, expiry and Nile separation',
