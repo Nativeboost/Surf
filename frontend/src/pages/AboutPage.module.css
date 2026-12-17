@@ -1,9 +1,21 @@
+.page {
+  position: relative;
+  --header-height: 107px;
+}
+
+.page > header {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--header-height);
+  background: transparent;
+}
+
 .intro {
   display: grid;
   place-items: center;
-  min-height: 338px;
-  padding: 56px 32px 84px;
-  background: #f0f3ff url('/images/hero-world-dots.png') center / cover no-repeat;
+  min-height: 445px;
+  padding: calc(var(--header-height) + 56px) 32px 84px;
+  background: #eff5fd url('/images/closing/map-desktop.png') center / 1287px 100% no-repeat;
   text-align: center;
 }
 
@@ -21,13 +33,17 @@
 }
 
 @media (min-width: 768px) and (max-width: 1024px) {
+  .intro { min-height: 475px; background-image: url('/images/closing/map-tablet.png'); background-size: cover; }
   .intro h1 { max-width: 848px; font-size: min(5.5vw, 56px); line-height: 1.018; }
 }
 
 @media (max-width: 767px) {
+  .page { --header-height: 74px; }
   .intro {
-    min-height: 310px;
-    padding: 40px var(--mobile-gutter) 56px;
+    min-height: 381px;
+    padding: calc(var(--header-height) + 48px) var(--mobile-gutter) 64px;
+    background-image: url('/images/closing/map-mobile.png');
+    background-size: cover;
   }
 
   .intro h1 {

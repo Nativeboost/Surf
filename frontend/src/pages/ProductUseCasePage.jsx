@@ -25,7 +25,7 @@ export default function ProductUseCasePage({ label, accent, description, seconda
   return (
     <>
       <Navbar />
-      <main>
+      <main data-closing-wave={fanVariant}>
         <Hero
           product
           label={label}

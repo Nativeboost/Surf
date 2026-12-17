@@ -18,7 +18,7 @@ export default function VirtualCardPage() {
   return (
     <>
       <Navbar />
-      <main>
+      <main data-closing-wave="virtual">
         <Hero
           product
           label="VIRTUAL CARDS"

@@ -6,7 +6,7 @@ import styles from './AboutPage.module.css'
 
 export default function AboutPage() {
   return (
-    <>
+    <div className={styles.page}>
       <Navbar />
       <main>
         <section className={styles.intro}>
@@ -20,6 +20,6 @@ export default function AboutPage() {
         <CTASection />
       </main>
       <Footer reviewsHref="/#reviews" />
-    </>
+    </div>
   )
 }
