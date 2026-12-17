@@ -1,6 +1,6 @@
 import useNearbyArtwork from './useNearbyArtwork.js'
 import { useEffect, useRef, useState } from 'react'
-import { cardOptions, usd, virtualTopUpFee } from '../cardPlans.js'
+import { cardOptions, usd, virtualTopUpFee, physicalTopUpFee } from '../cardPlans.js'
 import { enableMotion } from './homeMotion.js'
 import Icon from './Icon.jsx'
 import styles from './HomeSections.module.css'
@@ -292,10 +292,10 @@ function ExchangeSection() {
 
 const comparisonRows = [
   ['Identity verification', 'No paperwork', 'Passport and utility bill'],
-  ['Monthly maintenance', '$0 (free)', '$2 – $5 monthly'],
-  ['Daily spending limit', 'Up to $50,000 / day', '$1,000 – $5,000 / day'],
-  ['Digital wallets supported', 'Apple Pay & Google Pay with Business', 'Limited geographically'],
-  ['Card issuance', 'Instant (under 2 minutes)', '7–14 business days'],
+  ['Monthly maintenance', '$0 (free)', '$5–$50 monthly'],
+  ['Daily spending limit', 'Up to $50,000', '$1,000 – $5,000'],
+  ['Digital wallets supported', 'Apple Pay & Google Pay', 'Limited geographically'],
+  ['Card issuance', 'Under 2 minutes', '7–14 business days'],
 ]
 
 function ComparisonSection() {
@@ -385,7 +385,7 @@ function PricingSection({ standalone = false }) {
 const feeRows = [
   ['One-time issuance fee', '$49.00', '$99.00  $59.00', '$450.00'],
   ['Monthly maintenance fee', '$0.00', '$0.00', '$0.00'],
-  ['Crypto top-up fee', virtualTopUpFee, virtualTopUpFee, '3%'],
+  ['Crypto top-up fee', virtualTopUpFee, virtualTopUpFee, physicalTopUpFee],
   ['Online purchases', '$0.00', '$0.00', '$0.00'],
   ['Card validity', 'Lifetime', 'Lifetime', 'Lifetime'],
   ['Apple Pay & Google Pay', '—', '✓', '✓'],

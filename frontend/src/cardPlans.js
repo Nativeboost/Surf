@@ -1,6 +1,8 @@
 // Public prices are also used in design previews. Checkout always uses the account catalog.
-export const virtualTopUpBps = 350
+export const virtualTopUpBps = 400
 export const virtualTopUpFee = `${virtualTopUpBps / 100}%`
+
+export const physicalTopUpFee = '3.5%'
 
 export const cardOptions = [
   {
@@ -45,17 +47,19 @@ export const cardOptions = [
   },
   {
     id: 'physical',
+    topUpFee: physicalTopUpFee,
     title: 'Physical Crypto Card',
     subtitle: 'Premium metal card for everyday spend',
     priceNote: '/ Coming soon',
     variant: 'dark',
     priceUsd: 450,
     features: [
-      'No commissions',
+      'No monthly fees',
       'Accept local payments',
       'Worldwide delivery included',
       'Global ATM cash withdrawals',
       'Physical in-store payments',
+      'Premium support',
       'One-time issuance fee',
     ],
   },
