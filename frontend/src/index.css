@@ -82,3 +82,28 @@ a:focus-visible {
     }
   }
 }
+
+/* Figma Background (fade) includes its own opacity. Anchor to the footer
+   so opening FAQ answers never stretches the artwork. */
+@media (min-width: 768px) {
+  main[data-closing-wave] {
+    display: flow-root;
+    --wave-bleed: 83px;
+    background-image: url('/images/closing/faq-wave.webp');
+    background-repeat: no-repeat;
+    background-position: center bottom calc(-1 * var(--wave-bleed));
+    background-size: max(1680px, 100%) 1196px;
+  }
+  main[data-closing-wave="home"] { --wave-bleed: 48px; }
+  main[data-closing-wave="virtual"] { --wave-bleed: 123px; }
+  main[data-closing-wave="ai"] { --wave-bleed: 108px; }
+}
+@media (min-width: 768px) and (max-width: 1024px) {
+  main[data-closing-wave] {
+    background-position-x: left;
+    --wave-bleed: 122px;
+  }
+  main[data-closing-wave="home"] { --wave-bleed: 133px; }
+  main[data-closing-wave="virtual"] { --wave-bleed: 162px; }
+  main[data-closing-wave="ai"] { --wave-bleed: 147px; }
+}

@@ -73,6 +73,25 @@ def check_public_layout(page):
             expect(page.locator('main h1').first).to_be_visible()
             page.evaluate('document.fonts.ready')
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (path, width)
+            wave = width >= 768 and (path in ('/', '/virtual-card') or path.startswith('/cards-for-'))
+            main = page.locator('main')
+            assert main.evaluate("el => getComputedStyle(el).backgroundImage.includes('faq-wave.webp')") == wave, (path, width)
+            if wave:
+                wave_size = main.evaluate("""async el => {
+                    const image = new Image()
+                    image.src = getComputedStyle(el).backgroundImage.split('"')[1]
+                    await image.decode()
+                    return [image.naturalWidth, image.naturalHeight]
+                }""")
+                assert wave_size == [1680, 1196]
+                if path in ('/', '/cards-for-igaming'):
+                    banner = page.get_by_role('region', name='Get a Surf Card')
+                    banner.scroll_into_view_if_needed()
+                    # Check actual pixels around the CTA, including any opaque overlays.
+                    strip = banner.bounding_box()
+                    clip = dict(x=8, y=strip['y'] + strip['height']/2, width=12, height=40)
+                    first = page.screenshot(clip=clip)
+                    assert first != page.screenshot(clip=clip, style='main {background-image:none!important}'), (path, width)
             if path == '/about-us':
                 intro = page.locator('main section').first
                 assert abs(intro.bounding_box()['y']) < 1
