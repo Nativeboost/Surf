@@ -1,4 +1,5 @@
-import DashboardTour from '../components/DashboardTour.jsx'
+import DashboardTour, { hasTourProgress } from '../components/DashboardTour.jsx'
+import styles from '../components/DashboardTour.module.css'
 import React, { useEffect, useCallback } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from 'react-redux'
@@ -38,21 +39,31 @@ export default function AccountPage({ page }) {
       if (document.visibilityState === 'visible' && (!fulfilledTimeStamp || Date.now() - fulfilledTimeStamp >= freshSeconds * 1000)) refetch()
     }
     refreshIfStale()
+    window.addEventListener('pageshow', refreshIfStale)
     window.addEventListener('focus', refreshIfStale)
     window.addEventListener('online', refreshIfStale)
     document.addEventListener('visibilitychange', refreshIfStale)
     return () => {
+      window.removeEventListener('pageshow', refreshIfStale)
       window.removeEventListener('focus', refreshIfStale)
       window.removeEventListener('online', refreshIfStale)
       document.removeEventListener('visibilitychange', refreshIfStale)
     }
   }, [location.key, refetch, fulfilledTimeStamp])
 
+  // Don't paint the empty dashboard for one frame before we know whether
+  // to open the welcome dialog. Never cover an error, a retry or cached data.
+  if (page === 'home' && portfolio.isLoading && !portfolio.currentData && !hasTourProgress(user.id)) {
+    return <main className={styles.pending} role="status" aria-label="Loading your dashboard">
+      <img src="/images/surf-card-mark.png" width="64" height="64" alt="" />
+    </main>
+  }
+
   return <>
     <AccountView key={location.pathname + location.search} page={page} {...bindings}
-    showCardOffer={showCardOffer} dismissCardOffer={() => setShowCardOffer(false)}
-    navigate={navigate} portfolio={portfolio} onAccountChanged={changed} />
-    {page === 'home' && portfolio.currentData && !portfolio.isError &&
+      showCardOffer={showCardOffer} dismissCardOffer={() => setShowCardOffer(false)}
+      navigate={navigate} portfolio={portfolio} onAccountChanged={changed} />
+    {page === 'home' && portfolio.currentData &&
       <DashboardTour key={user.id} userId={user.id} account={portfolio.currentData}
         testing={new URLSearchParams(location.search).get('tour') === '1'} />}
   </>

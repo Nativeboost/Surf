@@ -73,7 +73,12 @@ body:has(.tour[open]) { overflow: hidden; }
   padding: 12px 4px;
 }
 .tour button:last-child { background: #5944ec; border-radius: 10px; color: white; padding-inline: 28px; margin-left: auto; }
+.welcome[data-leaving="true"] { opacity: 0; pointer-events: none; }
 .welcome {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  transition: opacity 160ms ease;
   display: grid;
   place-items: center;
   align-content: center;
@@ -95,4 +100,13 @@ body:has(.tour[open]) { overflow: hidden; }
   animation: spin .85s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } .welcome { transition: none; } }
+
+.pending {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: white;
+}
+.pending img { transform: translateY(-68px); }

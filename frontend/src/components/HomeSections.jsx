@@ -1,5 +1,6 @@
+import useNearbyArtwork from './useNearbyArtwork.js'
 import { useEffect, useRef, useState } from 'react'
-import { cardOptions, usd, virtualTopUpFee } from '../cardPlans.js'
+import { cardOptions, usd, virtualTopUpFee, physicalTopUpFee } from '../cardPlans.js'
 import { enableMotion } from './homeMotion.js'
 import Icon from './Icon.jsx'
 import styles from './HomeSections.module.css'
@@ -41,6 +42,8 @@ function CheckMark({ circle = false }) {
   )
 }
 
+const heroSizes = '(max-width: 767px) min(90vw, 520px), (max-width: 1024px) 50vw, (max-width: 1280px) 55vw, 820px'
+const dots = '/images/fast/hero-world-dots-600.webp 600w, /images/fast/hero-world-dots-900.webp 900w, /images/fast/hero-world-dots-1570.webp 1570w'
 const defaultToasts = [
   { src: '/images/toast-google-ads.png', alt: 'Google Ads payment -$450.00', slot: 'tl' },
   { src: '/images/toast-top-up.png', alt: 'Top up received +5,000 USDT', slot: 'tr' },
@@ -51,8 +54,8 @@ const defaultToasts = [
 export function HeroVisual({ toasts = defaultToasts, embedded = false }) {
   return (
     <div className={embedded ? styles.hero__compositeEmbedded : styles.hero__composite} aria-hidden="true">
-      <img className={styles.hero__worldDots} src="/images/hero-world-dots.png" alt="" />
-      <img className={styles.hero__phoneFrame} src="/images/hero-phone-frame.png" alt="" />
+      <img className={styles.hero__worldDots} fetchPriority={embedded ? 'auto' : 'high'} srcSet={embedded ? undefined : dots} sizes={heroSizes} src={embedded ? '/images/hero-world-dots.png' : '/images/fast/hero-world-dots-900.webp'} alt="" />
+      <img className={styles.hero__phoneFrame} srcSet={embedded ? undefined : '/images/fast/hero-phone-frame-480.webp 480w, /images/fast/hero-phone-frame-768.webp 768w, /images/fast/hero-phone-frame-1193.webp 1193w'} sizes="(max-width: 767px) 67vw, (max-width: 1024px) 39vw, 585px" src={embedded ? '/images/hero-phone-frame.png' : '/images/fast/hero-phone-frame-768.webp'} alt="" />
       {toasts.map((toast) => (
         <img
           key={toast.slot}
@@ -80,7 +83,7 @@ function Hero({
   mobileImageSrc,
   product = false,
   className = '',
-  imageSrc = '/images/hero-composition.png',
+  imageSrc = '/images/fast/hero-composition-900.webp',
   imageAlt = 'Surf Card black payment card next to a phone showing a five thousand dollar account balance',
   toasts = null,
 }) {
@@ -91,11 +94,15 @@ function Hero({
       ) : mobileImageSrc ? (
         <picture className={styles.hero__visual}>
           <source media="(max-width: 767px)" srcSet={mobileImageSrc} />
-          <img src={imageSrc} alt={imageAlt} width="785" height="462" />
+          <img fetchPriority="high" src={imageSrc} alt={imageAlt} width="785" height="462" />
         </picture>
       ) : (
         <img
           className={styles.hero__visual}
+          fetchPriority="high"
+          width="1536" height="1024"
+          sizes={heroSizes}
+          srcSet="/images/fast/hero-composition-600.webp 600w, /images/fast/hero-composition-900.webp 900w, /images/fast/hero-composition-1536.webp 1536w"
           src={imageSrc}
           alt={imageAlt}
         />
@@ -104,7 +111,7 @@ function Hero({
         <div className={styles.hero__copy}>
           <SectionLabel>{label}</SectionLabel>
           <h1 className={styles.hero__title} id="hero-title">
-            {title}{' '}<span className={styles.hero__phrase}><span className={styles.hero__joiner}>{joiner} </span>{accent}</span>
+            {title}{' '}<span className={styles.hero__phrase}>{joiner && <span className={styles.hero__joiner}>{joiner} </span>}{accent}</span>
           </h1>
           <p className={styles.hero__description}>{description}</p>
         </div>
@@ -234,7 +241,7 @@ function FlowSection() {
       <div className={styles.flow__cards}>
         {flowCards.map((card) => (
           <article className={styles.flowCard} key={card.title}>
-            <img className={styles.flowCard__iconImg} src={card.iconSrc} alt="" width="56" height="56" aria-hidden="true" />
+            <img loading="lazy" decoding="async" className={styles.flowCard__iconImg} src={card.iconSrc} alt="" width="56" height="56" aria-hidden="true" />
             <h3 className={styles.flowCard__title}>{card.title}</h3>
             <p className={styles.flowCard__description}>{card.description}</p>
           </article>
@@ -246,6 +253,7 @@ function FlowSection() {
 
 
 function ExchangeSection() {
+  const [artRef, nearby] = useNearbyArtwork()
   return (
     <section className={styles.exchange} id="markets" aria-labelledby="exchange-title">
       <div className={styles.exchange__copy}>
@@ -259,22 +267,22 @@ function ExchangeSection() {
             { code: 'USDC', icon: '/images/USDC.svg' },
           ].map((c) => (
             <li className={styles.exchange__currency} key={c.code}>
-              {c.icon ? <img className={styles.exchange__currencyIcon} src={c.icon} alt="" aria-hidden="true" /> : null}
+              {c.icon ? <img loading="lazy" decoding="async" className={styles.exchange__currencyIcon} src={c.icon} alt="" aria-hidden="true" /> : null}
               <span>{c.code}</span>
             </li>
           ))}
         </ul>
       </div>
-      <div className={styles.exchange__art} aria-hidden="true">
+      <div ref={artRef} className={styles.exchange__art} aria-hidden="true">
         <div className={styles.exchangeScene}>
-          <img className={styles.hero__worldDots} src="/images/hero-world-dots.png" alt="" />
+          <img className={styles.hero__worldDots} srcSet={nearby ? dots : undefined} sizes={heroSizes} src={nearby ? '/images/fast/hero-world-dots-900.webp' : undefined} alt="" />
           <svg viewBox="0 0 947 557" className={styles.exchangeLayers} focusable="false">
             <ellipse cx="474" cy="278" rx="318" ry="158" fill="none" stroke="#9aaef8" strokeWidth="2" opacity=".6" />
             <ellipse cx="474" cy="278" rx="242" ry="117" fill="none" stroke="#ad96f8" opacity=".6" />
           </svg>
-          <img className={styles.exchangeLayers} src="/images/exchange/wallet.svg" alt="" />
+          <img className={styles.exchangeLayers} src={nearby ? '/images/exchange/wallet.svg' : undefined} alt="" />
           {['ads', 'topup', 'meta', 'notion'].map(name => (
-            <img key={name} className={styles.exchangeLayers} src={`/images/exchange/${name}.svg`} alt="" />
+            <img key={name} className={styles.exchangeLayers} src={nearby ? `/images/exchange/${name}.svg` : undefined} alt="" />
           ))}
         </div>
       </div>
@@ -284,10 +292,10 @@ function ExchangeSection() {
 
 const comparisonRows = [
   ['Identity verification', 'No paperwork', 'Passport and utility bill'],
-  ['Monthly maintenance', '$0 (free)', '$2 – $5 monthly'],
-  ['Daily spending limit', 'Up to $50,000 / day', '$1,000 – $5,000 / day'],
-  ['Digital wallets supported', 'Apple Pay & Google Pay with Business', 'Limited geographically'],
-  ['Card issuance', 'Instant (under 2 minutes)', '7–14 business days'],
+  ['Monthly maintenance', '$0 (free)', '$5–$50 monthly'],
+  ['Daily spending limit', 'Up to $50,000', '$1,000 – $5,000'],
+  ['Digital wallets supported', 'Apple Pay & Google Pay', 'Limited geographically'],
+  ['Card issuance', 'Under 2 minutes', '7–14 business days'],
 ]
 
 function ComparisonSection() {
@@ -321,22 +329,30 @@ function ComparisonSection() {
 
 function PricingImage({ variant, title }) {
   if (variant === 'physical') {
-    return <img className={styles.pricingCard__physicalImage} src="/images/surf-business.svg" width="1579" height="996" alt="Black Surf Card Business with a silver chip and Crypto &amp; Fiat lettering" />
+    return <img loading="lazy" decoding="async" className={styles.pricingCard__physicalImage} src="/images/surf-business.svg" width="1579" height="996" alt="Black Surf Card Business with a silver chip and Crypto &amp; Fiat lettering" />
   }
   const src = variant === 'virtual' ? '/images/pricing-phone-1.png' : '/images/pricing-phone-2.png'
-  return <img className={styles.pricingCard__phoneImage} src={src} alt={`${title} card preview`} />
+  return <img loading="lazy" decoding="async" className={styles.pricingCard__phoneImage} src={src} alt={`${title} card preview`} />
 }
 
 function PricingCard({ card }) {
   return (
     <article data-plan={card.id} className={`${styles.pricingCard} ${styles[`pricingCard--${card.id}`] ?? ''}`}>
       <div className={styles.pricingCard__visual}>
-        {card.id !== 'physical' ? <img className={styles.pricingCard__orb} src="/images/pricing-gradient-orb.png" alt="" /> : null}
+        {card.id !== 'physical' ? <img loading="lazy" decoding="async" className={styles.pricingCard__orb} src="/images/fast/pricing-gradient-orb-456.webp" alt="" /> : null}
         <PricingImage variant={card.id} title={card.title} />
       </div>
       <div className={styles.planHeading}>
         <h3 id={'plan-' + card.id} className={styles.pricingCard__title}>{card.title}</h3>
-        {card.badge && <span className={styles.pricingCard__badge}>{card.badge}</span>}
+        {card.badge && (
+          <span className={styles.pricingCard__badge}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M14 3C14 10.6 16.4 13 24 13C16.4 13 14 15.4 14 23C14 15.4 11.6 13 4 13C11.6 13 14 10.6 14 3Z" />
+              <path d="M5 .3C5 3.87 6.13 5 9.7 5C6.13 5 5 6.13 5 9.7C5 6.13 3.87 5 .3 5C3.87 5 5 3.87 5 .3Z" />
+            </svg>
+            {card.badge}
+          </span>
+        )}
       </div>
       <p className={styles.pricingCard__description}>{card.subtitle}</p>
       <div className={styles.pricingCard__priceRow}>
@@ -361,7 +377,7 @@ function PricingSection({ standalone = false }) {
   const Heading = standalone ? 'h1' : 'h2'
   return (
     <section ref={sectionRef} className={styles.pricing} id="pricing" aria-labelledby="pricing-title">
-      <img className={styles.pricing__backdrop} src="/images/pricing-backdrop.png" alt="" />
+      <img className={styles.pricing__backdrop} loading={standalone ? 'eager' : 'lazy'} fetchPriority={standalone ? 'high' : 'low'} sizes="100vw" srcSet="/images/fast/pricing-backdrop-1080.webp 1080w, /images/fast/pricing-backdrop-1920.webp 1920w, /images/fast/pricing-backdrop-3360.webp 3360w" src="/images/fast/pricing-backdrop-1920.webp" alt="" />
       <div className={styles.pricing__intro}>
         <SectionLabel>Pricing</SectionLabel>
         <Heading className={styles.pricing__title} id="pricing-title">Choose Your Card</Heading>
@@ -377,7 +393,7 @@ function PricingSection({ standalone = false }) {
 const feeRows = [
   ['One-time issuance fee', '$49.00', '$99.00  $59.00', '$450.00'],
   ['Monthly maintenance fee', '$0.00', '$0.00', '$0.00'],
-  ['Crypto top-up fee', virtualTopUpFee, virtualTopUpFee, '3%'],
+  ['Crypto top-up fee', virtualTopUpFee, virtualTopUpFee, physicalTopUpFee],
   ['Online purchases', '$0.00', '$0.00', '$0.00'],
   ['Card validity', 'Lifetime', 'Lifetime', 'Lifetime'],
   ['Apple Pay & Google Pay', '—', '✓', '✓'],
@@ -458,7 +474,7 @@ function StepCard({ step, showArrow }) {
         </div>
         <div className={styles.stepCard__right}>
           <img
-            className={styles.stepCard__widget}
+            loading="lazy" decoding="async" className={styles.stepCard__widget}
             src={`/images/how-it-works/${step.illustration}.gif`}
             width="320"
             height="108"
@@ -519,21 +535,6 @@ const brands = [
   { name: 'Atlassian', mark: '◆', type: 'atlassian' },
   { name: 'Wise', mark: '◒', type: 'wise' },
 ]
-
-function BrandStrip({
-  mobileSrc,
-  src = '/images/services-arc.png',
-  alt = 'Supported services including Netflix, bet365, Gmail, Canva, Slack, Steam, Telegram, Figma, ChatGPT, Airbnb, AWS, Dropbox, Notion, Claude, and Atlassian',
-}) {
-  return (
-    <section className={styles.brandStrip} aria-label="Supported services">
-      <picture>
-        {mobileSrc && <source media="(max-width: 767px)" srcSet={mobileSrc} />}
-        <img className={styles.brandStrip__arc} src={src} alt={alt} width={3360} height={686} loading="eager" fetchPriority="low" decoding="async" />
-      </picture>
-    </section>
-  )
-}
 
 const reviews = [
   { name: 'James O.', date: 'Oct 24, 2026', title: 'A business account that gets crypto', copy: 'Opening the account took two days. Separate cards for ad spend work flawlessly.' },
@@ -645,8 +646,9 @@ function FAQSection() {
 }
 
 function CTASection() {
+  const [artRef, nearby] = useNearbyArtwork()
   return (
-    <section className={styles.cta} aria-label="Get a Surf Card">
+    <section ref={artRef} data-pending={!nearby || undefined} className={styles.cta} aria-label="Get a Surf Card">
       <div className={styles.cta__box}>
         <div className={styles.cta__panel}>
           <h2 className={styles.cta__title}>Ready to get your Surf Card?</h2>
@@ -661,4 +663,4 @@ function CTASection() {
   )
 }
 
-export { Hero, BusinessSection, FlowSection, ExchangeSection, ComparisonSection, PricingSection, FeesSection, StepsSection, BrandStrip, ReviewsSection, FAQSection, CTASection }
+export { Hero, BusinessSection, FlowSection, ExchangeSection, ComparisonSection, PricingSection, FeesSection, StepsSection, ReviewsSection, FAQSection, CTASection }

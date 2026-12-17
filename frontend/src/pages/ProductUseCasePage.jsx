@@ -1,3 +1,4 @@
+import GuidesSection from '../components/GuidesSection.jsx'
 import ServiceFan from '../components/ServiceFan.jsx'
 import Navbar from '../components/Navbar.jsx'
 import Footer from '../components/Footer.jsx'
@@ -24,7 +25,7 @@ export default function ProductUseCasePage({ label, accent, description, seconda
   return (
     <>
       <Navbar />
-      <main>
+      <main data-closing-wave={fanVariant}>
         <Hero
           product
           label={label}
@@ -47,6 +48,7 @@ export default function ProductUseCasePage({ label, accent, description, seconda
         <ServiceFan variant={fanVariant} id="supported-services" />
         <ReviewsSection />
         <FAQSection key={label} />
+        <GuidesSection />
         <CTASection />
       </main>
       <Footer />

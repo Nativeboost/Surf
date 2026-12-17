@@ -6,11 +6,11 @@ import styles from './AboutPage.module.css'
 
 export default function AboutPage() {
   return (
-    <>
+    <div className={styles.page}>
       <Navbar />
       <main>
         <section className={styles.intro}>
-          <h1>Surf Card makes your life easier by making cryptocurrency payments <span>simple and straightforward.</span></h1>
+          <h1>Surf Card makes your life<br className={styles.tabletBreak} /> easier by making<br className={styles.tabletBreak} /> cryptocurrency payments <span>simple and straightforward.</span></h1>
         </section>
         <FlowSection />
         <ComparisonSection />
@@ -20,6 +20,6 @@ export default function AboutPage() {
         <CTASection />
       </main>
       <Footer reviewsHref="/#reviews" />
-    </>
+    </div>
   )
 }

@@ -324,3 +324,12 @@
     display: none;
   }
 }
+
+.checking:has(button) { flex-direction: column; padding: 24px; text-align: center; }
+.checking button {
+  padding: 12px 20px;
+  background: #5944ec;
+  color: #fff;
+  border-radius: 12px;
+  cursor: pointer;
+}

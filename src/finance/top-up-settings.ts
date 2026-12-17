@@ -13,13 +13,14 @@ function basisPoints(percent: unknown, floor: number) {
   return rate;
 }
 
+const physicalFee = 3.5;
 const catalog = 'api::card-product.card-product';
 
-// Reprice the two existing products once. Later catalog edits survive restarts.
+// Reprice the three existing products once. Later catalog edits survive restarts.
 // Settled card loads and classified crypto receipts keep their original fee.
 export async function upgradeVirtualTopUpFees(strapi: Core.Strapi) {
   const settings = strapi.store({ type: 'core', name: 'surf-receiving' });
-  const key = 'virtual-top-up-350-v1';
+  const key = 'catalog-top-up-400-350-v1';
   await strapi.db.transaction(async ({ trx }) => {
     if (strapi.db.dialect.client === 'postgres')
       await trx.raw('SELECT pg_advisory_xact_lock(18354613, hashtext(?))', [key]);
@@ -27,6 +28,10 @@ export async function upgradeVirtualTopUpFees(strapi: Core.Strapi) {
     await strapi.db.query(catalog).updateMany({
       where: { $or: Object.values(tariffs).map(({ slug, product }) => ({ slug, issuanceType: product })) },
       data: { topUpFeePercent: DEFAULT_TOP_UP_PERCENT },
+    });
+    await strapi.db.query(catalog).updateMany({
+      where: { slug: 'physical-crypto-card', issuanceType: 'physical' },
+      data: { topUpFeePercent: physicalFee },
     });
     await settings.set({ key, value: true });
   });
@@ -46,7 +51,7 @@ export function registerTopUpTariffs(strapi: Core.Strapi) {
       if (data && Object.hasOwn(data, 'pilotPriceUsd') && product.pilotPriceUsd != null) purchaseCents(product.pilotPriceUsd);
       const tariff = Object.values(tariffs).find((t) => t.product === product.issuanceType);
       if (ctx.action === 'create' && data.topUpFeePercent == null)
-        data.topUpFeePercent = tariff ? DEFAULT_TOP_UP_PERCENT : 3;
+        data.topUpFeePercent = tariff ? DEFAULT_TOP_UP_PERCENT : product.issuanceType === 'physical' ? physicalFee : 3;
       if (tariff) {
         const fee = data.topUpFeePercent === undefined ? old?.topUpFeePercent ?? DEFAULT_TOP_UP_PERCENT : data.topUpFeePercent;
         basisPoints(fee, tariff.costBps);

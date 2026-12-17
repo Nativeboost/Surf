@@ -1,5 +1,5 @@
+import useNearbyArtwork from './useNearbyArtwork.js'
 import { useState } from 'react'
-import strip from './HomeSections.module.css'
 import styles from './ServiceFan.module.css'
 
 const labels = {
@@ -11,45 +11,52 @@ const labels = {
   subscriptions: ['Duolingo','Medium','HBO','Netflix','Spotify','YouTube','Apple','Prime Video','Adobe','Amazon','OpenAI','LinkedIn','Twitch','Canva','X','Discord','Telegram','Microsoft'],
 }
 
-const arc = [[148,73],[214,60],[284,49],[352,38],[422,31],[492,38],[565,45],[632,52],[698,64],
-  [138,130],[211,126],[283,112],[352,105],[422,100],[492,103],[565,110],[632,119],[701,130]]
+// Coordinates in the original artwork are independent of the responsive grid.
+const centers = [
+  [148,73],[214,60],[284,49],[352,38],[422,31],[492,38],[565,45],[632,51],[698,64],
+  [138,130],[211,125],[282,112],[352,104],[422,99],[492,104],[565,110],[632,119],[701,130],
+]
 
-function tileStyle(x, y, size, width, height, spread) {
+function sprite(sheet, index) {
+  // The home sheet has full colour even at the edges of the arc.
+  const home = sheet === 'virtual'
+  const [width, height, size] = home ? [366,474.5,64] : [840,171.5,50]
+  const [x,y] = home
+    ? [55.5 + 85 * ((index % 4) + (index >= 16 ? 1 : 0)), 60 + 87 * Math.floor(index / 4)]
+    : centers[index]
   return {
-    left: (x - size / 2) / width * 100 + '%', top: (y - size / 2) / height * 100 + '%',
-    width: size / width * 100 + '%', height: size / height * 100 + '%',
-    '--shift': spread + 'px', '--size': width / size * 100 + '% ' + height / size * 100 + '%',
-    '--position': (x - size / 2) / (width - size) * 100 + '% ' + (y - size / 2) / (height - size) * 100 + '%',
+    backgroundImage: home ? 'url(/images/services-mobile-home.webp)' : 'url(/images/fast/services-arc-' + sheet + '.webp)',
+    backgroundSize: width / size * 100 + '% auto',
+    backgroundPosition: (x - size/2) / (width - size) * 100 + '% ' + (y - size/2) / (height - size) * 100 + '%',
   }
 }
 
-function Artwork({ variant, phone, selected, select }) {
-  const gaming = variant === 'igaming'
-  const src = phone ? '/images/services-mobile-' + variant + '.webp'
-    : '/images/services-arc' + (variant === 'virtual' ? '' : '-' + variant) + '.png'
-  const [width, height, size] = phone ? (gaming ? [390,471,82] : [366,474.5,80]) : [840,171.5,60]
-  const columns = phone ? 4 : 9
-  const layout = phone ? styles.phoneFan : variant === 'saas' ? '' : styles.desktopFan
-  return <div className={[strip.brandStrip__arc, styles.artwork, layout].join(' ')} style={{'--art':'url('+src+')'}}>
-    <img src={src} width={width * 2} height={height * 2} alt="" />
-    {labels[variant].map((name, index) => {
-      const row = Math.floor(index / columns)
-      const col = index % columns + (phone && row === 4 ? 1 : 0)
-      const [x,y] = phone ? (gaming ? [[58,149,240,331][col],[60,149,235,323,410][row]]
-        : [[46,137,228,319][col],[61,148,236,323,410][row]]) : arc[index]
-      const spread = selected !== null && Math.floor(selected / columns) === row ? Math.sign(index-selected) * 4 : 0
-      return <button key={name} type="button" className={styles.tile} aria-label={name} aria-pressed={selected===index}
-        data-shift={spread!==0 || undefined} style={tileStyle(x,y,size,width,height,spread)}
-        onClick={()=>select(selected===index ? null : index)}><span /></button>
-    })}
-  </div>
-}
+const icons = Object.fromEntries(Object.entries(labels).map(([sheet, names]) =>
+  [sheet, names.map((name, index) => ({ name, style: sprite(sheet, index) }))]
+))
+const sets = { ...icons, home: icons.virtual }
+const offsets = [66, 39, 19, 6, 0, 6, 19, 39, 66]
 
-export default function ServiceFan({ variant, id }) {
+export default function ServiceFan({ variant, id, items = sets[variant] }) {
+  const [artRef, nearby] = useNearbyArtwork()
   const [selected, select] = useState(null)
-  return <section id={id} className={strip.brandStrip} aria-label="Supported services"
-    onKeyDown={event=>{if(event.key==='Escape')select(null)}}>
-    <Artwork variant={variant} selected={selected} select={select} />
-    {variant !== 'saas' && <Artwork variant={variant} phone selected={selected} select={select} />}
-  </section>
+  return (
+    <section ref={artRef} id={id} className={styles.fan} aria-label="Supported services"
+      onKeyDown={event => { if (event.key === 'Escape') select(null) }}>
+      {items.map(({ name, style }, index) => {
+        const shift = columns => selected !== null && Math.floor(selected / columns) === Math.floor(index / columns)
+          ? Math.sign(index - selected) * 4 : 0
+        const desktop = shift(9)
+        const mobile = shift(4)
+        return (
+          <button key={name} type="button" className={styles.tile} aria-label={name}
+            aria-pressed={selected === index} data-shift={!!(desktop || mobile) || undefined}
+            style={{ '--offset': offsets[index % 9] + '%', '--desktop': desktop + 'px', '--mobile': mobile + 'px' }}
+            onClick={() => select(selected === index ? null : index)}>
+            <span><i style={nearby ? style : undefined} /></span>
+          </button>
+        )
+      })}
+    </section>
+  )
 }

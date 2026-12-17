@@ -4,11 +4,12 @@ const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(pref
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(x, a));
 const bell = n => Math.exp(-n * n);
 
-// Home scales the whole #root between 1025px and 1680px. CSS layout
-// offsets and rendered line boxes use different units within this range.
+// DOMRects are rendered pixels. Position the reveal in the tile's local
+// CSS pixels, including zoom applied by the public layout above the tile.
 function pageScale(node) {
-  const root = node.closest('#root');
-  return root ? Number(getComputedStyle(root).zoom) || root.getBoundingClientRect().width / root.offsetWidth : 1;
+  if (node.currentCSSZoom > 0) return node.currentCSSZoom;
+  const layout = node.closest('.public-layout');
+  return layout ? Number(getComputedStyle(layout).zoom) || 1 : 1;
 }
 
 // Measure each real line, including partial last lines. Each protected area
@@ -339,6 +340,63 @@ function planField(tile) {
   };
 }
 
+// Both reveal sections share one idle timer and one hit test per scroll burst.
+const scrollSections = new Map();
+const scrollDelay = 120;
+let scrollTimer, mouse, scrollListeners;
+let lastScroll = -Infinity;
+
+function watchScroll(section, callbacks, signal) {
+  scrollSections.set(section, callbacks);
+  signal.addEventListener('abort', () => {
+    scrollSections.delete(section);
+    if (scrollSections.size) return;
+    scrollListeners.abort();
+    scrollListeners = null;
+    clearTimeout(scrollTimer);
+    mouse = null;
+    lastScroll = -Infinity;
+  }, {once:true});
+  if (scrollListeners) return;
+  scrollListeners = new AbortController();
+  const options = {signal:scrollListeners.signal, passive:true, capture:true};
+  const forget = () => {
+    mouse = null;
+    clearTimeout(scrollTimer);
+  };
+  function remember(e) {
+    if (e.pointerType !== 'mouse' || e.buttons) return forget();
+    mouse ??= {};
+    mouse.clientX = e.clientX;
+    mouse.clientY = e.clientY;
+  }
+  window.addEventListener('pointermove', remember, options);
+  window.addEventListener('pointerover', remember, options);
+  window.addEventListener('pointerdown', forget, options);
+  window.addEventListener('pointerout', e => {
+    if (!e.relatedTarget) forget();
+  }, options);
+  window.addEventListener('blur', forget, options);
+  document.addEventListener('visibilitychange', forget, options);
+  document.addEventListener('keydown', forget, options);
+  function resume() {
+    if (!mouse || document.hidden || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    const target = document.elementFromPoint(mouse.clientX, mouse.clientY);
+    for (const [root, handlers] of scrollSections) {
+      if (root.contains(target)) {
+        handlers.resume(target, mouse);
+        break;
+      }
+    }
+  }
+  window.addEventListener('scroll', () => {
+    lastScroll = performance.now();
+    for (const handlers of scrollSections.values()) handlers.stop();
+    clearTimeout(scrollTimer);
+    if (mouse) scrollTimer = setTimeout(resume, scrollDelay);
+  }, {signal:options.signal, passive:true});
+}
+
 export function enableMotion(section, effect) {
   const plans = effect === 'plan-wave';
   const entries = new Map();
@@ -347,11 +405,17 @@ export function enableMotion(section, effect) {
   let active = null;
   let source = '';
   let touchTimer;
-  let pointerX, pointerY, lastScroll = -Infinity;
-  window.addEventListener('scroll', () => {
-    lastScroll = performance.now();
-    if (source === 'hover') clear();
-  }, {signal, passive:true});
+  let pointerX, pointerY;
+  watchScroll(section, {
+    stop() {
+      if (source === 'hover') clear();
+    },
+    resume(target, event) {
+      if (source === 'touch' || source === 'focus') return;
+      const tile = target.closest('article');
+      if (entries.has(tile)) select(tile, 'hover', event);
+    },
+  }, signal);
   const resize = new ResizeObserver(changes => {
     for (const {target} of changes) update(target);
   });
@@ -359,7 +423,7 @@ export function enableMotion(section, effect) {
     const data = entries.get(tile);
     if (!data) return;
     if (!plans) fitTitle(tile, data.lead);
-    if (active === tile) data.field.measure();
+    if (active === tile || tile.querySelector(':scope > [data-closing]')) data.field.measure();
   }
   function clear(tile) {
     if (!active || (tile && active !== tile)) return;
@@ -405,7 +469,7 @@ export function enableMotion(section, effect) {
       if (e.pointerType === 'touch' || (pointerX === e.clientX && pointerY === e.clientY)) return;
       pointerX = e.clientX;
       pointerY = e.clientY;
-      if (performance.now() - lastScroll < 100) return;
+      if (performance.now() - lastScroll < scrollDelay) return;
       if (active !== tile || source !== 'hover') select(tile, 'hover', e);
       else field.move(e);
     }, {signal, passive:true});

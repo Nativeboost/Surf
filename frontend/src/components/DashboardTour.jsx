@@ -7,6 +7,9 @@ function read(key) {
   try { return localStorage.getItem(key) || memory.get(key) }
   catch { return memory.get(key) }
 }
+export function hasTourProgress(userId) {
+  return Boolean(read('surf:tour:v1:' + userId))
+}
 function remember(key, value) {
   memory.set(key, value)
   try { localStorage.setItem(key, value) } catch { /* session only */ }
@@ -57,7 +60,8 @@ function positionCoach(dialog, step) {
 
 export default function DashboardTour({ userId, account, testing }) {
   const key = 'surf:tour:v1:' + userId
-  const active = Boolean(account.cards.some(card => card.status !== 'frozen') || account.liveCards?.some(card => card.status === 'active'))
+  // Add money currently accepts only portfolio cards, not issuer-only records.
+  const active = Boolean(account.cards.some(card => card.status !== 'frozen'))
   const fresh = !account.balanceCents && !account.cards.length && !account.liveCards?.length && !account.livePurchases?.length
   const [step, setStep] = useState(() => fresh && !read(key) ? 0 : null)
   const replay = useRef(false)
@@ -68,6 +72,7 @@ export default function DashboardTour({ userId, account, testing }) {
     if (!replay.current && active && read(key) === 'waiting') setStep(2)
   }, [active, key])
 
+  const [leaving, setLeaving] = useState(false)
   const open = step !== null
   useLayoutEffect(() => {
     if (!open) return
@@ -85,11 +90,21 @@ export default function DashboardTour({ userId, account, testing }) {
 
   useLayoutEffect(() => {
     if (step !== 0) return
-    const timer = setTimeout(() => setStep(1), 1000)
+    const timer = setTimeout(() => {
+      setLeaving(true)
+      setStep(1)
+    }, 840)
     return () => clearTimeout(timer)
   }, [step])
 
+  useEffect(() => {
+    if (!leaving) return
+    const timer = setTimeout(() => setLeaving(false), 160)
+    return () => clearTimeout(timer)
+  }, [leaving])
+
   function finish(next = false) {
+    setLeaving(false)
     if (next && replay.current) return setStep(2)
     if (!replay.current) remember(key, next ? 'waiting' : 'done')
     replay.current = false
@@ -105,12 +120,13 @@ export default function DashboardTour({ userId, account, testing }) {
     }}>↻ Replay tour</button>}
     {open && <dialog ref={dialog} className={styles.tour} aria-labelledby="tour-title"
       onCancel={event => { event.preventDefault(); finish() }}>
-      {step === 0 ? <div className={styles.welcome} role="status">
-        <img src="/images/surf-card-mark.png" width="64" height="64" decoding="async" alt="" />
-        <h2 id="tour-title">We're glad you're here, <span>Surf</span></h2>
+      {(step === 0 || leaving) && <div className={styles.welcome} data-leaving={leaving} aria-hidden={leaving} role="status">
+        <img src="/images/surf-card-mark.png" width="64" height="64" decoding="sync" alt="" />
+        <h2 id={leaving ? undefined : "tour-title"}>We're glad you're here, <span>Surf</span></h2>
         <p>Next, let's set up your card workspace.</p>
         <div className={styles.spinner}/>
-      </div> : <>
+      </div>}
+      {step !== 0 && <>
         <i aria-hidden="true"/>
         <section>
           <strong>Step {step} of 2</strong>

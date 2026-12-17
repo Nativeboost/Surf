@@ -1,3 +1,4 @@
+import ServiceFan from '../components/ServiceFan.jsx'
 import Navbar from '../components/Navbar.jsx'
 import Footer from '../components/Footer.jsx'
 import {
@@ -9,7 +10,6 @@ import {
   PricingSection,
   FeesSection,
   StepsSection,
-  BrandStrip,
   ReviewsSection,
   FAQSection,
   CTASection,
@@ -19,7 +19,7 @@ export default function HomePage() {
   return (
     <>
       <Navbar />
-      <main>
+      <main data-closing-wave="home">
         <Hero secondaryText={null} mobilePromise="Bank-grade security" />
         <BusinessSection />
         <FlowSection />
@@ -28,7 +28,7 @@ export default function HomePage() {
         <PricingSection />
         <FeesSection />
         <StepsSection />
-        <BrandStrip mobileSrc="/images/services-mobile-home.webp" />
+        <ServiceFan variant="home" />
         <ReviewsSection />
         <FAQSection />
         <CTASection />

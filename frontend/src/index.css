@@ -64,3 +64,46 @@ a:focus-visible {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Keep the 1920 design canvas on common laptop screens. Blend back into
+   the existing responsive layouts at the edges of the laptop range. */
+@media (width: 1366px) {
+  .public-layout {
+    --layout-vw: 19.2px;
+    zoom: 0.71145833;
+  }
+}
+@media (min-width: 1281px) and (max-width: 1679px) {
+  @supports (zoom: calc(100vw / 1920px)) {
+    .public-layout {
+      --canvas: min(1920px, calc(900vw - 10240px), calc(3360px - 100vw));
+      --layout-vw: calc(var(--canvas) / 100);
+      zoom: calc(100vw / var(--canvas));
+    }
+  }
+}
+
+/* Figma Background (fade) includes its own opacity. Anchor to the footer
+   so opening FAQ answers never stretches the artwork. */
+@media (min-width: 768px) {
+  main[data-closing-wave] {
+    display: flow-root;
+    --wave-bleed: 83px;
+    background-image: url('/images/closing/faq-wave.webp');
+    background-repeat: no-repeat;
+    background-position: center bottom calc(-1 * var(--wave-bleed));
+    background-size: max(1680px, 100%) 1196px;
+  }
+  main[data-closing-wave="home"] { --wave-bleed: 48px; }
+  main[data-closing-wave="virtual"] { --wave-bleed: 123px; }
+  main[data-closing-wave="ai"] { --wave-bleed: 108px; }
+}
+@media (min-width: 768px) and (max-width: 1024px) {
+  main[data-closing-wave] {
+    background-position-x: left;
+    --wave-bleed: 122px;
+  }
+  main[data-closing-wave="home"] { --wave-bleed: 133px; }
+  main[data-closing-wave="virtual"] { --wave-bleed: 162px; }
+  main[data-closing-wave="ai"] { --wave-bleed: 147px; }
+}

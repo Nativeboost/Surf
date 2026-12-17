@@ -1,4 +1,5 @@
 """Exercise the production bundle at the public origin with an isolated account API."""
+import base64
 import os
 import re
 from pathlib import Path
@@ -22,15 +23,123 @@ def check_card_plans(page):
     plans = page.locator('#pricing article')
     expect(page.locator('#pricing article > [inert][aria-hidden="true"]')).to_have_count(3)
     expect(plans.locator('h3')).to_have_text(['Flex', 'Business', 'Physical Crypto Card'])
+    badges = plans.nth(1).get_by_text('Most popular', exact=True)
+    expect(badges).to_have_count(2)  # Base and inert wave layer
+    for badge in badges.all():
+        expect(badge.locator('svg[aria-hidden="true"] path')).to_have_count(2)
     expect(plans.first).not_to_contain_text('Apple Pay')
     for plan in ('virtual', 'wallet'):
-        expect(page.locator(f'#pricing article[data-plan="{plan}"]')).to_contain_text('3.5% crypto top-up fee')
-    expect(page.locator('#fees tbody tr').filter(has_text='Crypto top-up fee').locator('td')).to_have_text(['3.5%', '3.5%', '3%'])
+        expect(page.locator(f'#pricing article[data-plan="{plan}"]')).to_contain_text('4% crypto top-up fee')
+    expect(plans.last).to_contain_text('3.5% crypto top-up fee')
+    expect(plans.last).to_contain_text('Premium support')
+    expect(page.locator('#fees tbody tr').filter(has_text='Crypto top-up fee').locator('td')).to_have_text(['4%', '4%', '3.5%'])
     expect(page.locator('footer a[href="/virtual-card"]')).to_have_text('Virtual card')
     expect(plans.nth(1)).to_contain_text('Apple Pay & Google Pay')
     expect(plans.last.locator('strong')).to_have_text('$450.00')
     expect(plans.last.get_by_text('/ Coming soon', exact=True)).to_be_visible()
     expect(page.locator('#fees thead th')).to_have_text(['FEATURES', 'FLEX', 'BUSINESS', 'PHYSICAL CRYPTO CARD'])
+
+
+def check_laptop_layout(page):
+    original = page.viewport_size
+    for path in ('/', '/virtual-card', '/cards-for-igaming', '/cards-for-ai-tools',
+                 '/cards-for-ads', '/cards-for-saas', '/cards-for-subscriptions',
+                 '/pricing', '/about-us', '/terms-and-conditions', '/aml-policy',
+                 '/privacy-policy', '/cookie-policy', '/blog/', '/blog/how-to-top-up-your-account/'):
+        page.set_viewport_size({'width': 1920, 'height': 1080})
+        page.goto(origin + path)
+        expect(page.locator('main h1').first).to_be_visible()
+        page.evaluate('document.fonts.ready')
+        measure = """() => Array.from(document.querySelectorAll(
+            'main h1, main h2, #pricing article, [aria-label="Supported services"] button, footer'
+        )).map(el => {
+            const r = el.getBoundingClientRect()
+            return [r.x, r.width, r.height].map(n => n * 1920 / innerWidth)
+        })"""
+        full = page.evaluate(measure)
+        page.set_viewport_size({'width': 1366, 'height': 768})
+        laptop = page.evaluate(measure)
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), path
+        assert len(full) == len(laptop) > 0
+        for index, (ref, actual) in enumerate(zip(full, laptop)):
+            assert max(abs(a-b) for a,b in zip(ref, actual)) < 5, (path, index, ref, actual)
+        print('Laptop parity', path)
+    page.set_viewport_size(original)
+
+
+def check_public_layout(page):
+    original = page.viewport_size
+    for width in (1680, 1024, 390):
+        page.set_viewport_size({'width':width, 'height':900})
+        for path in ('/', '/virtual-card', '/cards-for-igaming', '/cards-for-ai-tools',
+                     '/cards-for-ads', '/cards-for-saas', '/cards-for-subscriptions',
+                     '/pricing', '/about-us', '/terms-and-conditions', '/aml-policy',
+                     '/privacy-policy', '/cookie-policy', '/blog/', '/blog/how-to-top-up-your-account/'):
+            page.goto(origin + path)
+            expect(page.locator('main h1').first).to_be_visible()
+            page.evaluate('document.fonts.ready')
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), (path, width)
+            wave = width >= 768 and (path in ('/', '/virtual-card') or path.startswith('/cards-for-'))
+            main = page.locator('main')
+            assert main.evaluate("el => getComputedStyle(el).backgroundImage.includes('faq-wave.webp')") == wave, (path, width)
+            if wave:
+                wave_size = main.evaluate("""async el => {
+                    const image = new Image()
+                    image.src = getComputedStyle(el).backgroundImage.split('"')[1]
+                    await image.decode()
+                    return [image.naturalWidth, image.naturalHeight]
+                }""")
+                assert wave_size == [1680, 1196]
+                if path in ('/', '/cards-for-igaming'):
+                    banner = page.get_by_role('region', name='Get a Surf Card')
+                    banner.scroll_into_view_if_needed()
+                    # Check actual pixels around the CTA, including any opaque overlays.
+                    strip = banner.bounding_box()
+                    clip = dict(x=8, y=strip['y'] + strip['height']/2, width=12, height=40)
+                    first = page.screenshot(clip=clip)
+                    assert first != page.screenshot(clip=clip, style='main {background-image:none!important}'), (path, width)
+            if path == '/pricing':
+                expect(page.locator('header').first).to_have_css('background-color', 'rgb(255, 255, 255)')
+            if path == '/about-us':
+                intro = page.locator('main section').first
+                assert abs(intro.bounding_box()['y']) < 1
+                expect(page.locator('header').first).to_have_css('background-color', 'rgba(0, 0, 0, 0)')
+                expect(intro).to_have_css('background-image', re.compile('closing/map-'))
+            if path in ('/', '/virtual-card') or path.startswith('/cards-for-'):
+                fan = page.get_by_role('region', name='Supported services')
+                expect(fan.locator('button:visible')).to_have_count(18)
+                fan.scroll_into_view_if_needed()
+                expect(fan.locator('i').first).to_have_css('background-image', re.compile('services-'))
+                assert fan.evaluate("""async el => {
+                    const box = el.getBoundingClientRect()
+                    const tiles = [...el.querySelectorAll('button')]
+                    const urls = new Set(tiles.map(t => getComputedStyle(t.querySelector('i')).backgroundImage))
+                    await Promise.all([...urls].map(src => {
+                        const img = new Image()
+                        img.src = src.split('"')[1]
+                        return img.decode()
+                    }))
+                    return tiles.every(t => {
+                        const r = t.getBoundingClientRect()
+                        return r.top >= box.top + 10 && r.bottom <= box.bottom + 1 &&
+                            r.left >= 0 && r.right <= innerWidth && Math.abs(r.width - r.height) < 1
+                    })
+                }"""), (path, width)
+            if path.startswith('/cards-for-') or path == '/virtual-card':
+                expect(page.get_by_role('region', name='Guides & News')).to_be_visible()
+            if path in ('/', '/pricing'):
+                card = page.locator('#pricing article').first.bounding_box()
+                assert abs(card['width'] - {1680:464, 1024:304, 390:348}[width]) < 2, (path, width, card)
+            if (path.startswith('/cards-for-') or path == '/virtual-card') and width >= 1024:
+                heading = page.locator('main h1').bounding_box()
+                assert heading['height'] <= (137 if width == 1680 else 107), (path, heading)
+            if path == '/terms-and-conditions':
+                assert page.locator('main aside').bounding_box()['y'] < page.locator('main article').bounding_box()['y']
+            if path.startswith('/blog/how-'):
+                cover = page.locator('.journal-cover').bounding_box()
+                assert abs(cover['width'] - {1680:1440, 1024:960, 390:342}[width]) < 2, cover
+            print('Public layout', path, width, flush=True)
+    page.set_viewport_size(original)
 
 
 def check_responsive_storefront(page):
@@ -40,6 +149,7 @@ def check_responsive_storefront(page):
         page.goto(origin)
         mobile = width < 768
         expect(page.locator('#reviews')).to_have_count(0)
+        page.locator('#markets').scroll_into_view_if_needed()
         artwork = page.locator('#markets img[src$="wallet.svg"]')
         expect(artwork).to_be_visible()
         artwork.evaluate("img => img.decode()")
@@ -59,15 +169,25 @@ def check_responsive_storefront(page):
             assert abs(box['x'] - icon['x']) < 1, (width, icon, box)
             assert title.evaluate("e => e.scrollWidth <= e.clientWidth+1"), (width, title.inner_text())
         panel = page.locator('section[aria-label="Get a Surf Card"] > div')
-        expect(panel).to_have_css('background-image', re.compile('cta-edge-glow'))
-        levels = panel.evaluate("""async el => {
+        panel.scroll_into_view_if_needed()
+        variant = 'mobile' if mobile else 'tablet' if width <= 1024 else 'desktop'
+        expect(panel).to_have_css('background-image', re.compile(f'labels-{variant}'))
+        panel.evaluate("""async el => Promise.all([...getComputedStyle(el).backgroundImage.matchAll(/url\\("([^"]+)"\\)/g)].map(m => {
             const img = new Image()
-            img.src = getComputedStyle(el).backgroundImage.split('"')[1]
+            img.src = m[1]
+            return img.decode()
+        }))""")
+        pixels = base64.b64encode(panel.screenshot(
+            style='section[aria-label="Get a Surf Card"] > div > div { visibility: hidden !important; }'
+        )).decode()
+        levels = panel.evaluate("""async (el, pixels) => {
+            const img = new Image()
+            img.src = 'data:image/png;base64,' + pixels
             await img.decode()
             const ctx = document.createElement('canvas').getContext('2d')
             ctx.drawImage(img, 0, 0, 240, 50)
             return [0,25,49].map(y => ctx.getImageData(120,y,1,1).data[2])
-        }""")
+        }""", pixels)
         assert min(levels[0],levels[2]) > levels[1]+20, levels
         print('CTA and flow aligned', width, levels, flush=True)
         if mobile:
@@ -104,10 +224,13 @@ def check_responsive_storefront(page):
         assert page.get_by_role('button', name='Open navigation menu').is_visible() == mobile
         if mobile:
             page.get_by_role('button', name='Open navigation menu').click()
-            expect(page.locator('#mobile-navigation a[href="/virtual-card"]')).to_have_text('Virtual card')
+            expect(page.locator('#mobile-navigation a[href="/virtual-card"]')).to_have_text(
+                re.compile(r'^Virtual card\s*Instant card for online payments$'))
+            expect(page.locator('#mobile-navigation :is(a, [aria-disabled="true"]) svg path')).to_have_count(7)
             page.get_by_role('button', name='Close menu', exact=True).click()
         else:
             page.get_by_role('button', name='Product', exact=True).hover()
+            expect(page.locator('#product-menu svg path')).to_have_count(7)
             expect(page.locator('#product-menu a[href="/virtual-card"]')).to_contain_text('Virtual card')
             page.keyboard.press('Escape')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -137,6 +260,23 @@ def check_step_animations(page, reduced_motion):
         else:
             raise AssertionError(f'{slug} stayed on one frame ({reduced_motion})')
     page.emulate_media(reduced_motion='no-preference')
+
+
+def check_motion_alignment(card, section):
+    errors = card.evaluate("""(tile, plans) => {
+        const layer = tile.querySelector(':scope > [inert]')
+        const originals = plans ? [...tile.children].filter(n => n !== layer)
+            : [...tile.querySelectorAll('h2, h3, p')].filter(n => !layer.contains(n))
+        const copies = plans ? [...layer.children]
+            : [...layer.querySelectorAll('h2, h3, p')]
+        if (!originals.length || originals.length !== copies.length) return ['missing cells']
+        return originals.flatMap((node,i) => {
+            const a = node.getBoundingClientRect(), b = copies[i].getBoundingClientRect()
+            return ['left','top','width','height'].filter(k => Math.abs(a[k]-b[k]) > 2)
+                .map(k => [i,k,a[k],b[k]])
+        })
+    }""", section == '#pricing')
+    assert not errors, (section, errors)
 
 
 def check_card_reveals(page, width, preference):
@@ -197,12 +337,69 @@ def check_card_reveals(page, width, preference):
                     }""")
                     assert sample and sample[0] < .35 and sample[3] > 0, (section,i,attempt,sample)
                     assert sample[1] != sample[2] and sample[2].startswith(shape), (section,i,attempt,sample)
+                    check_motion_alignment(card, section)
                     page.mouse.move(1, 1)
                     assert surface.evaluate("""el => el.hasAttribute('data-closing') &&
                       el.getAnimations().some(a => a.effect.getKeyframes()[0].clipPath)""")
                     page.wait_for_timeout(100)
+                    check_motion_alignment(card, section)
                 print('Pointer entry and re-entry OK', width, section, i, flush=True)
 
+
+
+def check_stationary_hover(page, width):
+    page.set_viewport_size({'width': width, 'height': 768 if width == 1366 else 1080})
+    page.goto(origin)
+    page.evaluate('document.fonts.ready')
+    for section in ('#built-for-business', '#pricing'):
+        page.mouse.move(2, 2)
+        card = page.locator(section + ' article').first
+        card.evaluate("el => window.scrollBy({top:el.getBoundingClientRect().top-innerHeight*.78, behavior:'instant'})")
+        page.wait_for_timeout(160)
+        box = card.bounding_box()
+        page.mouse.move(box['x'] + box['width']/2, page.viewport_size['height']*.38)
+        # Keep the physical mouse still, scroll the card under it in 24 frames.
+        stats = card.evaluate("""async el => {
+            const layer = el.querySelector(':scope > [inert]')
+            const start = scrollY, delta = el.getBoundingClientRect().top - innerHeight*.24
+            const frames = []
+            let early = 0, last = 0, stopped = 0
+            const record = () => { stopped = performance.now() }
+            window.addEventListener('scroll', record)
+            for (let i=1;i<=24;i++) {
+                const now = await new Promise(requestAnimationFrame)
+                if (last) frames.push(now-last)
+                last = now
+                if (el.className.includes('isLit')) early++
+                scrollTo({top:start + delta*i/24, behavior:'instant'})
+            }
+            await new Promise(requestAnimationFrame)
+            window.removeEventListener('scroll', record)
+            const deadline = performance.now()+1500
+            while (!el.className.includes('isLit') && performance.now()<deadline)
+                await new Promise(requestAnimationFrame)
+            const delay = performance.now()-stopped
+            const active = el.className.includes('isLit')
+            const clip = () => getComputedStyle(layer).clipPath
+            const before = clip()
+            await new Promise(resolve=>setTimeout(resolve,200))
+            return {early,active,delay:Math.round(delay),moving:before!==clip(),
+                    fps:Math.round(1000*frames.length/frames.reduce((a,b)=>a+b)),
+                    longFrames:frames.filter(t=>t>50).length}
+        }""")
+        print('Stationary hover', width, section, stats, flush=True)
+        assert not stats['early'] and stats['active'] and stats['moving'] and stats['delay'] >= 105, stats
+        check_motion_alignment(card, section)
+        page.mouse.wheel(0, 40)
+        # Sample each frame before the 120 ms idle timer can reverse the exit.
+        page.wait_for_function("""selector => {
+            const layer = document.querySelector(selector + ' article > [inert]')
+            return layer.dataset.closing === 'true' && layer.getAnimations().some(a =>
+                a.effect.getKeyframes()[0].clipPath)
+        }""", arg=section, polling='raf', timeout=1500)
+        page.mouse.move(2, 2)
+        page.wait_for_timeout(220)
+        assert not card.evaluate("el => el.className.includes('isLit')")
 
 
 def check_public_waves(page):
@@ -251,8 +448,8 @@ def check_gaming_guides(page):
                 'TRON', 'BNB Smart Chain', 'Ethereum', 'Polygon', 'Solana',
             ])
             expect(page.locator('.journal-story aside')).to_contain_text('simulated')
-            expect(page.locator('.journal-story')).to_contain_text('100 USDT with a 3.5% fee, you pay $3.50')
-            expect(page.locator('.journal-story')).to_contain_text('$96.50')
+            expect(page.locator('.journal-story')).to_contain_text('100 USDT with a 4% fee on Flex or Business, you pay $4.00')
+            expect(page.locator('.journal-story')).to_contain_text('$96.00')
             page.locator('.journal-back').click()
             feature = page.locator('.journal-feature')
             expect(feature.get_by_role('heading')).to_have_text(title)
@@ -297,8 +494,10 @@ def check_mobile_dock(page):
     balance = page.get_by_role('region', name='Total Balance')
     style = 'e => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor]'
     get_card = balance.get_by_role('link', name='Get a card', exact=True)
-    assert get_card.evaluate(style) == balance.get_by_role('link', name='Add money').evaluate(style)
-    assert get_card.evaluate(style) == balance.get_by_role('button', name='Activity').evaluate(style)
+    secondary = balance.get_by_role('link', name='Add money').evaluate(style)
+    assert secondary == balance.get_by_role('button', name='Activity').evaluate(style)
+    assert get_card.evaluate(style) != secondary
+    assert 'linear-gradient' in get_card.evaluate('e => getComputedStyle(e).backgroundImage')
     dismiss = page.get_by_role('button', name='Dismiss new card offer')
     dismiss.click()
     expect(dismiss).to_have_count(0)
@@ -466,6 +665,12 @@ def check(browser, width, height):
     assert calls.count('request-code') == 0
     for preference in ('reduce', 'no-preference'):
         check_card_reveals(page, width, preference)
+    if width == 1366:
+        page.set_viewport_size({'width': 1920, 'height': 1080})
+        check_card_reveals(page, 1920, 'no-preference')
+        for screen in (1920, 1366):
+            check_stationary_hover(page, screen)
+        page.set_viewport_size({'width': width, 'height': 768})
     check_public_waves(page)
     page.goto(origin + '/cards-for-igaming#gaming-guides')
     check_gaming_guides(page)
@@ -491,6 +696,8 @@ def check(browser, width, height):
     expect(answer).to_be_hidden()
     check_step_animations(page, 'reduce' if width < 768 else 'no-preference')
     if width == 390:
+        check_public_layout(page)
+        check_laptop_layout(page)
         check_responsive_storefront(page)
         page.goto(origin)
     expect(page.locator('#markets #exchange-title')).to_have_text('Pay for business across borders')
@@ -580,6 +787,17 @@ def check(browser, width, height):
     assert calls.count('verify-code') == verified
     page.wait_for_function("!sessionStorage.getItem('surf.email-code.pending.v1')")
     assert 'fixture-token-' not in page.evaluate('JSON.stringify([localStorage,sessionStorage])')
+    if width == 1366:
+        # Simulate a suspended tab requesting an asset retired by a deployment.
+        recovery = context.new_page()
+        recovery.route('**/assets/AccountPage-*.js', lambda route: route.abort())
+        recovery.goto(origin + '/dashboard')
+        reload_dashboard = recovery.get_by_role('button', name='Reload dashboard')
+        expect(reload_dashboard).to_be_visible(timeout=5000)
+        recovery.unroute('**/assets/AccountPage-*.js')
+        reload_dashboard.click()
+        expect(recovery.get_by_role('dialog', name='Choose your first card')).to_be_visible()
+        recovery.close()
     expire_account = True
     page.goto(origin + '/dashboard?tour=1')
     tour = page.get_by_role('dialog', name='Choose your first card')
@@ -648,7 +866,11 @@ def check(browser, width, height):
         expect(page.get_by_role('radio', name='Business', exact=False)).to_be_checked()
         expect(page.get_by_role('radio', name='Business', exact=False)).to_have_accessible_name(re.compile(r'\$1\.00'))
         page.get_by_role('radio', name='Flex', exact=False).check()
-        page.get_by_role('button', name='Continue →').click()
+        proceed = page.get_by_role('button', name='Continue →')
+        if width == 390 and height == 844:
+            box = proceed.bounding_box()
+            assert box['y'] + box['height'] <= page.get_by_role('navigation', name='Mobile dashboard').bounding_box()['y']
+        proceed.click()
     else:
         plans = page.get_by_role('button', name='Get a new card', exact=True)
         expect(plans).to_have_count(3)
@@ -746,7 +968,8 @@ def check(browser, width, height):
     page.goto(origin + '/dashboard/cards?invoice=' + live_ref)
     expect(page.get_by_text('Payment received · Card issued')).to_be_visible()
     page.get_by_role('link', name='View issued cards').click()
-    live = page.get_by_role('region', name='Issued cards')
+    live = page.get_by_role('region', name='My cards')
+    expect(page.get_by_role('heading', name='Active sandbox cards')).to_be_visible()
     expect(live.get_by_role('heading', name='Flex')).to_be_visible()
     live.get_by_role('button', name='Show card details').click()
     live.get_by_label('Code sent to your email').fill('123456')
