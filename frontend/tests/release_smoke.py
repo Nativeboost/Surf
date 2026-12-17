@@ -376,7 +376,12 @@ def check_stationary_hover(page, width):
         assert not stats['early'] and stats['active'] and stats['moving'] and stats['delay'] >= 105, stats
         check_motion_alignment(card, section)
         page.mouse.wheel(0, 40)
-        expect(card.locator(':scope > [inert]')).to_have_attribute('data-closing', 'true', timeout=1000)
+        # Sample each frame before the 120 ms idle timer can reverse the exit.
+        page.wait_for_function("""selector => {
+            const layer = document.querySelector(selector + ' article > [inert]')
+            return layer.dataset.closing === 'true' && layer.getAnimations().some(a =>
+                a.effect.getKeyframes()[0].clipPath)
+        }""", arg=section, polling='raf', timeout=1500)
         page.mouse.move(2, 2)
         page.wait_for_timeout(220)
         assert not card.evaluate("el => el.className.includes('isLit')")

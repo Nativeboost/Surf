@@ -366,7 +366,9 @@ function watchScroll(section, callbacks, signal) {
   };
   function remember(e) {
     if (e.pointerType !== 'mouse' || e.buttons) return forget();
-    mouse = e;
+    mouse ??= {};
+    mouse.clientX = e.clientX;
+    mouse.clientY = e.clientY;
   }
   window.addEventListener('pointermove', remember, options);
   window.addEventListener('pointerover', remember, options);
