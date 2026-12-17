@@ -19,7 +19,7 @@ export default function HomePage() {
   return (
     <>
       <Navbar />
-      <main>
+      <main data-closing-wave="home">
         <Hero secondaryText={null} mobilePromise="Bank-grade security" />
         <BusinessSection />
         <FlowSection />

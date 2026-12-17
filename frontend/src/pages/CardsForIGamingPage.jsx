@@ -27,7 +27,7 @@ export default function CardsForIGamingPage() {
   return (
     <>
       <Navbar />
-      <main>
+      <main data-closing-wave="igaming">
         <Hero
           product
           className={styles.hero}

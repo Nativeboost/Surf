@@ -1429,7 +1429,7 @@
 .cta {
   position: relative;
   width: min(1440px, calc(100% - 48px));
-  margin: 28px auto 20px;
+  margin: 36px auto;
 }
 
 .cta__box {
@@ -1442,8 +1442,33 @@
   overflow: hidden;
   border-radius: 28px;
   color: #ffffff;
-  /* The PDF artwork includes both edge glows. Keep the full vertical crop. */
-  background: #04091d url('/images/cta-edge-glow.webp') center / cover no-repeat;
+  isolation: isolate;
+  --details: url('/images/closing/details-desktop.svg');
+  --labels: url('/images/closing/labels-desktop.svg');
+  --art: url('/images/closing/banner.webp');
+  --blur: 35px;
+  background: var(--labels) center / 100% 100% no-repeat,
+              var(--details) center / 100% 100% no-repeat,
+              #04091d var(--art) center / cover no-repeat;
+}
+
+.cta__box::before, .cta__box::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  left: 10%;
+  width: 80%;
+  height: 50%;
+  border-radius: 50%;
+  background: rgb(39 69 232 / 54%);
+  filter: blur(var(--blur));
+  mix-blend-mode: screen;
+}
+.cta__box::before { top: -43%; }
+.cta__box::after { top: 92%; }
+.cta__title {
+  background: rgb(5 9 23 / 10%);
+  backdrop-filter: blur(2.25px);
 }
 
 .cta__panel {
@@ -1601,7 +1626,11 @@
   .reviewCard { scroll-snap-align: start; }
   .faq__title { font-size: 38px; }
   .cta { width: calc(100% - 80px); }
-  .cta__box { min-height: 264px; }
+  .cta__box {
+    min-height: 264px;
+    --details: url('/images/closing/details-tablet.svg');
+    --labels: url('/images/closing/labels-tablet.svg');
+  }
   .cta__title { font-size: 44px; }
 }
 
@@ -1688,7 +1717,17 @@
   .reviews__title { font-size: 27px; line-height: 1.15; }
   .reviews__track { padding-inline: var(--mobile-gutter); gap: 12px; }
   .reviews__rating { gap: 8px; margin-inline: 16px; font-size: 12px; }
-  .cta__box { min-height: 236px; padding: 28px 16px; }
+  .cta { margin: 24px auto; }
+  .cta__box {
+    min-height: 236px;
+    padding: 28px 16px;
+    border-radius: 18px;
+    --blur: 22px;
+    --details: url('/images/closing/details-mobile.svg');
+    --labels: url('/images/closing/labels-mobile.svg');
+    --art: url('/images/closing/banner-mobile.webp');
+  }
+  .cta__title { backdrop-filter: blur(1.5px); }
   .cta__actions { gap: 8px; }
   .cta__primaryButton, .cta__plansButton { padding: 0 15px; }
   .comparison__tableWrap {
