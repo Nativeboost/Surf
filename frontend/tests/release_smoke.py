@@ -25,8 +25,10 @@ def check_card_plans(page):
     expect(plans.locator('h3')).to_have_text(['Flex', 'Business', 'Physical Crypto Card'])
     expect(plans.first).not_to_contain_text('Apple Pay')
     for plan in ('virtual', 'wallet'):
-        expect(page.locator(f'#pricing article[data-plan="{plan}"]')).to_contain_text('3.5% crypto top-up fee')
-    expect(page.locator('#fees tbody tr').filter(has_text='Crypto top-up fee').locator('td')).to_have_text(['3.5%', '3.5%', '3%'])
+        expect(page.locator(f'#pricing article[data-plan="{plan}"]')).to_contain_text('4% crypto top-up fee')
+    expect(plans.last).to_contain_text('3.5% crypto top-up fee')
+    expect(plans.last).to_contain_text('Premium support')
+    expect(page.locator('#fees tbody tr').filter(has_text='Crypto top-up fee').locator('td')).to_have_text(['4%', '4%', '3.5%'])
     expect(page.locator('footer a[href="/virtual-card"]')).to_have_text('Virtual card')
     expect(plans.nth(1)).to_contain_text('Apple Pay & Google Pay')
     expect(plans.last.locator('strong')).to_have_text('$450.00')
@@ -442,8 +444,8 @@ def check_gaming_guides(page):
                 'TRON', 'BNB Smart Chain', 'Ethereum', 'Polygon', 'Solana',
             ])
             expect(page.locator('.journal-story aside')).to_contain_text('simulated')
-            expect(page.locator('.journal-story')).to_contain_text('100 USDT with a 3.5% fee, you pay $3.50')
-            expect(page.locator('.journal-story')).to_contain_text('$96.50')
+            expect(page.locator('.journal-story')).to_contain_text('100 USDT with a 4% fee on Flex or Business, you pay $4.00')
+            expect(page.locator('.journal-story')).to_contain_text('$96.00')
             page.locator('.journal-back').click()
             feature = page.locator('.journal-feature')
             expect(feature.get_by_role('heading')).to_have_text(title)
