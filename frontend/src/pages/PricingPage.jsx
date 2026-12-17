@@ -6,7 +6,7 @@ import ThingsToKnow from '../components/ThingsToKnow.jsx'
 export default function PricingPage() {
   return (
     <>
-      <Navbar />
+      <Navbar variant="white" />
       <main>
         <PricingSection standalone />
         <FeesSection />
