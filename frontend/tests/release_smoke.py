@@ -218,10 +218,13 @@ def check_responsive_storefront(page):
         assert page.get_by_role('button', name='Open navigation menu').is_visible() == mobile
         if mobile:
             page.get_by_role('button', name='Open navigation menu').click()
-            expect(page.locator('#mobile-navigation a[href="/virtual-card"]')).to_have_text('Virtual card')
+            expect(page.locator('#mobile-navigation a[href="/virtual-card"]')).to_have_text(
+                re.compile(r'^Virtual card\s*Instant card for online payments$'))
+            expect(page.locator('#mobile-navigation :is(a, [aria-disabled="true"]) svg path')).to_have_count(7)
             page.get_by_role('button', name='Close menu', exact=True).click()
         else:
             page.get_by_role('button', name='Product', exact=True).hover()
+            expect(page.locator('#product-menu svg path')).to_have_count(7)
             expect(page.locator('#product-menu a[href="/virtual-card"]')).to_contain_text('Virtual card')
             page.keyboard.press('Escape')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
