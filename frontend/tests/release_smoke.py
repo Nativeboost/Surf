@@ -332,6 +332,61 @@ def check_card_reveals(page, width, preference):
 
 
 
+def check_stationary_hover(page, width):
+    page.set_viewport_size({'width': width, 'height': 768 if width == 1366 else 1080})
+    page.goto(origin)
+    page.evaluate('document.fonts.ready')
+    for section in ('#built-for-business', '#pricing'):
+        page.mouse.move(2, 2)
+        card = page.locator(section + ' article').first
+        card.evaluate("el => window.scrollBy({top:el.getBoundingClientRect().top-innerHeight*.78, behavior:'instant'})")
+        page.wait_for_timeout(160)
+        box = card.bounding_box()
+        page.mouse.move(box['x'] + box['width']/2, page.viewport_size['height']*.38)
+        # Keep the physical mouse still, scroll the card under it in 24 frames.
+        stats = card.evaluate("""async el => {
+            const layer = el.querySelector(':scope > [inert]')
+            const start = scrollY, delta = el.getBoundingClientRect().top - innerHeight*.24
+            const frames = []
+            let early = 0, last = 0, stopped = 0
+            const record = () => { stopped = performance.now() }
+            window.addEventListener('scroll', record)
+            for (let i=1;i<=24;i++) {
+                const now = await new Promise(requestAnimationFrame)
+                if (last) frames.push(now-last)
+                last = now
+                if (el.className.includes('isLit')) early++
+                scrollTo({top:start + delta*i/24, behavior:'instant'})
+            }
+            await new Promise(requestAnimationFrame)
+            window.removeEventListener('scroll', record)
+            const deadline = performance.now()+1500
+            while (!el.className.includes('isLit') && performance.now()<deadline)
+                await new Promise(requestAnimationFrame)
+            const delay = performance.now()-stopped
+            const active = el.className.includes('isLit')
+            const clip = () => getComputedStyle(layer).clipPath
+            const before = clip()
+            await new Promise(resolve=>setTimeout(resolve,200))
+            return {early,active,delay:Math.round(delay),moving:before!==clip(),
+                    fps:Math.round(1000*frames.length/frames.reduce((a,b)=>a+b)),
+                    longFrames:frames.filter(t=>t>50).length}
+        }""")
+        print('Stationary hover', width, section, stats, flush=True)
+        assert not stats['early'] and stats['active'] and stats['moving'] and stats['delay'] >= 105, stats
+        check_motion_alignment(card, section)
+        page.mouse.wheel(0, 40)
+        # Sample each frame before the 120 ms idle timer can reverse the exit.
+        page.wait_for_function("""selector => {
+            const layer = document.querySelector(selector + ' article > [inert]')
+            return layer.dataset.closing === 'true' && layer.getAnimations().some(a =>
+                a.effect.getKeyframes()[0].clipPath)
+        }""", arg=section, polling='raf', timeout=1500)
+        page.mouse.move(2, 2)
+        page.wait_for_timeout(220)
+        assert not card.evaluate("el => el.className.includes('isLit')")
+
+
 def check_public_waves(page):
     paths = ('/', '/virtual-card', '/cards-for-igaming', '/cards-for-ai-tools',
              '/cards-for-ads', '/cards-for-saas', '/cards-for-subscriptions')
@@ -596,6 +651,8 @@ def check(browser, width, height):
     if width == 1366:
         page.set_viewport_size({'width': 1920, 'height': 1080})
         check_card_reveals(page, 1920, 'no-preference')
+        for screen in (1920, 1366):
+            check_stationary_hover(page, screen)
         page.set_viewport_size({'width': width, 'height': 768})
     check_public_waves(page)
     page.goto(origin + '/cards-for-igaming#gaming-guides')
