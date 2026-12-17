@@ -92,6 +92,8 @@ def check_public_layout(page):
                     clip = dict(x=8, y=strip['y'] + strip['height']/2, width=12, height=40)
                     first = page.screenshot(clip=clip)
                     assert first != page.screenshot(clip=clip, style='main {background-image:none!important}'), (path, width)
+            if path == '/pricing':
+                expect(page.locator('header').first).to_have_css('background-color', 'rgb(255, 255, 255)')
             if path == '/about-us':
                 intro = page.locator('main section').first
                 assert abs(intro.bounding_box()['y']) < 1
