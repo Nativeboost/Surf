@@ -524,3 +524,40 @@
   .continuePlan:hover { background: #543dd9; }
   .methodCard, .summaryCard { padding: 16px; min-width: 0; }
 }
+
+@media (min-width: 768px) and (max-width: 1024px) {
+  .grid:has(> .summaryCard) {
+    grid-template-columns: minmax(240px, 38%) minmax(0, 1fr);
+    gap: 20px;
+  }
+  .invoiceCol { min-width: 0; gap: 12px; }
+  .invoiceCol .methodCard { padding: 16px; }
+  .invoiceBody { grid-template-columns: 116px minmax(0, 1fr); gap: 12px; }
+  .invoiceMeta { flex-wrap: wrap; }
+  .cardsGrid { grid-template-columns: minmax(0, 1fr); max-width: 736px; margin-inline: auto; }
+  .cardOption {
+    display: grid;
+    grid-row: auto;
+    grid-template-columns: 39% minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr auto auto auto;
+    column-gap: 28px;
+    align-items: start;
+  }
+  .cardPreview { grid-area: 1 / 1 / 5; margin: 0; width: 100%; }
+  .cardOption__priceRow { grid-area: 5 / 1; }
+  .cardOption__qtyRow { grid-area: 6 / 1; }
+  .cardOption__btn { grid-area: 7 / 1; align-self: end; }
+  .cardOption__title { grid-area: 1 / 2; }
+  .cardOption__sub { grid-area: 2 / 2; }
+  .cardOption__badge, .cardOption__badgeSpacer { grid-area: 3 / 2; }
+  .cardOption__features { grid-area: 4 / 2 / 8; margin: 16px 0 0; }
+}
+@media (max-width: 767px) {
+  .header { margin-bottom: 16px; }
+  .mobilePlans { gap: 12px; }
+  .planChoice { min-height: 86px; padding-block: 9px; }
+  .continuePlan { scroll-margin-block-end: calc(var(--dock-height) + var(--dock-bottom) + 16px); }
+  .invoiceCol { min-width: 0; }
+}
+
+.addressBox code { min-width: 0; overflow-wrap: anywhere; margin-right: 8px; }

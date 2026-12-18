@@ -20,7 +20,15 @@ import {
   ResetPasswordPage,
 } from './pages/AuthPages.jsx'
 
-const AccountPage = lazy(() => import('./pages/AccountPage.jsx'))
+const loadAccount = () => import('./pages/AccountPage.jsx')
+const AccountPage = lazy(loadAccount)
+
+// Fetch the dashboard chunk during session restoration. Portfolio data
+// and first-visit eligibility still stay behind RequireAuth.
+if (typeof window !== 'undefined' && window.location.pathname === '/dashboard' &&
+    import.meta.env.VITE_DESIGN_PREVIEW !== true) {
+  void loadAccount().catch(() => {}) // The route handles load errors on render.
+}
 
 // Email code requests and verification belong to the public site's origin.
 // Leave the preview before collecting any credentials. Never copy arbitrary query data.
