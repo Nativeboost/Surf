@@ -1,3 +1,4 @@
+import { localScheduler } from '../finance/amlbot';
 import { reconcileLiveDeposits } from '../finance/live-deposit';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { inspectActivationReceipt, relayPaidActivations } from '../finance/activation-receipt';
@@ -20,6 +21,7 @@ const middleware: Core.MiddlewareFactory =
     }
     const activationJob = ctx.path === '/internal-activation-relay';
     const liveJob = ctx.path === '/internal-live-deposits';
+    if (liveJob && localScheduler()) { ctx.status = 404; return; }
     if (ctx.path === '/internal-nile-scan' || activationJob || liveJob) {
       const secret = process.env.ADMIN_JWT_SECRET;
       const header = ctx.get(liveJob ? 'X-Surf-Live-Job' : activationJob ? 'X-Surf-Activation-Job' : 'X-Surf-Nile-Job');

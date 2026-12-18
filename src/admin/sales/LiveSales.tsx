@@ -15,6 +15,8 @@ interface Receipt {
   paidAt?:string; totalCents:number; paymentState:string; canActivate:boolean; activated:boolean;
 }
 interface Result {
+  screening?: {local:boolean; tatumConfigured:boolean; required:boolean; threshold:number|null;
+    lastCompletedAt:string|null; failed:boolean};
   receivedUnits:string; collectedUnits:string; pendingUnits:string; owedUnits:string;
   count:number; paidCount:number; paidCents:number; rows:Receipt[];
   gifts:{reference:string;customerRef:string;productName:string;activatedAt:string}[];
@@ -74,6 +76,16 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
     </form>}
     {error && <p role="alert">{error}</p>}
     {data && <>
+      {data.screening && <div>
+        <p>Запуск сверки · {data.screening.local ? 'Strapi каждые 2 минуты' : 'Внешний планировщик'}
+          {' · '}Tatum · {data.screening.tatumConfigured ? 'ключ задан' : 'нет ключа'}
+          {' · '}AMLBot · {!data.screening.required ? 'отключён для новых заказов' :
+            data.screening.threshold === null ? 'не настроен' :
+              'настройки заданы, порог ' + data.screening.threshold + '%, санкции при любом риске'}</p>
+        {data.screening.local && <p>Последний завершённый цикл · {data.screening.lastCompletedAt ?
+          new Date(data.screening.lastCompletedAt).toLocaleString('ru-RU') : 'ещё не выполнялся после запуска'}</p>}
+        {data.screening.failed && <p role="alert">Сбой сверки. Повтор через две минуты.</p>}
+      </div>}
       {reconciliation && <h3>Итого по всем заказам</h3>}
       <p>Выручка за выпуск <strong>{usdt(data.paidCents)}</strong> · Оплаченных заказов {data.paidCount}</p>
       <p>Получено по принятым платежам {units(data.receivedUnits)} USDT · В казначействе {units(data.collectedUnits)} USDT

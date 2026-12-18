@@ -1,3 +1,4 @@
+import { screeningStatus } from './deposit-scheduler';
 import { approveOverpayment } from './overpayment';
 import { setupReceivingWallet, walletStatus } from './receiving-wallet';
 import { activateTestCard, flagPayment, liveSales } from './manual-activation';
@@ -49,7 +50,8 @@ export function registerFinance(strapi: Core.Strapi) {
           requireFinanceAdmin(ctx);
           const page = String(ctx.query.page ?? 1);
           if (!/^[1-9]\d{0,5}$/.test(page)) return ctx.throw(400);
-          ctx.body = await liveSales(strapi,Number(page),String(ctx.query.queue??'all'),String(ctx.query.search??'').trim(),'admin:'+ctx.state.user.id);
+          const sales = await liveSales(strapi,Number(page),String(ctx.query.queue??'all'),String(ctx.query.search??'').trim(),'admin:'+ctx.state.user.id);
+          ctx.body = {...sales, screening:screeningStatus()};
         },
       },
       {

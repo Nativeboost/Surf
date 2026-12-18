@@ -29,6 +29,7 @@ body:has(.tour[open]) { overflow: hidden; }
   font-family: Inter, sans-serif;
   --shade: rgb(12 17 38 / 58%);
 }
+.tour:focus { outline: none; }
 .tour::backdrop { background: transparent; }
 .tour.dim { background: var(--shade); }
 .tour i {
@@ -61,10 +62,10 @@ body:has(.tour[open]) { overflow: hidden; }
   padding: 4px 8px;
   font: 600 12px/17px Inter, sans-serif;
 }
-.tour h2 { margin: 11px 0 8px; font-size: 20px; line-height: 1.2; letter-spacing: -.03em; }
-.tour p { margin: 0; color: #63738c; font-size: 14px; line-height: 1.5; }
+.tour section h2 { margin: 11px 0 8px; font-size: 20px; line-height: 1.2; letter-spacing: -.03em; }
+.tour section p { margin: 0; color: #63738c; font-size: 14px; line-height: 1.5; }
 .tour footer { display: flex; justify-content: space-between; margin-top: 16px; }
-.tour button {
+.tour footer button {
   background: transparent;
   border: 0;
   color: #535e73;
@@ -72,35 +73,15 @@ body:has(.tour[open]) { overflow: hidden; }
   cursor: pointer;
   padding: 12px 4px;
 }
-.tour button:last-child { background: #5944ec; border-radius: 10px; color: white; padding-inline: 28px; margin-left: auto; }
-.welcome[data-leaving="true"] { opacity: 0; pointer-events: none; }
-.welcome {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  transition: opacity 160ms ease;
+.tour footer button:last-child { background: #5944ec; border-radius: 10px; color: white; padding-inline: 28px; margin-left: auto; }
+.tour[open][data-welcome="true"] {
   display: grid;
   place-items: center;
-  align-content: center;
-  height: 100%;
-  background: white;
-  text-align: center;
-  padding-inline: 12px;
+  background: var(--shade);
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
-.welcome h2 { margin-top: 18px; font-size: clamp(24px, 6.67vw, 38px); }
-.welcome span { background: linear-gradient(90deg,#38a6fa,#6b54f5); background-clip: text; color: transparent; }
-.welcome p { font-size: clamp(14px, 3vw, 16px); }
-.spinner {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 2px solid #e2e6ee;
-  border-top-color: #6754ff;
-  margin-top: 32px;
-  animation: spin .85s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } .welcome { transition: none; } }
 
 .pending {
   position: fixed;
