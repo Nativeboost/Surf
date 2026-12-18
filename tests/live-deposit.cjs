@@ -103,10 +103,29 @@ module.exports=async function testIntake(app) {
       }
       throw Error('Unexpected HTTP request');
     };
+    const {scheduleLiveDeposits,screeningStatus}=require('../dist/src/finance/deposit-scheduler');
+    assert.equal(app.cron.jobs.some(j=>j.name==='surfLiveDeposits'),false);
+    process.env.SURF_LIVE_SCHEDULER='strapi';
+    scheduleLiveDeposits(app);
+    const job=app.cron.jobs.find(j=>j.name==='surfLiveDeposits');
+    assert.equal(job.options.rule,'*/2 * * * *');
+    job.job.pause(); // Advance the real Strapi task manually, independent of wall time.
     process.env.AMLBOT_ENABLED='true';
+    delete process.env.AMLBOT_ACCESS_KEY;
+    await job.job.invoke();
+    assert.equal(screeningStatus().lastCompletedAt,null);
+    assert.equal(screeningStatus().required,true);
+    assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveTronPilot,undefined);
+    await assert.rejects(accountInvoices(app,owner,'live-tron',input),/pilot unavailable/);
+    assert.equal(await store.count({}),0);
+    process.env.AMLBOT_ENABLED='false';
     process.env.AMLBOT_ACCESS_ID='99';
     process.env.AMLBOT_ACCESS_KEY='example-key';
     process.env.AMLBOT_REVIEW_PERCENT='60';
+    await job.job.invoke();
+    assert.equal(screeningStatus().lastCompletedAt,null);
+    await assert.rejects(accountInvoices(app,owner,'live-tron',input),/pilot unavailable/);
+    process.env.AMLBOT_ENABLED='true';
     const order=await accountInvoices(app,owner,'live-tron',input);
     assert.deepEqual(await accountInvoices(app,owner,'live-tron',input),order);
     assert.equal(await accountInvoices(app,other,'view',order),null);
@@ -122,14 +141,17 @@ module.exports=async function testIntake(app) {
     assert.equal(row.paymentState,'received');assert.equal(row.txId,inboxId);assert.equal(row.paidAt,null);
     assert.equal(row.amlStatus,'queued');
     assert.equal(Date.parse(row.nextCheckAt)-Date.parse(row.receivedAt),300000);
-    delete process.env.AMLBOT_ENABLED; // Existing holds survive a configuration change.
+    assert.equal(screeningStatus().threshold,60);
+    assert.doesNotMatch(JSON.stringify(screeningStatus()),/example-key|accessId|ACCESS_KEY/);
     await reconcileLiveDeposits(app);
     assert.equal(paidChecks,0);
     await assert.rejects(accountInvoices(app,owner,'activate',order));
     assert.equal((await liveSales(app,1)).paidCents,0);
     const tick=async()=>{
       await store.update({where:order,data:{nextCheckAt:new Date(0)}});
-      await reconcileLiveDeposits(app);
+      await Promise.all([job.job.invoke(),job.job.invoke()]);
+      assert.ok(screeningStatus().lastCompletedAt);
+      assert.equal(screeningStatus().failed,false);
       return store.findOne({where:order});
     };
     row=await tick();
@@ -143,6 +165,10 @@ module.exports=async function testIntake(app) {
     assert.equal(broadcasts,0);
     row=await tick();
     assert.equal(row.amlStatus,'clear');
+    app.cron.remove('surfLiveDeposits');
+    delete process.env.SURF_LIVE_SCHEDULER;
+    delete process.env.AMLBOT_ENABLED;
+    console.log('PASS: standalone Strapi AML cron, missing credentials and concurrent ticks');
     assert.equal(paidChecks,1);
     assert.equal(polls,1);
     assert.equal((await accountInvoices(app,owner,'view',order)).state,'payment_received');
@@ -241,6 +267,7 @@ module.exports=async function testIntake(app) {
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, manual activation and gift revenue isolation');
   }finally{
     await app.db.query('api::card-product.card-product').update({where:{slug:'virtual-card'},data:{pilotCustomerEmail:null}});
+    delete process.env.SURF_LIVE_SCHEDULER;
     for (const key of ['ENABLED','ACCESS_ID','ACCESS_KEY','REVIEW_PERCENT']) delete process.env['AMLBOT_'+key];
     global.fetch=original;delete process.env.TATUM_API_KEY;
     await storeSettings.delete({key:'wallet-v1'});

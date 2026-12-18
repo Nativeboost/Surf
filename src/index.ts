@@ -1,3 +1,4 @@
+import { scheduleLiveDeposits } from './finance/deposit-scheduler';
 import { scheduleWelcomeDelivery } from './customer/welcome';
 import { upgradeVirtualTopUpFees } from './finance/top-up-settings';
 import { registerFinance } from './finance/routes';
@@ -39,6 +40,7 @@ export default {
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
     await upgradeVirtualTopUpFees(strapi);
     scheduleWelcomeDelivery(strapi);
+    scheduleLiveDeposits(strapi);
     const settings = strapi.store({type:'core',name:'surf-receiving'});
     if (!await settings.get({key:'pilot-price-initialized-v1'})) {
       await strapi.db.query('api::card-product.card-product').updateMany({
