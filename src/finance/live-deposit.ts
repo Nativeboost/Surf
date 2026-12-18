@@ -1,3 +1,4 @@
+import { providerForProduct } from './issuers/registry';
 import { amlConfig, amlQueue, requiresAml, screenDeposit } from './amlbot';
 import { events, recordEvent, transition } from './payment-events';
 import { pilotPrice } from './pilot';
@@ -40,6 +41,7 @@ export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: R
     const product = await app.db.query('api::card-product.card-product').findOne({
       where:{slug:input.slug,availability:'available'}});
     if (!product) throw new errors.ValidationError('Card unavailable.');
+    const issuerProvider = providerForProduct(product.slug);
     const price = pilotPrice(product, buyer.email);
     if (price === null) throw new errors.ValidationError('Live payment pilot unavailable.');
     const totalCents = purchaseCents(price);
@@ -60,7 +62,7 @@ export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: R
     if (history.overflow || history.ids.size) throw new errors.ValidationError('Receiving address needs review.');
     const now = Date.now();
     const created=await store.create({data:{documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,receivingAccount:first.address,treasuryAddress:destination,
-      customerRef:buyer.subject,customerEmail:buyer.email,productSlug:product.slug,productName:product.name,
+      customerRef:buyer.subject,customerEmail:buyer.email,issuerProvider,productSlug:product.slug,productName:product.name,
       totalCents,openedAt:new Date(now),expiresAt:new Date(now+30*minute),nextCheckAt:new Date(now),
       ...(requiresAml() ? {amlStatus:'required'} : {}),
       paymentState:'awaiting',issuerState:'not_requested'}});

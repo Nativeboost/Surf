@@ -119,6 +119,11 @@
     "issuerLoadCents": {
       "type": "integer"
     },
+    "issuerProvider": {
+      "type": "string",
+      "private": true,
+      "configurable": false
+    },
     "issuerCardId": {
       "type": "string",
       "private": true,

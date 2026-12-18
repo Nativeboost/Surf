@@ -50,8 +50,9 @@ export function IssuerConsole({
           target="_blank"
           rel="noreferrer"
         >
-          Документация ↗
+          USDT Crypto Card ↗
         </a>
+        <a href="https://izipay.me/api-docs/" target="_blank" rel="noreferrer">IZIPAY Business ↗</a>
       </div>
       <div className="sf-tools" role="group" aria-label="Разделы API эмитента">
         {groups.map(({ title, ops }, i) => (
@@ -86,11 +87,11 @@ export function IssuerConsole({
           </select>
         </label>
       )}
-      <p>
-        <code>
+      {!liveWidget && <p>
+        Демо · <code>
           {info[2]} /api/v1{info[3]}
         </code>
-      </p>
+      </p>}
       {liveWidget && (
         <IssuerPreview.Provider value={false}>
           <View key={revision + '-' + op} />

@@ -30,9 +30,10 @@ The receiving table lists USDT and USDC on Ethereum, Solana, Avalanche C-Chain, 
 
 Crypto Inflows shows a daily USD chart and a deposit count by network. The chart follows the same deposit registration cohort and rolling period as the KPI cards. Card receipts, gross top ups, credited loads and calculated Surf margin are grouped by the deposit registration day, even if the linked operation happened later. The date selector gives the exact USD value. Filters in the journal do not change the period-wide totals.
 
-The issuer panel uses the server adapters for GET /wallet/balance, /cards, /transactions and /bins. Card and transaction previews show the first five rows; the BIN catalog includes wallet compatibility and 3DS enrollment support. The demo selector always serves fixtures. With the ledger selected, live reads require SURF_PROVIDER_MODE=live and SURF_PROVIDER_TOKEN in protected service settings. The issuer balance is independent of the Strapi ledger.
-
-Run `npm run build && npm run issuer:check` to exercise all four adapters without networking. When issuer access is enabled, an operator can run `npm run issuer:check -- --live` with the two settings above. The check prints the mode and row counts only.
+The issuer panel supports USDT Crypto Card and IZIPAY Business. Read the
+[provider setup and sandbox guide](card-providers.md) for product routing,
+credentials, test commands and signed webhook handling. The ledger and
+provider balances have separate sources. Demo mode always uses fixtures.
 
 ## Importing company USDT receive addresses
 

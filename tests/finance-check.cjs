@@ -240,3 +240,5 @@ test('reject duplicate receipts, mismatched orders, shared issuer and missing wa
   assert.equal(a.fund(order),a.fund(order));
   assert.throws(()=>a.fund({...order,cents:13}));
 });
+
+require('./issuer-adapters.cjs');
