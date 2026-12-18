@@ -515,6 +515,29 @@ def check_mobile_dock(page):
     expect(menu).to_have_attribute('aria-expanded', 'false')
 
 
+def check_cookie_notice(browser, viewport, serve):
+    context = browser.new_context(viewport=viewport)
+    context.route('**/*', serve)
+    page = context.new_page()
+    page.clock.set_fixed_time('2026-01-01T12:00:00Z')
+    page.goto(origin)
+    notice = page.get_by_role('region', name='This site uses cookies')
+    expect(notice.get_by_role('link', name='Read more')).to_have_attribute('href', '/cookie-policy')
+    notice.get_by_role('button', name='Accept all').click()
+    expect(notice).to_be_hidden()
+    page.clock.set_fixed_time('2026-01-08T11:59:00Z')
+    page.goto(origin + '/pricing')
+    expect(page.locator('#pricing article').first).to_be_visible()
+    expect(notice).to_be_hidden()
+    page.clock.set_fixed_time('2026-01-08T12:00:00Z')
+    page.reload()
+    notice.get_by_role('button', name='Reject all').click(timeout=5000)
+    page.reload()
+    expect(page.locator('#pricing article').first).to_be_visible()
+    expect(notice).to_be_hidden()
+    context.close()
+
+
 def check(browser, width, height):
     context = browser.new_context(viewport=dict(width=width, height=height), device_scale_factor=1)
     page = context.new_page()
@@ -655,6 +678,9 @@ def check(browser, width, height):
         return route.fulfill(path=path)
 
     context.route('**/*', serve)
+    check_cookie_notice(browser, page.viewport_size, serve)
+    page.goto(origin)
+    page.get_by_role('button', name='Accept all').click(timeout=5000)
     # Test both origins on the local bundle, with all API calls intercepted.
     for entry, destination in (
         ('/login?email=ignored&next=other', '/login'),
