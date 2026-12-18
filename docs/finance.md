@@ -16,6 +16,17 @@ USD ledger fields ending in Cents are integer minor units. Network expenses are 
 
 The rotation switch saves the pool preference. On-chain listening, address assignment, execution of FX, card issuance and funding require a separately configured processor. This module records their results. Its report and rotation routes require a Strapi super administrator.
 
+## Offline issuer settings
+
+Open **Эмитенты** at `/admin/surf-issuers` as a Strapi super administrator. The registry starts empty. Profiles are local planning records with generated IDs. The page has no adapter, API key, host or live-mode settings. It leaves customer pricing, card bindings, reporting routes, deposits and the sandbox journal unchanged.
+
+1. Add a profile. Enter the issuer's shared daily limit in USD and set the fees for each product. Mark support for both Apple Pay and Google Pay to make the profile selectable for Business. This is an operator declaration only.
+2. Choose the issuer for Flex+ and Business and save the assignments together. They can share an issuer. To pause a profile, first unassign it from both products.
+3. Preview up to USD 10,000 per test. Both percentages use the customer's original amount. The issuer fee includes the fixed USD amount. The test rejects a negative margin or zero credit.
+4. **Учесть в тестовом лимите** records the card credit plus issuer fee against the issuer's remaining budget and that product's optional limit. A blank product limit uses the shared budget. Zero blocks the test. Usage resets at 00:00 UTC and survives edits and reassignments within the day.
+
+The authenticated admin route `/surf-finance/issuer-plans` stores versioned snapshots in `surf_issuer_plans`. Each write requires the current revision. After a conflict, reload the page and review the latest settings before retrying.
+
 ## Running the synthetic scenario
 
 From the repository root run `npm ci`, then `npm run finance:demo`. The script compiles the backend, creates the fixture in the local SQLite file `.tmp/finance-top-up-demo.db`, and verifies its relationships. Run it again to check idempotency. Each fixture order, address, event, deposit and its dependent records are written within a transaction. No provider credentials are needed. To inspect that local database in Content Manager, set `DATABASE_CLIENT=sqlite` and `DATABASE_FILENAME=.tmp/finance-top-up-demo.db` in a local Strapi environment.

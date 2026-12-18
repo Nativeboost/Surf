@@ -1,4 +1,4 @@
-import { ChartBubble, ArrowDown, Briefcase, List } from '@strapi/icons';
+import { ChartBubble, ArrowDown, Briefcase, List, Stack } from '@strapi/icons';
 import type { StrapiApp } from '@strapi/strapi/admin';
 
 export default {
@@ -20,6 +20,12 @@ export default {
       intlLabel:{id:'surf.reconciliation.menu',defaultMessage:'Reconciliation'},
       permissions:[{action:'admin::roles.read',subject:null}],
       Component:()=>import('./sales/Reconciliation'),
+    });
+    app.addMenuLink({
+      to: 'surf-issuers', icon: Stack, position: 5,
+      intlLabel: { id: 'surf.issuers.menu', defaultMessage: 'Эмитенты' },
+      permissions: [{ action: 'admin::roles.read', subject: null }],
+      Component: () => import('./issuers/IssuersPage'),
     });
     const widgets = [
       ['network', 'Surf · Ethereum Mainnet', 'Network'],
