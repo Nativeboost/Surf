@@ -918,3 +918,5 @@ test('an adapter cannot change accounts under an active program binding', async 
   assert.equal(sim.calls.posts, 1);
   assert.equal(await row(sim.request), null);
 });
+
+require('./management.cjs')(() => app);

@@ -23,3 +23,4 @@ cloudflare/node_modules
 # Local issuer simulations never ship in the server image.
 tests/issuer-kit/profiles.ts
 tests/issuer-kit/offline.cjs
+tests/issuer-kit/management.cjs

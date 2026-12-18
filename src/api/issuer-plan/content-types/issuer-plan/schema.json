@@ -1,0 +1,13 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_issuer_plans",
+  "info": {"singularName":"issuer-plan","pluralName":"issuer-plans","displayName":"Offline issuer plans"},
+  "options": {"draftAndPublish":false},
+  "pluginOptions": {"content-manager":{"visible":false},"content-type-builder":{"visible":false}},
+  "attributes": {
+    "revision": {"type":"integer","required":true,"unique":true,"column":{"unique":true},"private":true},
+    "actor": {"type":"string","required":true,"private":true},
+    "action": {"type":"string","required":true,"private":true},
+    "snapshot": {"type":"json","required":true,"private":true}
+  }
+}

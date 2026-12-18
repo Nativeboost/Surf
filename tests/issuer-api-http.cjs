@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { randomBytes } = require('node:crypto');
 
-module.exports = async ({ base, original, post }) => {
+module.exports = async ({ app, base, original, post }) => {
   const root = base + '/surf-finance/v1/issuers';
   assert.equal((await original(root)).status, 401);
   const response = await original(base + '/admin/register-admin', {
@@ -20,6 +20,27 @@ module.exports = async ({ base, original, post }) => {
     data: { token },
   } = await response.json();
   const headers = { authorization: 'Bearer ' + token };
+  const editorRole = await app.db.query('admin::role').findOne({
+    where: { code: 'strapi-editor' },
+  });
+  const credentials = {
+    email: 'editor@example.test',
+    password: randomBytes(24).toString('hex') + 'Aa1!',
+  };
+  await app.admin.services.user.create({
+    ...credentials,
+    firstname: 'CI',
+    lastname: 'Editor',
+    isActive: true,
+    roles: [editorRole.id],
+  });
+  const login = await post('/admin/login', credentials);
+  assert.equal(login.status, 200);
+  const editor = { authorization: 'Bearer ' + (await login.json()).data.token };
+  const plans = '/surf-finance/issuer-plans';
+  assert.equal((await original(base + plans, { headers: editor })).status, 403);
+  assert.equal((await post(plans, {}, editor)).status, 403);
+  assert.equal((await original(base + '/api/issuer-plans')).status, 404);
   async function get(path, expected = 200) {
     const result = await original(root + path, { headers });
     assert.equal(result.status, expected, path);
@@ -70,6 +91,9 @@ module.exports = async ({ base, original, post }) => {
       }
       return new Response('do-not-expose', { status: 503 });
     };
+    const plan = await original(base + plans, { headers });
+    assert.equal(plan.status, 200);
+    assert.deepEqual((await plan.json()).plan.profiles, []);
     const catalog = await get('');
     assert.equal(catalog.defaultIssuer, 'usdtcryptocard');
     assert.ok(catalog.issuers.every((i) => i.liveWrites === false));

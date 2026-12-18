@@ -16,6 +16,7 @@ async function main() {
     data: { token },
   } = await tokenReply.json();
   const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
+  await require('./issuer-management-http.cjs')({base,headers,mode});
   const journal = await fetch(base + '/surf-finance/issuer/journal', { headers });
   assert.equal(journal.status, 200);
   assert.match(journal.headers.get('cache-control'), /no-store/);
