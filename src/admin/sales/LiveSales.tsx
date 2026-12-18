@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
 
 const labels:Record<string,string>={take:'Взято в работу',release:'Возвращено в очередь',opened:'Счёт создан',expired:'Срок истёк',accepted:'Платёж принят',review:'На сверке',
+  aml_queued:'Ожидание AMLBot',aml_pending:'Проверка AMLBot',aml_review:'Нужна проверка AML',aml_clear:'Проверка AML пройдена',
   approved:'Переплата согласована',waiting_gas:'Ожидание ресурсов',signed:'Перевод подписан',attempt:'Попытка отправки',
   rpc_error:'Ошибка запроса к сети',signature_expired:'Подпись просрочена',collection_review:'Сбор на сверке',
   collected:'Казначейство получило перевод',test_activation:'Тестовая карта активирована'};
 interface Receipt {
+  amlStatus?:string; amlDetails?:{uid?:string;score?:number;reason?:string;threshold?:number};
   owner?:string; mine?:boolean; sweepTxId?:string; openedAt:string;
   history?:{id:number;createdAt:string;eventKind:string;details:{actor?:string;reviewer?:string;attemptTx?:string;sweepTxId?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
   reference:string; productName:string; customerEmail:string; address:string; txId?:string; treasuryTxId?:string; sweepState?:string; treasuryAddress?:string; receivedUnits?:string;
@@ -103,8 +105,14 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
           target="_blank" rel="noreferrer">Перевод покупателя ↗</a></div>}{r.treasuryTxId && <div><a href={'https://tronscan.org/#/transaction/'+r.treasuryTxId} target="_blank" rel="noreferrer">Поступление в казначейство ↗</a></div>}
         {reconciliation && r.sweepTxId && !r.treasuryTxId && <div><a target="_blank" rel="noreferrer" href={'https://tronscan.org/#/transaction/'+r.sweepTxId}>Проверить отправку ↗</a></div>}
         {r.sweepState==='waiting_gas' && <div>Нужны TRX или делегированные ресурсы на адресе заказа</div>}
-        {r.sweepState==='review' && <div>Проверьте перевод в казначейство</div>}</td>
+        {r.amlStatus!=='review' && r.sweepState==='review' && <div>Проверьте перевод в казначейство</div>}</td>
         <td>{states[r.paymentState]} · {usdt(r.totalCents)}{r.receivedUnits && <div>Получено {units(r.receivedUnits)} USDT</div>}
+          {r.amlStatus && r.amlStatus!=='required' && <div>
+            AMLBot · {labels['aml_'+r.amlStatus] || 'Проверка выполняется'}
+            {r.amlDetails?.score != null && <div>Риск {(100*r.amlDetails.score).toFixed(1)}% · порог {r.amlDetails.threshold}%</div>}
+            {r.amlDetails?.reason && <div>Причина · {r.amlDetails.reason}</div>}
+            {r.amlDetails?.uid && <small>UID {r.amlDetails.uid}</small>}
+          </div>}
           {r.creditUnits && <div>Долг клиенту {units(r.creditUnits)} USDT<br/><small>{r.reviewedBy} · {r.reviewedAt}</small></div>}
           {r.paymentState==='review' && !r.sweepState && !r.creditUnits && r.txId && r.receivedUnits &&
             BigInt(r.receivedUnits)>BigInt(r.totalCents)*10000n &&

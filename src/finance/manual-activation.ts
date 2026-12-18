@@ -1,3 +1,4 @@
+import { amlCleared, type ScreenedPayment } from './amlbot';
 import { events, recordEvent } from './payment-events';
 import { allocated } from './overpayment';
 import { randomUUID } from 'node:crypto';
@@ -35,10 +36,10 @@ type Source = {kind:'purchase';reference:string;owner?:string} |
   {kind:'gift';nonce:string;customerRef:string;slug:string};
 
 // Internal callers provide the authenticated actor. Customer endpoints can only pass a purchase + owner.
-export function acceptedReceipt(app:Core.Strapi,row:Parameters<typeof allocated>[1] & {
+export function acceptedReceipt(app:Core.Strapi,row:Parameters<typeof allocated>[1] & ScreenedPayment & {
   paymentState:string; receivedAt?:unknown; paidAt?:unknown; treasuryTxId?:string; sweepState?:string
 }) {
-  if (!row.txId || !allocated(app,row)) return false;
+  if (!amlCleared(row) || !row.txId || !allocated(app,row)) return false;
   if (row.paymentState==='confirmed') return !!row.paidAt && !!row.treasuryTxId;
   return row.paymentState==='received' && !!row.receivedAt && !row.treasuryTxId &&
     ['waiting','waiting_gas','broadcast'].includes(row.sweepState ?? '');
@@ -54,7 +55,7 @@ async function receiptTotals(app:Core.Strapi) {
     for (const row of batch) {
       after=row.id;
       // A disputed outgoing transfer does not cancel an already verified incoming payment.
-      const disputed=row.sweepState==='review' && ['received','review'].includes(row.paymentState) &&
+      const disputed=amlCleared(row) && row.sweepState==='review' && ['received','review'].includes(row.paymentState) &&
         row.txId && row.receivedAt && allocated(app,row);
       if (!disputed && !acceptedReceipt(app,row)) continue;
       paidCount++;
@@ -68,7 +69,7 @@ async function receiptTotals(app:Core.Strapi) {
   return {paidCount,paidCents,receivedUnits:String(received),collectedUnits:String(collected),
     pendingUnits:String(received-collected),owedUnits:String(owed)};
 }
-const receiptFields=['reference','customerRef','address','receivedUnits','totalCents','paymentState','paidAt',
+const receiptFields=['amlStatus','amlDetails','reference','customerRef','address','receivedUnits','totalCents','paymentState','paidAt',
   'txId','treasuryTxId','sweepState','overpayment','receivedAt','transferIndex','treasuryAddress'];
 
 export async function activateTestCard(app:Core.Strapi,source:Source,actor:string) {

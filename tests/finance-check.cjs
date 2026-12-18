@@ -179,3 +179,4 @@ test('live issuance price requires an explicit matching customer on the product'
   }
   assert.equal(p.priceUsd,49);
 });
+require('./amlbot.cjs');

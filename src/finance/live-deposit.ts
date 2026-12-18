@@ -1,3 +1,4 @@
+import { amlConfig, amlQueue, requiresAml, screenDeposit } from './amlbot';
 import { events, recordEvent, transition } from './payment-events';
 import { pilotPrice } from './pilot';
 import { receivingConfig } from './receiving-wallet';
@@ -35,6 +36,7 @@ export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: R
         throw new errors.ValidationError('Invoice parameters have changed.');
       return {reference};
     }
+    if (requiresAml() && !amlConfig()) throw new errors.ValidationError('Live payment pilot unavailable.');
     const product = await app.db.query('api::card-product.card-product').findOne({
       where:{slug:input.slug,availability:'available'}});
     if (!product) throw new errors.ValidationError('Card unavailable.');
@@ -60,6 +62,7 @@ export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: R
     const created=await store.create({data:{documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,receivingAccount:first.address,treasuryAddress:destination,
       customerRef:buyer.subject,customerEmail:buyer.email,productSlug:product.slug,productName:product.name,
       totalCents,openedAt:new Date(now),expiresAt:new Date(now+30*minute),nextCheckAt:new Date(now),
+      ...(requiresAml() ? {amlStatus:'required'} : {}),
       paymentState:'awaiting',issuerState:'not_requested'}});
     await recordEvent(app,created.id,'opened');
     return {reference};
@@ -67,6 +70,7 @@ export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: R
 }
 
 interface PendingDeposit {
+  amlStatus?:string;
   id: number; address: string; paymentState: string; totalCents: number;
   openedAt: string; expiresAt: string;
 }
@@ -88,10 +92,11 @@ export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
   }
   const exact = !overflow && transfers.length === 1 && first.units === BigInt(row.totalCents)*10000n &&
     first.at <= Date.parse(row.expiresAt);
-  await transition(app,row.id,exact?'accepted':'review',{where,data:{
+  const queue = exact ? amlQueue(row,first.at) : {};
+  await transition(app,row.id,exact ? ('amlStatus' in queue ? 'aml_queued' : 'accepted') : 'review',{where,data:{
     paymentState:exact?'received':'review', issuerState:'not_requested',
     txId:first?.id, transferIndex:first?.index, receivedUnits: first?.units.toString(),
-    receivedAt:exact?new Date(first.at):null, sweepState:exact?'waiting':null, nextCheckAt:exact?new Date():null,
+    receivedAt:exact?new Date(first.at):null, sweepState:exact?'waiting':null, nextCheckAt:exact?new Date():null,...queue,
   }},{overflow,transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))});
 }
 
@@ -111,6 +116,7 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
   const activation = accepted && await app.db.query(activationUid).findOne({where:{reference, customerRef:buyer.subject}});
   const state = accepted ? activation ? 'simulated_active' :
     ['not_requested','issuer_pending'].includes(current.issuerState) ? 'payment_received' : current.issuerState :
+    current.paymentState==='received' && ['queued','checking','pending'].includes(current.amlStatus) ? 'received' :
     ['received','confirmed'].includes(current.paymentState) ? 'review' :
     current.paymentState === 'awaiting' && Date.parse(current.expiresAt)<=Date.now() ? 'expired' : current.paymentState;
   return {reference,mode:'tron_mainnet',state,totalCents:current.totalCents,productName:current.productName,
@@ -131,7 +137,13 @@ export async function reconcileLiveDeposits(app: Core.Strapi) {
     const due = await app.db.query(deposits).findMany({where:{
       paymentState:{$in:['awaiting','expired']},nextCheckAt:{$lte:new Date()}},orderBy:{nextCheckAt:'asc'},limit:8});
     const received = await app.db.query(deposits).findMany({where:{paymentState:'received',nextCheckAt:{$lte:new Date()}},orderBy:{nextCheckAt:'asc'},limit:8});
-    for (const row of received) await reconcileTreasury(app,row).catch(()=>app.log.warn('Mainnet collection deferred.'));
+    for (const row of received) {
+      if (row.amlStatus != null && row.amlStatus !== 'clear') {
+        await screenDeposit(app,row).catch(()=>app.log.warn('AML screening deferred.'));
+      } else {
+        await reconcileTreasury(app,row).catch(()=>app.log.warn('Mainnet collection deferred.'));
+      }
+    }
     for (const row of due) await checkLiveDeposit(app,row).catch(()=>app.log.warn('Mainnet payment verification deferred.'));
   }
 }
