@@ -523,6 +523,7 @@ def check(browser, width, height):
     page.on('pageerror', lambda error: errors.append(str(error)))
     signed_in = paid = funded = False
     extra_card = False
+    saved_name = 'Virtual Card'
     expire_code = fail_restore = expire_account = fail_logout = False
     rotations = 0
 
@@ -627,7 +628,7 @@ def check(browser, width, height):
                     expire_account = False
                     return reply({}, 401)
                 return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=96500 if funded else 0,
-                                  cards=([dict(card, balanceCents=96500 if funded else 0)] if paid else []) +
+                                  cards=([dict(card, productName=saved_name, balanceCents=96500 if funded else 0)] if paid else []) +
                                         ([dict(card, cardNumber=2, productName='Apple & Google Pay')] if extra_card else []),
                                   liveCards=([dict(reference=live_ref,productName='Virtual Card',last4='0042',network='Demo',status='active',providerMode='simulation',origin='purchase')] if simulation_active else [dict(reference=live_ref,productName='Virtual Card',last4='0042',network='visa',status='active')] if issued_card else []),
                                   fundingHistory=[], lastFundingReference='funding-1' if funded else None))
@@ -638,7 +639,7 @@ def check(browser, width, height):
                 assert data['reference'] == reference
                 if action == 'simulate':
                     paid = True
-                return reply(dict(invoice, state='paid' if paid else 'awaiting'))
+                return reply(dict(invoice, productName=saved_name, state='paid' if paid else 'awaiting'))
             if action == 'fund':
                 assert paid and data['saleReference'] == reference and data['grossCents'] == 100000 and data['retailBps'] == 350
                 funded = True
@@ -885,6 +886,17 @@ def check(browser, width, height):
     expect(page.get_by_text('SIM-56dccb55')).to_be_visible()
     expect(summary.get_by_role('heading')).to_have_text('Flex+')
     expect(page.get_by_role('link', name='Change payment method')).to_have_attribute('href', '/dashboard/cards?buy=virtual-card&quantity=1')
+    # Historical records may have only the display name, even when the
+    # current catalog calls this product Virtual Card.
+    saved_name = 'Flex'
+    page.reload()
+    expect(summary.get_by_role('heading')).to_have_text('Flex+')
+    change = page.get_by_role('link', name='Change payment method')
+    expect(change).to_have_attribute('href', '/dashboard/cards?buy=virtual-card&quantity=1')
+    change.click()
+    expect(methods).to_be_visible()
+    expect(summary.get_by_role('heading')).to_have_text('Flex+')
+    page.goto(origin + '/dashboard/cards?invoice=' + reference)
     page.get_by_role('button', name='Simulate USDT payment').click()
     page.wait_for_url(origin + '/dashboard')
     page.get_by_role('dialog', name='Add money to your card').get_by_text('Got it').click()
@@ -921,6 +933,7 @@ def check(browser, width, height):
         page.locator('#owned-cards').get_by_role('button',name='Activity',exact=True).click()
     expect(page.get_by_text('Card activated',exact=True)).to_be_visible()
     assert calls.count('history') == 1
+    saved_name = 'Virtual Card'
     if width < 768:
         extra_card = True
         page.reload()
