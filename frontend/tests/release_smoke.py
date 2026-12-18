@@ -22,12 +22,13 @@ invoice = dict(reference=reference, productName='Virtual Card', quantity=1, tota
 def check_card_plans(page):
     plans = page.locator('#pricing article')
     expect(page.locator('#pricing article > [inert][aria-hidden="true"]')).to_have_count(3)
-    expect(plans.locator('h3')).to_have_text(['Flex', 'Business', 'Physical Crypto Card'])
+    expect(plans.locator('h3')).to_have_text(['Flex+', 'Business', 'Physical Crypto Card'])
     badges = plans.nth(1).get_by_text('Most popular', exact=True)
     expect(badges).to_have_count(2)  # Base and inert wave layer
     for badge in badges.all():
         expect(badge.locator('svg[aria-hidden="true"] path')).to_have_count(2)
     expect(plans.first).not_to_contain_text('Apple Pay')
+    expect(plans.nth(1).locator('p').first).to_have_text('Apple Pay & Google Pay')
     for plan in ('virtual', 'wallet'):
         expect(page.locator(f'#pricing article[data-plan="{plan}"]')).to_contain_text('4% crypto top-up fee')
     expect(plans.last).to_contain_text('3.5% crypto top-up fee')
@@ -37,7 +38,7 @@ def check_card_plans(page):
     expect(plans.nth(1)).to_contain_text('Apple Pay & Google Pay')
     expect(plans.last.locator('strong')).to_have_text('$450.00')
     expect(plans.last.get_by_text('/ Coming soon', exact=True)).to_be_visible()
-    expect(page.locator('#fees thead th')).to_have_text(['FEATURES', 'FLEX', 'BUSINESS', 'PHYSICAL CRYPTO CARD'])
+    expect(page.locator('#fees thead th')).to_have_text(['FEATURES', 'FLEX+', 'BUSINESS', 'PHYSICAL CRYPTO CARD'])
 
 
 def check_laptop_layout(page):
@@ -448,7 +449,7 @@ def check_gaming_guides(page):
                 'TRON', 'BNB Smart Chain', 'Ethereum', 'Polygon', 'Solana',
             ])
             expect(page.locator('.journal-story aside')).to_contain_text('simulated')
-            expect(page.locator('.journal-story')).to_contain_text('100 USDT with a 4% fee on Flex or Business, you pay $4.00')
+            expect(page.locator('.journal-story')).to_contain_text('100 USDT with a 4% fee on Flex+ or Business, you pay $4.00')
             expect(page.locator('.journal-story')).to_contain_text('$96.00')
             page.locator('.journal-back').click()
             feature = page.locator('.journal-feature')
@@ -514,6 +515,29 @@ def check_mobile_dock(page):
     expect(menu).to_have_attribute('aria-expanded', 'false')
 
 
+def check_cookie_notice(browser, viewport, serve):
+    context = browser.new_context(viewport=viewport)
+    context.route('**/*', serve)
+    page = context.new_page()
+    page.clock.set_fixed_time('2026-01-01T12:00:00Z')
+    page.goto(origin)
+    notice = page.get_by_role('region', name='This site uses cookies')
+    expect(notice.get_by_role('link', name='Read more')).to_have_attribute('href', '/cookie-policy')
+    notice.get_by_role('button', name='Accept all').click()
+    expect(notice).to_be_hidden()
+    page.clock.set_fixed_time('2026-01-08T11:59:00Z')
+    page.goto(origin + '/pricing')
+    expect(page.locator('#pricing article').first).to_be_visible()
+    expect(notice).to_be_hidden()
+    page.clock.set_fixed_time('2026-01-08T12:00:00Z')
+    page.reload()
+    notice.get_by_role('button', name='Reject all').click(timeout=5000)
+    page.reload()
+    expect(page.locator('#pricing article').first).to_be_visible()
+    expect(notice).to_be_hidden()
+    context.close()
+
+
 def check(browser, width, height):
     context = browser.new_context(viewport=dict(width=width, height=height), device_scale_factor=1)
     page = context.new_page()
@@ -522,6 +546,7 @@ def check(browser, width, height):
     page.on('pageerror', lambda error: errors.append(str(error)))
     signed_in = paid = funded = False
     extra_card = False
+    saved_name = 'Virtual Card'
     expire_code = fail_restore = expire_account = fail_logout = False
     rotations = 0
 
@@ -626,7 +651,7 @@ def check(browser, width, height):
                     expire_account = False
                     return reply({}, 401)
                 return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=96500 if funded else 0,
-                                  cards=([dict(card, balanceCents=96500 if funded else 0)] if paid else []) +
+                                  cards=([dict(card, productName=saved_name, balanceCents=96500 if funded else 0)] if paid else []) +
                                         ([dict(card, cardNumber=2, productName='Apple & Google Pay')] if extra_card else []),
                                   liveCards=([dict(reference=live_ref,productName='Virtual Card',last4='0042',network='Demo',status='active',providerMode='simulation',origin='purchase')] if simulation_active else [dict(reference=live_ref,productName='Virtual Card',last4='0042',network='visa',status='active')] if issued_card else []),
                                   fundingHistory=[], lastFundingReference='funding-1' if funded else None))
@@ -637,7 +662,7 @@ def check(browser, width, height):
                 assert data['reference'] == reference
                 if action == 'simulate':
                     paid = True
-                return reply(dict(invoice, state='paid' if paid else 'awaiting'))
+                return reply(dict(invoice, productName=saved_name, state='paid' if paid else 'awaiting'))
             if action == 'fund':
                 assert paid and data['saleReference'] == reference and data['grossCents'] == 100000 and data['retailBps'] == 350
                 funded = True
@@ -653,6 +678,9 @@ def check(browser, width, height):
         return route.fulfill(path=path)
 
     context.route('**/*', serve)
+    check_cookie_notice(browser, page.viewport_size, serve)
+    page.goto(origin)
+    page.get_by_role('button', name='Accept all').click(timeout=5000)
     # Test both origins on the local bundle, with all API calls intercepted.
     for entry, destination in (
         ('/login?email=ignored&next=other', '/login'),
@@ -854,7 +882,7 @@ def check(browser, width, height):
     summary = page.get_by_role('complementary').filter(has_text='Issuance fee')
     for query, label, price in [('', '1 card', '$49.00'), ('&quantity=100', '100 cards', '$4,900.00')]:
         page.goto(origin + '/dashboard/cards?buy=virtual-card' + query)
-        expect(summary.get_by_role('heading')).to_have_text('Flex')
+        expect(summary.get_by_role('heading')).to_have_text('Flex+')
         expect(summary).to_contain_text(label)
         expect(summary).to_contain_text(price)
     page.goto(origin + '/dashboard/cards?buy=apple-google-pay')
@@ -865,7 +893,7 @@ def check(browser, width, height):
         expect(page.get_by_role('radio', name='Physical Crypto Card', exact=False)).to_be_disabled()
         expect(page.get_by_role('radio', name='Business', exact=False)).to_be_checked()
         expect(page.get_by_role('radio', name='Business', exact=False)).to_have_accessible_name(re.compile(r'\$1\.00'))
-        page.get_by_role('radio', name='Flex', exact=False).check()
+        page.get_by_role('radio', name='Flex+', exact=False).check()
         proceed = page.get_by_role('button', name='Continue →')
         if width == 390 and height == 844:
             box = proceed.bounding_box()
@@ -875,15 +903,26 @@ def check(browser, width, height):
         plans = page.get_by_role('button', name='Get a new card', exact=True)
         expect(plans).to_have_count(3)
         expect(plans.last).to_be_disabled()
-        expect(page.locator('article h2')).to_have_text(['Flex', 'Business', 'Physical Crypto Card'])
+        expect(page.locator('article h2')).to_have_text(['Flex+', 'Business', 'Physical Crypto Card'])
         plans.first.click()
     methods = page.get_by_role('region', name='Choose payment method')
     expect(methods.get_by_role('button', name='TRON Nile testnet', exact=False)).to_be_enabled()
     methods.get_by_role('button', name='Simulation · No transfer', exact=False).click()
     expect(page.get_by_role('img', name='Invoice QR')).to_be_visible()
     expect(page.get_by_text('SIM-56dccb55')).to_be_visible()
-    expect(summary.get_by_role('heading')).to_have_text('Flex')
+    expect(summary.get_by_role('heading')).to_have_text('Flex+')
     expect(page.get_by_role('link', name='Change payment method')).to_have_attribute('href', '/dashboard/cards?buy=virtual-card&quantity=1')
+    # Historical records may have only the display name, even when the
+    # current catalog calls this product Virtual Card.
+    saved_name = 'Flex'
+    page.reload()
+    expect(summary.get_by_role('heading')).to_have_text('Flex+')
+    change = page.get_by_role('link', name='Change payment method')
+    expect(change).to_have_attribute('href', '/dashboard/cards?buy=virtual-card&quantity=1')
+    change.click()
+    expect(methods).to_be_visible()
+    expect(summary.get_by_role('heading')).to_have_text('Flex+')
+    page.goto(origin + '/dashboard/cards?invoice=' + reference)
     page.get_by_role('button', name='Simulate USDT payment').click()
     page.wait_for_url(origin + '/dashboard')
     page.get_by_role('dialog', name='Add money to your card').get_by_text('Got it').click()
@@ -896,9 +935,9 @@ def check(browser, width, height):
         balance.get_by_role('button', name='Show balances').click()
         history = page.get_by_role('region', name='Active', exact=True)
         expect(history.get_by_text('Card activated', exact=True)).to_be_visible()
-        page.get_by_role('button', name='Flex · Card 1 · Card details').click()
+        page.get_by_role('button', name='Flex+ · Card 1 · Card details').click()
     else:
-        tile = page.locator('#owned-cards').get_by_role('button', name='Flex', exact=False)
+        tile = page.locator('#owned-cards').get_by_role('button', name='Flex+', exact=False)
         tile.hover()
         expect(page.get_by_role('region', name='Card details')).to_be_visible()
         tile.click()
@@ -907,7 +946,7 @@ def check(browser, width, height):
     expect(page.get_by_text('Add to Wallet', exact=True)).to_have_count(0)
     expect(page.get_by_role('button', name='Add to Apple Wallet')).to_have_count(0)
     if width < 768:
-        tile = page.get_by_role('button', name='Flex · Card 1 · Card details')
+        tile = page.get_by_role('button', name='Flex+ · Card 1 · Card details')
         expect(tile).to_contain_text('0000 0000 0000 0000')
         tile.click()
         expect(tile).to_have_attribute('aria-pressed', 'false')
@@ -920,10 +959,11 @@ def check(browser, width, height):
         page.locator('#owned-cards').get_by_role('button',name='Activity',exact=True).click()
     expect(page.get_by_text('Card activated',exact=True)).to_be_visible()
     assert calls.count('history') == 1
+    saved_name = 'Virtual Card'
     if width < 768:
         extra_card = True
         page.reload()
-        first = page.get_by_role('button', name='Flex · Card 1 · Card details')
+        first = page.get_by_role('button', name='Flex+ · Card 1 · Card details')
         second = page.get_by_role('button', name='Business · Card 2 · Card details')
         second.focus()
         second.press('Enter')
@@ -945,7 +985,7 @@ def check(browser, width, height):
         extra_card = False
     page.goto(origin + '/dashboard/cards?step=network')
     expect(page).to_have_url(origin + '/dashboard/add-money')
-    expect(page.get_by_role('complementary', name='Selected card')).to_contain_text('Flex')
+    expect(page.get_by_role('complementary', name='Selected card')).to_contain_text('Flex+')
     amount = page.get_by_label('Amount in USDT')
     confirm = page.get_by_role('button', name='Confirm simulated top up')
     for raw in ['10.123', '1,000.00', '0', '21474836.48']:
@@ -970,7 +1010,7 @@ def check(browser, width, height):
     page.get_by_role('link', name='View issued cards').click()
     live = page.get_by_role('region', name='My cards')
     expect(page.get_by_role('heading', name='Active sandbox cards')).to_be_visible()
-    expect(live.get_by_role('heading', name='Flex')).to_be_visible()
+    expect(live.get_by_role('heading', name='Flex+')).to_be_visible()
     live.get_by_role('button', name='Show card details').click()
     live.get_by_label('Code sent to your email').fill('123456')
     live.get_by_role('button', name='Verify and show details').click()

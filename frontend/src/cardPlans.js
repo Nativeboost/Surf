@@ -8,7 +8,7 @@ export const cardOptions = [
   {
     id: 'virtual',
     slug: 'virtual-card',
-    title: 'Flex',
+    title: 'Flex+',
     subtitle: 'For online payments',
     topUpFee: virtualTopUpFee,
     priceNote: '/ one-time',
@@ -28,7 +28,7 @@ export const cardOptions = [
     id: 'wallet',
     slug: 'apple-google-pay',
     title: 'Business',
-    subtitle: 'Pay in stores with Apple or Google Pay',
+    subtitle: 'Apple Pay & Google Pay',
     badge: 'Most popular',
     topUpFee: virtualTopUpFee,
     priceNote: '/ one-time',
