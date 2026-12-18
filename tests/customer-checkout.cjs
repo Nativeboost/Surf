@@ -60,6 +60,10 @@ async function main() {
     await require('./live-deposit.cjs')(app);
     assert.equal(app.cron.jobs.filter((job) => job.name === 'customerWelcomeDelivery').length, 1);
     app.plugin('email').service('email').send = async (data) => {
+      if (['Your Surf Card is active', 'Welcome to Surf Card'].includes(data.subject)) {
+        assert.match(data.html, /Payment successful/);
+        assert.doesNotMatch(data.html, /Spotify|24\.90/i);
+      }
       if (data.subject === 'Your Surf Card is active') {
         activations.push(data);
       } else if (data.subject === 'Welcome to Surf Card') {
