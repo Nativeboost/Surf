@@ -1,3 +1,4 @@
+import { izipayGatewayNotice } from './izipay-notice';
 import {
   identifier,
   requireValue,
@@ -103,6 +104,32 @@ export function sandboxWebhook(value: string) {
     namespace: id + '-sandbox',
     verify: (raw: Buffer, header: (name: string) => string) =>
       adapter.verifyTestNotice!(raw, header, secret),
+  };
+}
+
+// Receiving signed gateway events must never enable reporting or card commands.
+export function gatewayWebhook(issuer: string) {
+  const secret = process.env.IZIPAY_GATEWAY_WEBHOOK_SECRET;
+  if (
+    issuer !== 'izipay' ||
+    process.env.SURF_IZIPAY_GATEWAY_INBOX !== 'true' ||
+    !secret?.trim() ||
+    secret !== secret.trim() ||
+    [
+      process.env.IZIPAY_SANDBOX_WEBHOOK_SECRET,
+      process.env.IZIPAY_LIVE_SIGNING_SECRET,
+      process.env.IZIPAY_SANDBOX_SIGNING_SECRET,
+      process.env.IZIPAY_CARD_SIGNING_SECRET,
+      process.env.IZIPAY_LIVE_KEY,
+      process.env.IZIPAY_CARD_KEY,
+      process.env.IZIPAY_SANDBOX_KEY,
+    ].includes(secret)
+  )
+    return null;
+  return {
+    namespace: 'izipay-gateway',
+    verify: (raw: Buffer, header: (name: string) => string) =>
+      izipayGatewayNotice(raw, header, secret),
   };
 }
 

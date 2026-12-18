@@ -37,6 +37,7 @@ module.exports = async ({ app, base, original, post }) => {
   const login = await post('/admin/login', credentials);
   assert.equal(login.status, 200);
   const editor = { authorization: 'Bearer ' + (await login.json()).data.token };
+  await require('./issuer-webhooks.cjs')({ app, base, original, post, headers, editor });
   const plans = '/surf-finance/issuer-plans';
   assert.equal((await original(base + plans, { headers: editor })).status, 403);
   assert.equal((await post(plans, {}, editor)).status, 403);

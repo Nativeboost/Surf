@@ -14,13 +14,14 @@ import {
   registration,
 } from './registry';
 
-export type Report = Resource | 'terms';
+export type Report = Resource | 'terms' | 'gatewayBalance';
 const reports: readonly Report[] = [
   'balance',
   'cards',
   'transactions',
   'bins',
   'terms',
+  'gatewayBalance',
 ];
 const version = 'v1' as const;
 
@@ -133,6 +134,10 @@ export async function readReport(
     case 'bins':
       return adapter.bins
         ? { data: await adapter.bins() }
+        : { unsupported: true, data: [] };
+    case 'gatewayBalance':
+      return adapter.gatewayBalance
+        ? { data: await adapter.gatewayBalance() }
         : { unsupported: true, data: [] };
     case 'terms':
       return adapter.terms

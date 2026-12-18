@@ -1,16 +1,21 @@
 import type { Core } from '@strapi/strapi';
 import { maxNoticeBytes, receiveNotice } from '../finance/issuers/inbox';
-import { sandboxWebhook } from '../finance/issuers/registry';
+import { sandboxWebhook, gatewayWebhook } from '../finance/issuers/registry';
 
-// Only sandbox notifications are supported. No payouts, balance changes or
-// authorization decisions may be made from an inbox event.
+// Both channels are passive. No payouts, balance changes or authorization
+// decisions may be made from an inbox event.
 const middleware: Core.MiddlewareFactory =
   (_config, { strapi }) =>
   async (ctx, next) => {
-    const match = /^\/api\/issuer-webhooks\/([^/]+)\/sandbox$/.exec(ctx.path);
+    const match = /^\/api\/issuer-webhooks\/([^/]+)\/(sandbox|gateway)$/.exec(
+      ctx.path,
+    );
     if (!match) return next();
     ctx.set('Cache-Control', 'no-store');
-    const channel = sandboxWebhook(match[1]);
+    const channel =
+      match[2] === 'gateway'
+        ? gatewayWebhook(match[1])
+        : sandboxWebhook(match[1]);
     if (!channel) {
       ctx.status = 404;
       return;

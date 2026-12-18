@@ -1,0 +1,11 @@
+html body {
+  --surf-font: 'Inter', system-ui, sans-serif;
+  font-family: var(--surf-font);
+}
+body :is(h1, h2, h3) {
+  font-family: 'Montserrat', var(--surf-font);
+  letter-spacing: -0.025em;
+}
+body :is(button, input, textarea, select) {
+  font-family: inherit;
+}

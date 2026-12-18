@@ -1,3 +1,4 @@
+import { SurfPage } from '../theme';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
 import ReceivingWallet from './ReceivingWallet';
@@ -201,7 +202,7 @@ export default function SalesPage() {
     }
   }
   return (
-    <main className="sf-page sc-sales">
+    <SurfPage className="sf-page sc-sales">
       <div className="sf-crumb">Surf Card / Cards</div>
       <header>
         <div>
@@ -463,6 +464,6 @@ export default function SalesPage() {
           </section>
         </>
       )}
-    </main>
+    </SurfPage>
   );
 }

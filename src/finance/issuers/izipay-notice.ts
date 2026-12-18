@@ -7,7 +7,15 @@ import {
   type Notice,
 } from './contract';
 
-const supported = new Set([
+export const gatewayEvents = [
+  'payment.confirmed',
+  'payout.pending',
+  'payout.completed',
+  'payout.failed',
+];
+export const sandboxEvents = [
+  'balance.credited',
+  'card.returned',
   'card.paid',
   'card.issued',
   'card.failed',
@@ -15,22 +23,24 @@ const supported = new Set([
   'topup.completed',
   'topup.paid',
   'topup.failed',
-]);
+];
 
 // The timestamp header alone is untrusted. Compare against the signed created
 // time and allow the full retry schedule (1 min, 5 min, 30 min and 2 hours).
-export function izipayTestNotice(
+function signedEnvelope(
   raw: Buffer,
   header: (name: string) => string,
   secret: string,
-): Notice | null {
+) {
   const signature = header('X-Izipay-Signature');
   const expected = createHmac('sha256', secret).update(raw).digest();
   requireValue(
     /^[0-9a-f]{64}$/i.test(signature) &&
       timingSafeEqual(expected, Buffer.from(signature, 'hex')),
   );
-  const event = record(JSON.parse(raw.toString('utf8')));
+  const event = record(
+    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)),
+  );
   const id = identifier(event.id),
     type = text(event.type);
   const created = event.created;
@@ -44,15 +54,40 @@ export function izipayTestNotice(
       header('X-Izipay-Timestamp') === String(created) &&
       header('X-Izipay-Event') === type,
   );
-  const data = record(event.data);
+  return { id, type, created, data: record(event.data) };
+}
+
+type Delivery = Parameters<typeof signedEnvelope>;
+
+// The gateway is live-only. It has its own signing secret and namespace.
+// No amounts, destinations, transaction hashes or raw payloads leave this parser.
+export function izipayGatewayNotice(...args: Delivery): Notice | null {
+  const { id, type, created, data } = signedEnvelope(...args);
+  requireValue(data.sandbox === undefined || data.sandbox === false);
+  if (!gatewayEvents.includes(type)) return null;
+  const payment = type === 'payment.confirmed';
+  const reference = identifier(payment ? data.payment_id : data.payout_id);
+  return {
+    id,
+    type,
+    details: { kind: payment ? 'payment' : 'payout', created, reference },
+  };
+}
+
+export function izipayTestNotice(...args: Delivery): Notice | null {
+  const { id, type, created, data } = signedEnvelope(...args);
   requireValue(data.sandbox === true);
-  if (!supported.has(type)) return null; // In particular, never persist OTPs.
+  if (!sandboxEvents.includes(type)) return null; // Never persist OTPs.
+  if (type === 'balance.credited')
+    return { id, type, details: { kind: 'deposit', created } };
   const kind =
-    type === 'card.transaction'
-      ? 'transaction'
-      : type.startsWith('topup.')
-        ? 'funding'
-        : 'issuance';
+    type === 'card.returned'
+      ? 'return'
+      : type === 'card.transaction'
+        ? 'transaction'
+        : type.startsWith('topup.')
+          ? 'funding'
+          : 'issuance';
   const details = {
     kind,
     cardId: identifier(data.card_id),

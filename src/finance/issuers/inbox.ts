@@ -47,10 +47,12 @@ export async function receiveNotice(
     });
     return 204;
   } catch {
-    const previous = await store.findOne({
-      where: { issuerEventKey },
-      select: ['payloadHash'],
-    });
+    const previous = await store
+      .findOne({
+        where: { issuerEventKey },
+        select: ['payloadHash'],
+      })
+      .catch(() => null);
     return !previous ? 503 : previous.payloadHash === payloadHash ? 204 : 409;
   }
 }
