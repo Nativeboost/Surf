@@ -2,25 +2,47 @@
 const { readProvider } = require('../dist/src/finance/provider.js');
 async function main() {
   const args = process.argv.slice(2);
-  if (args.length > 1 || (args.length && args[0] !== '--live'))
-    throw new Error('Usage: npm run issuer:check [-- --live]');
-  const live = args[0] === '--live';
-  if (live && (process.env.SURF_PROVIDER_MODE !== 'live' || !process.env.SURF_PROVIDER_TOKEN))
-    throw new Error('Live checks require live mode and a server-side issuer token');
-  for (const resource of ['balance', 'cards', 'transactions', 'bins']) {
-    const packet = await readProvider(resource, !live);
-    console.log(
-      resource,
-      packet.source,
-      Array.isArray(packet.data) ? packet.data.length + ' rows' : 'ok'
+  if (
+    args.length > 1 ||
+    (args.length && !['--live', '--sandbox'].includes(args[0]))
+  )
+    throw new Error('Usage: npm run issuer:check [-- --live|--sandbox]');
+  const mode = args[0]?.slice(2) ?? 'demo';
+  if (mode !== 'demo' && mode !== process.env.SURF_PROVIDER_MODE)
+    throw new Error(
+      'Check mode must match the configured provider environment',
     );
+  let sampleCard;
+  for (const resource of ['balance', 'cards', 'transactions', 'bins']) {
+    const packet = await readProvider(
+      resource,
+      mode === 'demo',
+      resource === 'transactions' ? sampleCard : undefined,
+    );
+    if (resource === 'cards' && packet.provider === 'izipay')
+      sampleCard = packet.data[0]?.id;
+    const result = packet.unsupported
+      ? 'unsupported'
+      : packet.selectCard && !sampleCard
+        ? 'needs a test card'
+        : Array.isArray(packet.data)
+          ? packet.data.length + ' rows'
+          : 'ok';
+    console.log(resource, packet.provider ?? 'offline', packet.source, result);
   }
-  if (!live) {
-    const {issuerOperations, runIssuerSandbox} = require('../dist/src/finance/issuer-sandbox.js');
+  if (mode === 'demo') {
+    const {
+      issuerOperations,
+      runIssuerSandbox,
+    } = require('../dist/src/finance/issuer-sandbox.js');
     for (const [op] of issuerOperations) {
-      const history=op==='unfreeze'?[{op:'freeze',cardId:'demo-6048'}]:[];
-      const {request,status}=runIssuerSandbox({history,action:{op,cardId:'demo-6048',amount:'1000'}});
-      console.log('demo',request.method,request.path,status);
+      const history =
+        op === 'unfreeze' ? [{ op: 'freeze', cardId: 'demo-6048' }] : [];
+      const { request, status } = runIssuerSandbox({
+        history,
+        action: { op, cardId: 'demo-6048', amount: '1000' },
+      });
+      console.log('demo', request.method, request.path, status);
     }
   }
 }

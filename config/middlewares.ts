@@ -10,6 +10,7 @@ const config: Core.Config.Middlewares = [
   'strapi::cors',
   'strapi::poweredBy',
   'strapi::query',
+  'global::issuer-webhook',
   'strapi::body',
   'global::customer-security',
   'global::customer-email-code',

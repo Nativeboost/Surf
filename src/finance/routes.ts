@@ -1,3 +1,4 @@
+import { SandboxError, submitSandbox } from './issuers/sandbox';
 import { fundingPreview } from './funding-simulation';
 import { screeningStatus } from './deposit-scheduler';
 import { approveOverpayment } from './overpayment';
@@ -84,6 +85,19 @@ export function registerFinance(strapi: Core.Strapi) {
           requireFinanceAdmin(ctx);
           const {nonce,customerRef,slug} = ctx.request.body ?? {};
           ctx.body = await activateTestCard(strapi,{kind:'gift',nonce,customerRef,slug},'admin:'+ctx.state.user.id);
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/issuer/sandbox',
+        info: {type:'admin'}, config: {policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          try {
+            ctx.body = {source:'sandbox', data:await submitSandbox(strapi,ctx.request.body??{})};
+          } catch (error) {
+            if(error instanceof SandboxError) return ctx.throw(error.status,error.message);
+            return ctx.throw(502,'Issuer sandbox unavailable');
+          }
         },
       },
       {
@@ -271,7 +285,9 @@ export function registerFinance(strapi: Core.Strapi) {
             return;
           }
           try {
-            ctx.body = resource === 'network' ? await networkStatus() : await readProvider(resource, ctx.query.preview === '1');
+            ctx.body = resource === 'network' ? await networkStatus() : await readProvider(
+              resource, ctx.query.preview === '1', typeof ctx.query.cardId==='string'?ctx.query.cardId:undefined
+            );
           } catch {
             ctx.throw(502, 'Provider data unavailable');
           }
