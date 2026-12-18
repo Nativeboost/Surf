@@ -112,6 +112,8 @@ The inbox does not apply ledger entries or bypass AML checks.
 
 ## Adding an issuer
 
+Start with the [issuer evaluation and offline adapter tests](issuer-evaluation.md).
+
 Implement `IssuerAdapter` in `src/finance/issuers`, add the provider ID and
 register its factory. Map supported features only. Keep provider URLs fixed,
 validate response IDs and strip sensitive fields. Add fixture tests for
