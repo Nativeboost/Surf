@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { IssuerJournal } from './IssuerJournal';
 import { FundingPreview } from './FundingPreview';
 import { useEffect, useState } from 'react';
@@ -93,6 +94,11 @@ export function IssuerConsole({
           </a>
         )}
       </div>
+      <p>
+        <Link to="/surf-issuers">
+          Эмитенты · тестовые назначения, комиссии и лимиты →
+        </Link>
+      </p>
       {!catalog && (
         <p role="status">
           {failed
@@ -120,7 +126,8 @@ export function IssuerConsole({
             </select>
           </label>
           <p>
-            Flex+ · {display(catalog.routes['virtual-card'])} · Business ·{' '}
+            Настройки сервера · Flex+ ·{' '}
+            {display(catalog.routes['virtual-card'])} · Business ·{' '}
             {display(catalog.routes['apple-google-pay'])}
           </p>
           {selected && (

@@ -1,3 +1,4 @@
+import { protectPlans } from './issuers/management';
 import { journalStatus, protectJournal } from './issuers/journal';
 import { SandboxError, submitSandbox, reconcileSandbox } from './issuers/sandbox';
 import { fundingPreview } from './funding-simulation';
@@ -35,6 +36,7 @@ export function registerFinance(strapi: Core.Strapi) {
   registerLiveDeposits(strapi);
   guardTreasuryPairs(strapi);
   protectJournal(strapi);
+  protectPlans(strapi);
   guardNile(strapi);
   registerTopUpTariffs(strapi);
   const resources = ['balance', 'cards', 'transactions', 'bins', 'deposits', 'network', 'report', 'custody'] as const;
@@ -264,7 +266,7 @@ export function registerFinance(strapi: Core.Strapi) {
           ctx.body = await settleTestSale(strapi, ctx.params.reference, ctx.request.body ?? {});
         },
       },
-      ...issuerRoutes(requireFinanceAdmin),
+      ...issuerRoutes(strapi, requireFinanceAdmin),
       ...resources.map((resource) => ({
         method: 'GET' as const,
         info: { type: 'admin' as const },
