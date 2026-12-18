@@ -1,9 +1,15 @@
+import { beginLogin, completeLogin } from '../customer/second-factor';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sendLifecycleMail } from '../customer/lifecycle-mail';
 import type { Core } from '@strapi/strapi';
 import { customerId } from '../customer/welcome';
-import { emailCodeSignupEnabled, emailIdentity, issueCode, redeemCode } from '../customer/email-code';
+import {
+  emailCodeSignupEnabled,
+  emailIdentity,
+  issueCode,
+  redeemCode,
+} from '../customer/email-code';
 
 // Install on the customer identity API, which owns Users & Permissions and its refresh cookie.
 const middleware: Core.MiddlewareFactory =
@@ -18,7 +24,11 @@ const middleware: Core.MiddlewareFactory =
         : override === 'true';
     ctx.set('Cache-Control', 'private, no-store');
     if (ctx.path === prefix + 'status' && ctx.method === 'GET') {
-      ctx.body = { enabled, codeVersion: 2, emailSignup: enabled && emailCodeSignupEnabled() };
+      ctx.body = {
+        enabled,
+        codeVersion: 2,
+        emailSignup: enabled && emailCodeSignupEnabled(),
+      };
       return;
     }
     if (!enabled) {
@@ -48,15 +58,27 @@ const middleware: Core.MiddlewareFactory =
           email,
           ctx.request.ip,
           async (to, code, expiresAt) => {
-            const template = await readFile(join(strapi.dirs.static.public, 'email', 'sign-in-code.html'), 'utf8');
+            const template = await readFile(
+              join(strapi.dirs.static.public, 'email', 'sign-in-code.html'),
+              'utf8',
+            );
             const expiry = new Date(expiresAt).toUTCString();
-            await sendLifecycleMail(strapi, {
-              to,
-              subject: 'Your Surf Card sign-in code',
-              html: template.replace(/\{\{code\}\}/g, code).replace('{{expiry}}', expiry),
-              text: code + ' is your Surf Card verification code. Never share it with anyone. Valid until ' + expiry +
-                '. Use this code in any Surf Card sign-in tab opened for this email. If you did not request it, you can ignore this email.',
-            }, 'sign-in');
+            await sendLifecycleMail(
+              strapi,
+              {
+                to,
+                subject: 'Your Surf Card sign-in code',
+                html: template
+                  .replace(/\{\{code\}\}/g, code)
+                  .replace('{{expiry}}', expiry),
+                text:
+                  code +
+                  ' is your Surf Card verification code. Never share it with anyone. Valid until ' +
+                  expiry +
+                  '. Use this code in any Surf Card sign-in tab opened for this email. If you did not request it, you can ignore this email.',
+              },
+              'sign-in',
+            );
           },
         );
       } catch {
@@ -72,25 +94,37 @@ const middleware: Core.MiddlewareFactory =
       ctx.body = id;
       return;
     }
-    if (ctx.path !== prefix + 'verify') return next();
+    const second = ctx.path === prefix + 'second';
+    if (!second && ctx.path !== prefix + 'verify') return next();
     if (
       typeof challenge !== 'string' ||
       !/^[0-9a-f]{48}$/.test(challenge) ||
       typeof code !== 'string' ||
-      !/^\d{6}$/.test(code)
+      (!/^\d{6}$/.test(code) && !(second && /^[a-f0-9]{16}$/i.test(code)))
     ) {
       ctx.status = 400;
       return;
     }
     const login = await strapi.db.transaction(async () => {
-      const id = await redeemCode(strapi, email, challenge, code);
-      if (typeof id !== 'number') return id;
+      const first = second
+        ? null
+        : await redeemCode(strapi, email, challenge, code);
+      if (typeof first === 'string') return first;
+      const proof =
+        first === null
+          ? await completeLogin(strapi, email, challenge, code)
+          : await beginLogin(strapi, first);
+      if (typeof proof === 'string' || 'challenge' in proof) return proof;
+      const { id } = proof;
       const sessions = strapi.sessionManager('users-permissions');
       const refresh = await sessions.generateRefreshToken(
         String(id),
         undefined,
         {
           type: 'refresh',
+          ...('version' in proof
+            ? { metadata: { surfFactor: proof.version } }
+            : {}),
         },
       );
       const access = await sessions.generateAccessToken(refresh.token);
@@ -127,7 +161,14 @@ const middleware: Core.MiddlewareFactory =
       ctx.body = { code: login };
       return;
     }
+    if ('challenge' in login) {
+      ctx.body = {
+        secondFactor: true,
+        challenge: login.challenge,
+        expiresAt: login.expiresAt,
+      };
+      return;
+    }
     ctx.body = { jwt: login.jwt, customerId: customerId(login.id) };
-
   };
 export default middleware;

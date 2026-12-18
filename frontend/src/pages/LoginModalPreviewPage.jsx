@@ -24,6 +24,9 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
   })
   const [email, setEmail] = useState(pending?.email || '')
   const [code, setCode] = useState('')
+  const [backup, setBackup] = useState(false)
+  const second = Boolean(pending?.second)
+  const validCode = second && backup ? /^[0-9a-f]{16}$/i.test(code) : /^\d{6}$/.test(code)
   const codeInput = useRef(null)
   const [error, setError] = useState('')
   const overlay = useRef(null)
@@ -57,7 +60,7 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
     setPending(value)
     if (design) return
     try {
-      if (value) sessionStorage.setItem(storageKey, JSON.stringify(value))
+      if (value && !value.second) sessionStorage.setItem(storageKey, JSON.stringify(value))
       else sessionStorage.removeItem(storageKey)
     } catch { /* The in-memory challenge still works. */ }
   }
@@ -76,7 +79,7 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
       retryAt: result.retryAt || 0, ...(design ? { previewCode: result.previewCode } : {}) })
   }
   const codeStep = sending || Boolean(pending) || step === 'code'
-  const title = codeStep ? 'Enter the code' : signup ? 'Create your Surf Card account' : 'Log in to Surf Card'
+  const title = second ? 'Two-factor authentication' : codeStep ? 'Enter the code' : signup ? 'Create your Surf Card account' : 'Log in to Surf Card'
 
   async function pasteCode() {
     const field = codeInput.current
@@ -115,18 +118,27 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
   async function submit(event, resend = false) {
     event.preventDefault()
     if (!active || submitting.current || (resend && cooldown > 0)) return
-    if (codeStep && !resend && (!pending || pending.expires <= Date.now() || code.length !== 6)) return
+    if (codeStep && !resend && (!pending || pending.expires <= Date.now() || !validCode)) return
     submitting.current = true
     setError('')
     try {
       if (codeStep && !resend) {
         setAction('verify')
-        await confirmEmailCode(pending.email, pending.challenge, code)
+        const result = await confirmEmailCode(pending.email, pending.challenge, code, second)
+        if (result?.secondFactor) {
+          setCode('')
+          setBackup(false)
+          remember({email:pending.email,challenge:result.challenge,expires:result.expiresAt,second:true})
+          return
+        }
         remember(null)
       } else await sendCode(pending?.email ?? email.trim().toLowerCase())
     } catch (err) {
       setError(err.message)
-      if (err.payload?.code === 'request_new_code' && pending) remember({ ...pending, expires: Date.now(), retryAt: 0 })
+      if (err.payload?.code === 'request_new_code' && pending) {
+        remember(second ? null : { ...pending, expires: Date.now(), retryAt: 0 })
+      }
+      if (second) setCode('')
     } finally {
       submitting.current = false
       setAction(null)
@@ -145,14 +157,20 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
             <Link className={styles.brand} to="/" aria-label="Surf Card home">
               <img src="/images/surf-card-mark.png" alt="" width="30" height="30" /><span><strong>Surf</strong> Card</span>
             </Link>
-            <form key={codeStep ? 'code' : 'email'} onSubmit={event => submit(event)}
+            <form key={second ? 'factor' : codeStep ? 'code' : 'email'} onSubmit={event => submit(event)}
               className={[styles.formContent, codeStep && styles.formContentCode].filter(Boolean).join(' ')}>
               <h1 className={styles.title} id="modal-auth-title">{title}</h1>
               <p className={styles.description} aria-live="polite">{sending
                 ? <>Sending a 6-digit code to <strong>{pending?.email ?? email.trim()}</strong>…</>
+                : second ? (backup ? 'Enter one of your unused recovery codes.' : 'Enter the six digits from your authenticator app.')
                 : pending ? <>Enter the 6-digit code sent to <strong>{pending.email}</strong>.</>
                 : codeStep ? 'Enter the 6-digit code from your email.' : 'We’ll send a one-time code to your email.'}</p>
-              {codeStep ? <>
+              {second ? <>
+                <label className={styles.label} htmlFor="second-code">{backup ? 'Recovery code' : 'Authenticator code'}</label>
+                <input className={styles.input} id="second-code" autoFocus autoComplete="one-time-code" required
+                  inputMode={backup ? 'text' : 'numeric'} value={code} readOnly={busy}
+                  onChange={event => {setCode(event.target.value.replace(/[\s-]/g, '')); setError('')}} />
+              </> : codeStep ? <>
                 <div className={styles.codeLabel}>
                   <label className={styles.label} htmlFor="modal-code">Verification code</label>
                   {active && pending && !expired && <button type="button" className={styles.pasteCode}
@@ -182,14 +200,18 @@ export default function LoginModalPreviewPage({ step = 'email', intent }) {
               </>}
               {expired && !sending && !error && <p role="status" className={styles.description}>This code has expired. Request a new code.</p>}
               {error && <p role="alert" className={styles.description}>{error}</p>}
-              <button type="submit" className={styles.primaryButton} aria-busy={busy} disabled={!active || busy || (codeStep && (code.length !== 6 || expired))}>
+              <button type="submit" className={styles.primaryButton} aria-busy={busy} disabled={!active || busy || (codeStep && (!validCode || expired))}>
                 {codeStep ? (signup ? 'Create account' : 'Log in') : 'Continue'}
               </button>
-              {active && codeStep && <button className={styles.changeEmail} type="button" disabled={busy || cooldown > 0}
+              {second && !expired && <button type="button" className={styles.changeEmail} disabled={busy}
+                onClick={() => {setBackup(!backup); setCode(''); setError('')}}>
+                {backup ? 'Use authenticator app' : 'Use a recovery code'}
+              </button>}
+              {active && codeStep && !second && <button className={styles.changeEmail} type="button" disabled={busy || cooldown > 0}
                 onClick={event => submit(event, true)}>{cooldown ? `Resend in ${cooldown}s` : 'Resend code'}</button>}
               {codeStep ? (active
                 ? <button className={styles.changeEmail} type="button" disabled={busy}
-                    onClick={() => {remember(null); setCode(''); setError('')}}>Change email</button>
+                    onClick={() => {remember(null); setCode(''); setError('')}}>{second ? 'Start over' : 'Change email'}</button>
                 : <Link className={styles.changeEmail} to="/login-modal-preview">Change email</Link>)
                 : <>
                   <button className={styles.googleButton} type="button" disabled>

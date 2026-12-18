@@ -1,0 +1,19 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_customer_factors",
+  "info": {"singularName":"customer-factor","pluralName":"customer-factors","displayName":"Customer second factors"},
+  "options": {"draftAndPublish":false},
+  "pluginOptions": {"content-manager":{"visible":false},"content-type-builder":{"visible":false}},
+  "attributes": {
+    "customer": {"type":"integer","required":true,"unique":true,"column":{"unique":true},"private":true},
+    "enabled": {"type":"boolean","default":false,"private":true},
+    "versionKey": {"type":"string","private":true},
+    "sealed": {"type":"text","private":true},
+    "backups": {"type":"json","private":true},
+    "lastStep": {"type":"biginteger","private":true},
+    "ticket": {"type":"string","private":true,"unique":true,"column":{"unique":true}},
+    "expires": {"type":"biginteger","private":true},
+    "failures": {"type":"integer","default":0,"private":true},
+    "lockedUntil": {"type":"biginteger","private":true}
+  }
+}

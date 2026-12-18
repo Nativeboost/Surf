@@ -104,7 +104,11 @@ export default function DashboardLayout({ children }) {
         </div>
 
         <div className={styles.sidebar__bottom}>
-          {show2FA ? (
+          {user?.twoFactorEnabled ? (
+            <Link className={styles.twoFa__title} to="/dashboard/settings#security" onClick={closeMenu}>
+              <Icon name="shield" size={16} /> 2FA enabled
+            </Link>
+          ) : show2FA && !inSettings ? (
             <div className={styles.twoFa}>
               <div className={styles.twoFa__head}>
                 <span className={styles.twoFa__title}>
@@ -122,7 +126,7 @@ export default function DashboardLayout({ children }) {
               <p className={styles.twoFa__text}>
                 Protect your Surf Card account with two-factor authentication.
               </p>
-              <button type="button" className={styles.twoFa__button}>
+              <button type="button" className={styles.twoFa__button} onClick={() => { closeMenu(); navigate('/dashboard/settings#security') }}>
                 Enable 2FA
               </button>
             </div>
