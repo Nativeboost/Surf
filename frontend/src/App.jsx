@@ -1,5 +1,6 @@
 import { Navigate, Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { lazy, Suspense, useEffect } from 'react'
+import CookieNotice from './components/CookieNotice.jsx'
 import HomePage from './pages/HomePage.jsx'
 import CardsForIGamingPage from './pages/CardsForIGamingPage.jsx'
 import VirtualCardPage from './pages/VirtualCardPage.jsx'
@@ -75,7 +76,7 @@ function JournalRoute() {
 export default function App() {
   return (
     <Routes>
-      <Route element={<div className="public-layout"><Outlet /></div>}>
+      <Route element={<><div className="public-layout"><Outlet /></div><CookieNotice /></>}>
       <Route path="/" element={<HomePage />} />
       <Route path="/blog" element={<JournalRoute />} />
       <Route path="/blog/:slug" element={<JournalRoute />} />

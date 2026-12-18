@@ -115,7 +115,7 @@
             },
             {
               "type": "highlight",
-              "text": "On a simulated top-up of 100 USDT with a 4% fee on Flex or Business, you pay $4.00 and your balance increases by ",
+              "text": "On a simulated top-up of 100 USDT with a 4% fee on Flex+ or Business, you pay $4.00 and your balance increases by ",
               "strong": "$96.00",
               "after": ". Check the fee shown for your own card before you confirm."
             }
@@ -1204,7 +1204,7 @@
             {
               "type": "ul",
               "items": [
-                "Clear comparison tables for Flex, Business, and Physical Crypto Card.",
+                "Clear comparison tables for Flex+, Business, and Physical Crypto Card.",
                 "Explicit list of supported currencies and top-up networks.",
                 "Up-to-date help guides with real setup steps."
               ]
@@ -2378,7 +2378,7 @@
             {
               "type": "ul",
               "items": [
-                "You have a Business card. Flex does not support Apple Pay.",
+                "You have a Business card. Flex+ does not support Apple Pay.",
                 "Your iPhone has Face ID, Touch ID, or a passcode enabled.",
                 "You are signed in to your Apple Account on the device you want to use.",
                 "Your Surf Card balance is topped up so you can test a live checkout right away."
@@ -2427,7 +2427,7 @@
                 ],
                 [
                   "Card not eligible",
-                  "Flex card",
+                  "Flex+ card",
                   "Use a Business card"
                 ],
                 [
@@ -2494,7 +2494,7 @@
             {
               "type": "ul",
               "items": [
-                "You have a Business card. Flex does not support Google Pay.",
+                "You have a Business card. Flex+ does not support Google Pay.",
                 "Your Android phone has NFC turned on in system settings.",
                 "Screen lock (PIN, pattern, or fingerprint) is active on your device.",
                 "You have access to the email or phone number linked to your Surf Card account."

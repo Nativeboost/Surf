@@ -458,7 +458,7 @@ const steps = [
   },
   {
     number: '03', title: 'Pay Anytime & Anywhere',
-    description: 'Pay online with Flex or use Business to tap in stores with Apple Pay or Google Pay.',
+    description: 'Pay online with Flex+ or use Business to tap in stores with Apple Pay or Google Pay.',
     icon: 'globe', illustration: 'pay-anytime',
   },
 ]
@@ -603,8 +603,8 @@ function ReviewsSection() {
 const faqItems = [
   ['What is Surf Card?', <>Surf Card is a payment card you can <strong>top up with crypto</strong> and use for everyday payments.</>],
   ['Which cryptocurrencies are supported?', 'You can top up with USDT, USDC, BTC and ETH. Check the supported networks in your dashboard before sending.'],
-  ['Where can I use my card?', 'Use Flex for online purchases. To pay in stores with Apple Pay or Google Pay, choose Business.'],
-  ['Are there any monthly fees?', `No. You pay once to get your card. Crypto top-ups on Flex and Business cost ${virtualTopUpFee} of the amount you add.`],
+  ['Where can I use my card?', 'Use Flex+ for online purchases. To pay in stores with Apple Pay or Google Pay, choose Business.'],
+  ['Are there any monthly fees?', `No. You pay once to get your card. Crypto top-ups on Flex+ and Business cost ${virtualTopUpFee} of the amount you add.`],
   ['How long does it take to get my card?', 'You can usually get a virtual card in about two minutes after signing up and topping up.'],
   ['Is it safe to use Surf Card?', 'We verify your email with a one-time code when you log in. If you spot a payment you don’t recognize, you can freeze your card in the dashboard.'],
 ]

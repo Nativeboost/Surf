@@ -77,7 +77,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
   function planFor(card) {
     const name = card.productName ?? card.name;
     let slug = card.slug;
-    if (!slug && name === 'Virtual Card') slug = 'virtual-card';
+    if (!slug && (name === 'Virtual Card' || name === 'Flex')) slug = 'virtual-card';
     if (!slug && name === 'Apple & Google Pay') slug = 'apple-google-pay';
     return cardOptions.find(plan => slug ? plan.slug === slug : plan.title === name) ?? {slug, title:name};
   }
