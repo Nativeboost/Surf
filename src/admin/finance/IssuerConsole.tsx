@@ -1,3 +1,4 @@
+import { IssuerJournal } from './IssuerJournal';
 import { FundingPreview } from './FundingPreview';
 import { useState } from 'react';
 import { IssuerActions } from './IssuerActions';
@@ -104,6 +105,7 @@ export function IssuerConsole({
       )}
       <IssuerActions op={op} visible={!liveWidget} revision={revision} />
       <FundingPreview />
+      <IssuerJournal />
       <a
         href="https://surf.cards/dashboard?issuer=demo"
         target="_blank"

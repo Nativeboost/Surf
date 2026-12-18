@@ -16,6 +16,17 @@ async function main() {
     data: { token },
   } = await tokenReply.json();
   const headers = { authorization: 'Bearer ' + token, 'content-type': 'application/json' };
+  const journal = await fetch(base + '/surf-finance/issuer/journal', { headers });
+  assert.equal(journal.status, 200);
+  assert.match(journal.headers.get('cache-control'), /no-store/);
+  const snapshot = await journal.json();
+  assert.equal(snapshot.source, 'sandbox');
+  assert.equal(snapshot.reservedCents, 0);
+  assert.equal(snapshot.availableCents, snapshot.limitCents);
+  assert.deepEqual(snapshot.pending, []);
+  assert.equal((await fetch(base + '/surf-finance/issuer/journal/1/reconcile', {
+    method: 'POST', headers, body: '{}',
+  })).status, 403);
   const create = async (name, data) => {
     const response = await fetch(base + '/content-manager/collection-types/api::' + name + '.' + name, {
       method: 'POST',

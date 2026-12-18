@@ -1,18 +1,15 @@
 import type { Core } from '@strapi/strapi';
-import { createHash } from 'node:crypto';
+import {
+  hash,
+  operations as table,
+  withJournal,
+  openReserve,
+  recordFunding,
+  SandboxError,
+} from './journal';
+export { SandboxError } from './journal';
 import { adapterFor, providerId } from './registry';
 import { type Command, type Receipt } from './contract';
-
-const hash = (s: string) => createHash('sha256').update(s).digest('hex');
-const table = 'api::issuer-operation.issuer-operation';
-export class SandboxError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 // Never accept an email, API endpoint, environment or provider from the client.
 function parse(input: Record<string, unknown>, key: string): Command {
@@ -44,6 +41,7 @@ function parse(input: Record<string, unknown>, key: string): Command {
 export async function submitSandbox(
   app: Core.Strapi,
   input: Record<string, unknown>,
+  actor = 'system',
 ) {
   if (
     process.env.SURF_PROVIDER_MODE !== 'sandbox' ||
@@ -71,26 +69,61 @@ export async function submitSandbox(
   if (!row) {
     adapter.validateTestConfig?.();
     try {
-      const reserved = await store.create({
-        data: { operationKey: key, fingerprint, provider, targetLock },
-      });
-      let receipt: Receipt;
+      const data = {
+        operationKey: key,
+        fingerprint,
+        provider,
+        targetLock,
+        commandKind: command.op,
+      };
+      const reserved =
+        command.op === 'fund'
+          ? await withJournal(app, async (trx, day) => {
+              const existing = await load();
+              if (existing)
+                throw new SandboxError(409, 'Check the latest status');
+              const created = await store.create({ data });
+              await openReserve(
+                app,
+                trx,
+                day,
+                key,
+                provider,
+                command.grossCents,
+                actor,
+              );
+              return created;
+            })
+          : await store.create({ data });
       try {
-        receipt = await adapter.submitTest(command, key);
+        const receipt = await adapter.submitTest(command, key);
+        if (command.op === 'fund') {
+          if (
+            receipt.op !== 'fund' ||
+            receipt.cardId !== command.cardId ||
+            receipt.grossCents !== command.grossCents
+          )
+            throw new SandboxError(409, 'Conflicting provider amount');
+          return await recordFunding(
+            app,
+            { ...data, id: reserved.id, targetLock: targetLock! },
+            receipt,
+            actor,
+          );
+        }
+        if (receipt.op !== command.op)
+          throw new SandboxError(409, 'Conflicting issuer response');
+        await store.update({
+          where: { id: reserved.id },
+          data: { receipt, targetLock: null },
+        });
+        return receipt;
       } catch {
         throw new SandboxError(
           409,
           'Outcome unknown. Reconcile before another attempt.',
         );
       }
-      const hold =
-        receipt.op === 'fund' &&
-        (receipt.state === 'pending' || receipt.state === 'review');
-      await store.update({
-        where: { id: reserved.id },
-        data: { receipt, targetLock: hold ? targetLock : null },
-      });
-      return receipt;
     } catch (error) {
       if (error instanceof SandboxError) throw error;
       row = await load();
@@ -111,22 +144,43 @@ export async function submitSandbox(
     throw new SandboxError(409, 'Already submitted. Check with the issuer.');
   if (
     prior.op === 'fund' &&
-    prior.state === 'pending' &&
-    adapter.fundingStatus
-  ) {
-    // Reconciliation is GET-only, even after the provider's replay window.
-    const receipt = await adapter.fundingStatus(prior.cardId, prior.transferId);
-    if (receipt.grossCents !== prior.grossCents)
-      throw new SandboxError(409, 'Conflicting provider amount');
-    if (receipt.state === 'credited' || receipt.state === 'failed') {
-      const changed = await store.updateMany({
-        where: { id: row.id, targetLock },
-        data: { receipt, targetLock: null },
-      });
-      if (changed.count !== 1)
-        throw new SandboxError(409, 'Check the latest status');
-    }
-    return receipt;
-  }
+    (prior.state === 'pending' || prior.state === 'review')
+  )
+    return reconcileSandbox(app, row.id, actor);
   return prior;
+}
+
+// A transfer reference comes only from an authenticated issuer response.
+// A reconciliation can read a status even when new sandbox commands are paused.
+export async function reconcileSandbox(
+  app: Core.Strapi,
+  id: number,
+  actor = 'system',
+) {
+  if (process.env.SURF_PROVIDER_MODE !== 'sandbox')
+    throw new SandboxError(403, 'Sandbox only');
+  if (!Number.isSafeInteger(id) || id <= 0)
+    throw new SandboxError(400, 'Invalid operation');
+  const row = await app.db.query(table).findOne({ where: { id } });
+  const prior = row?.receipt as Receipt | null;
+  if (!row || !prior || prior.op !== 'fund')
+    throw new SandboxError(409, 'No transfer to reconcile');
+  const provider = providerId(row.provider);
+  if (provider !== process.env.SURF_PROVIDER)
+    throw new SandboxError(409, 'Different issuer');
+  if (prior.state === 'credited' || prior.state === 'failed') return prior;
+  if (!row.targetLock || hash(provider + ':' + prior.cardId) !== row.targetLock)
+    throw new SandboxError(409, 'Conflicting card');
+  const adapter = adapterFor(provider, 'sandbox');
+  if (adapter.mode !== 'sandbox' || !adapter.fundingStatus)
+    throw new SandboxError(403, 'Unsupported operation');
+  const result = await adapter.fundingStatus(prior.cardId, prior.transferId);
+  if (
+    result.op !== 'fund' ||
+    result.transferId !== prior.transferId ||
+    result.cardId !== prior.cardId ||
+    result.grossCents !== prior.grossCents
+  )
+    throw new SandboxError(409, 'Conflicting transfer');
+  return recordFunding(app, row, result, actor);
 }
