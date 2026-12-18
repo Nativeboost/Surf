@@ -9,14 +9,14 @@ import { usdtCryptoCard } from './usdtcryptocard';
 import { izipay } from './izipay';
 
 type Scope = 'admin' | 'customer';
+type Factory = (scope: Scope) => IssuerAdapter;
 type Registration = {
   name: string;
   documentation: string;
   products: readonly Product[];
-  live: (scope: Scope) => IssuerAdapter;
-  sandbox?: (scope: Scope) => IssuerAdapter;
+  allowAdminTestCommands?: boolean;
   webhookSecret?: () => string | undefined;
-};
+} & ({ live: Factory; sandbox?: Factory } | { live?: never; sandbox: Factory });
 
 // Server-only allowlist. The keys are durable routing IDs stored on orders.
 // Never load module names, hosts, credential names or factories from a request.
@@ -33,6 +33,7 @@ const definitions = {
     products: ['virtual-card', 'apple-google-pay'],
     live: (scope: Scope) => izipay('live', scope),
     sandbox: (scope: Scope) => izipay('sandbox', scope),
+    allowAdminTestCommands: true,
     webhookSecret: () => process.env.IZIPAY_SANDBOX_WEBHOOK_SECRET,
   },
 } satisfies Record<string, Registration>;
@@ -63,7 +64,7 @@ export function providerForProduct(slug: unknown): ProviderId {
   const key =
     slug === 'virtual-card' ? 'SURF_FLEX_ISSUER' : 'SURF_BUSINESS_ISSUER';
   const id = providerId(process.env[key] ?? legacy);
-  if (!registration(id).products.includes(slug))
+  if (!registration(id).live || !registration(id).products.includes(slug))
     throw new Error('Unsupported issuer product');
   return id;
 }
@@ -115,6 +116,7 @@ export function cardRoute(row: {
   issuerCardId?: unknown;
 }) {
   const provider = providerId(row.issuerProvider ?? legacy);
+  requireValue(registration(provider).live);
   const stored = row.issuerCardId;
   requireValue(typeof stored === 'string');
   const id = identifier(stored.split(':').pop());

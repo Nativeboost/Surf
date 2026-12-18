@@ -2,10 +2,10 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import type { Knex } from 'knex';
 import { createHash } from 'node:crypto';
-import { identifier, type ProviderId, type Receipt } from './contract';
+import { identifier, type Receipt } from './contract';
 
 export const operations = 'api::issuer-operation.issuer-operation';
-const entries = 'api::issuer-entry.issuer-entry';
+export const entries = 'api::issuer-entry.issuer-entry';
 export const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 type Funding = Extract<Receipt, { op: 'fund' }>;
 
@@ -116,13 +116,36 @@ export async function openReserve(
   trx: Knex.Transaction,
   day: string,
   key: string,
-  provider: ProviderId,
+  provider: string,
   grossCents: number,
   actor: string,
+  exposure?: { issuer: string; maxCents: number },
 ) {
   const { availableCents } = await budget(app, trx, day);
   if (grossCents > availableCents)
     throw new SandboxError(409, 'Insufficient sandbox daily budget');
+  // Conservative sandbox ceiling across UTC days. Open debits plus all
+  // confirmed loads, excluding fees. No spend/withdrawal inferred from UI data.
+  if (exposure) {
+    if (
+      !/^[a-z0-9-]{1,40}$/.test(exposure.issuer) ||
+      !provider.startsWith('sandbox:' + exposure.issuer + ':')
+    )
+      throw new SandboxError(409, 'Invalid exposure group');
+    const table = app.db.metadata.get(entries).tableName;
+    const totals = await trx({ r: table })
+      .leftJoin({ c: table }, 'c.closes_key', 'r.entry_key')
+      .where('r.kind', 'reserve')
+      .where('r.provider', 'like', 'sandbox:' + exposure.issuer + ':%')
+      .select(
+        trx.raw(
+          'coalesce(sum(coalesce(c.net_cents, r.gross_cents)), 0) as outstanding',
+        ),
+      )
+      .first();
+    if (cents(totals.outstanding) + grossCents > cents(exposure.maxCents))
+      throw new SandboxError(409, 'Issuer exposure limit');
+  }
   await app.db.query(entries).create({
     data: {
       entryKey: key,
@@ -136,7 +159,7 @@ export async function openReserve(
   });
 }
 
-function transferKey(provider: ProviderId, id: string) {
+export function transferKey(provider: string, id: string) {
   return hash(JSON.stringify(['sandbox', provider, identifier(id)]));
 }
 
@@ -145,7 +168,7 @@ export async function recordFunding(
   operation: {
     id: number;
     operationKey: string;
-    provider: ProviderId;
+    provider: string;
     targetLock: string;
     commandKind?: string | null;
   },
@@ -162,7 +185,8 @@ export async function recordFunding(
       (!Number.isSafeInteger(netCents) ||
         netCents < 0 ||
         netCents > grossCents)) ||
-    (state === 'credited' && netCents === null) ||
+    (state === 'credited' && !netCents) ||
+    (state === 'failed' && netCents !== null && netCents !== 0) ||
     hash(provider + ':' + identifier(receipt.cardId)) !== targetLock
   )
     throw new SandboxError(409, 'Invalid funding receipt');

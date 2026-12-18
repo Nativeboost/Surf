@@ -76,7 +76,7 @@ export function issuerCatalog() {
   const { mode, primary } = config;
   const issuers = registeredIssuers.map((id) => {
     const def = registration(id);
-    const live = adapterFor(id, 'live');
+    const live = def.live ? adapterFor(id, 'live') : undefined;
     const sandbox = def.sandbox ? adapterFor(id, 'sandbox') : undefined;
     const current = mode === 'sandbox' ? sandbox : live;
     const status = configuredIssuer(id, config).status;
@@ -85,12 +85,15 @@ export function issuerCatalog() {
       name: def.name,
       documentation: def.documentation,
       products: def.products,
-      modes: sandbox ? ['live', 'sandbox'] : ['live'],
+      modes: [...(live ? ['live'] : []), ...(sandbox ? ['sandbox'] : [])],
       reporting: status,
       reports: current ? supported(current) : [],
       transactionsScope: current?.transactionsScope ?? null,
-      testCommandsSupported: Boolean(sandbox?.submitTest),
+      testCommandsSupported: Boolean(
+        def.allowAdminTestCommands && sandbox?.submitTest,
+      ),
       testCommandsEnabled: Boolean(
+        def.allowAdminTestCommands &&
         sandbox?.submitTest &&
         status === 'configured' &&
         mode === 'sandbox' &&
@@ -118,7 +121,7 @@ export function issuerCatalog() {
 // One dispatcher for existing widgets and the typed HTTP API. Keep the
 // existing widget's select-card and unsupported signals for old clients.
 export async function readReport(
-  adapter: IssuerAdapter,
+  adapter: Omit<IssuerAdapter, 'id'>,
   resource: Report,
   cardId?: string,
 ) {

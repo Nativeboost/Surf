@@ -9,6 +9,10 @@
     "targetLock": {"type":"string","unique":true,"column":{"unique":true},"private":true},
     "commandKind": {"type":"string","private":true},
     "transferKey": {"type":"string","unique":true,"column":{"unique":true},"private":true},
+    "sourceKey": {"type":"string","unique":true,"column":{"unique":true},"private":true},
+    "bindingKey": {"type":"string","unique":true,"column":{"unique":true},"private":true},
+    "programKey": {"type":"string","private":true},
+    "fundingPlan": {"type":"json","private":true},
     "fingerprint": {"type":"string","required":true,"private":true},
     "provider": {"type":"string","required":true,"private":true},
     "receipt": {"type":"json","private":true}

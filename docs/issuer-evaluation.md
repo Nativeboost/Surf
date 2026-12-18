@@ -58,3 +58,5 @@ cardholder details and no command methods. Its test-only ID is absent from the
    A passing reporting test says nothing about production authorization,
    wallet eligibility or funding safety. Keep the existing issuer on every
    historical card and unresolved order. Keep real writes disabled.
+
+For program-level onboarding, run [the offline Strapi suite](issuer-offline.md). It covers issuance, card controls, screening evidence, funding reservations, failure recovery and statement reconciliation in a disposable database.

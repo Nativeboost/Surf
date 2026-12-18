@@ -53,8 +53,12 @@ test('v1 exposes the registered issuer capabilities without credentials or netwo
   for (const item of catalog.issuers) {
     assert.equal(item.liveWrites, false);
     assert.equal(item.testCommandsEnabled, false);
-    for (const scope of ['admin', 'customer'])
-      assert.equal(adapterFor(item.id, 'live', scope).submitTest, undefined);
+    assert(item.modes.length);
+    for (const scope of ['admin', 'customer']) {
+      if (item.modes.includes('live'))
+        assert.equal(adapterFor(item.id, 'live', scope).submitTest, undefined);
+      else assert.throws(() => adapterFor(item.id, 'live', scope));
+    }
   }
   await assert.rejects(issuerReport('izipay', 'balance'), {
     status: 403,
