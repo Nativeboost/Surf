@@ -60,6 +60,7 @@ async function paidCounts(strapi: Core.Strapi, uid: typeof saleId | typeof order
     const legacy = query.clone().clearSelect().clearGroup().select({product:productColumn, buyer:'sale.customer_ref'});
     const incoming = db({d:strapi.db.metadata.get('api::live-deposit.live-deposit').tableName})
       .join({p:strapi.db.metadata.get(productId).tableName},'p.slug','d.product_slug')
+      .where(function(){ this.whereNull('d.aml_status').orWhere('d.aml_status','clear'); })
       .whereNotNull('d.tx_id').where(function(){
         this.where({ 'd.payment_state':'confirmed' }).whereNotNull('d.treasury_tx_id').whereNotNull('d.paid_at')
           .orWhere(function(){

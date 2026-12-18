@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const {randomBytes,randomUUID,createHash} = require('node:crypto');
 const {accountInvoices} = require('../dist/src/customer/invoice');
-const {checkLiveDeposit} = require('../dist/src/finance/live-deposit');
+const {checkLiveDeposit,reconcileLiveDeposits} = require('../dist/src/finance/live-deposit');
 const {reconcileTreasury} = require('../dist/src/finance/tron-collection');
 const {activateTestCard,liveSales} = require('../dist/src/finance/manual-activation');
 const {setupReceivingWallet,walletStatus,receivingConfig} = require('../dist/src/finance/receiving-wallet');
@@ -58,7 +58,19 @@ module.exports=async function testIntake(app) {
     let inboxId='a'.repeat(64);
     let row, showIncoming=false, showOutgoing=false,wrongSender=false, treasuryTx, signed, broadcasts=0, amount=1000000;
     let gas=true;
+    let paidChecks=0, polls=0;
     global.fetch=async(url,init)=>{
+      if (new URL(url).origin==='https://extrnlapiendpoint.silencatech.com') {
+        const recheck=new URL(url).pathname==='/recheck/';
+        if (recheck) polls++; else paidChecks++;
+        const uid='12345';
+        const token=createHash('md5').update((recheck?uid:inboxId)+':example-key:99').digest('hex');
+        assert.deepEqual(Object.fromEntries(init.body),{accessId:'99',token,...(recheck?{uid}:
+          {hash:inboxId,address:row.address,direction:'deposit',asset:'TRX',flow:'advanced'})});
+        return Response.json({result:true,data:{uid,tx:inboxId,address:row.address,asset:'TRX',flow:'advanced',
+          amount,tokenDetails:{code:'USDT',precision:6,issuer:mainnets.TRON.tokens.USDT},
+          status:recheck?'success':'pending',direction:'deposit',riskscore:0.15,signals:{sanctions:0}}});
+      }
       assert.equal(init.headers['x-api-key'],'fixture');
       assert.equal(new URL(url).origin,new URL(url).pathname.startsWith('/v3/') ?
         'https://api.tatum.io' : 'https://tron-mainnet.gateway.tatum.io');
@@ -91,6 +103,10 @@ module.exports=async function testIntake(app) {
       }
       throw Error('Unexpected HTTP request');
     };
+    process.env.AMLBOT_ENABLED='true';
+    process.env.AMLBOT_ACCESS_ID='99';
+    process.env.AMLBOT_ACCESS_KEY='example-key';
+    process.env.AMLBOT_REVIEW_PERCENT='60';
     const order=await accountInvoices(app,owner,'live-tron',input);
     assert.deepEqual(await accountInvoices(app,owner,'live-tron',input),order);
     assert.equal(await accountInvoices(app,other,'view',order),null);
@@ -104,6 +120,31 @@ module.exports=async function testIntake(app) {
     await checkLiveDeposit(app,row);
     row=await store.findOne({where:order});
     assert.equal(row.paymentState,'received');assert.equal(row.txId,inboxId);assert.equal(row.paidAt,null);
+    assert.equal(row.amlStatus,'queued');
+    assert.equal(Date.parse(row.nextCheckAt)-Date.parse(row.receivedAt),300000);
+    delete process.env.AMLBOT_ENABLED; // Existing holds survive a configuration change.
+    await reconcileLiveDeposits(app);
+    assert.equal(paidChecks,0);
+    await assert.rejects(accountInvoices(app,owner,'activate',order));
+    assert.equal((await liveSales(app,1)).paidCents,0);
+    const tick=async()=>{
+      await store.update({where:order,data:{nextCheckAt:new Date(0)}});
+      await reconcileLiveDeposits(app);
+      return store.findOne({where:order});
+    };
+    row=await tick();
+    assert.equal(row.amlStatus,'pending');
+    assert.equal(row.amlDetails.uid,'12345');
+    const pending=await accountInvoices(app,owner,'view',order);
+    assert.equal(pending.state,'received');
+    assert.doesNotMatch(JSON.stringify(pending),/amlDetails|riskscore|example-key|amlStatus/);
+    await assert.rejects(activateTestCard(app,{kind:'purchase',...order},'admin:7'));
+    await reconcileTreasury(app,row);
+    assert.equal(broadcasts,0);
+    row=await tick();
+    assert.equal(row.amlStatus,'clear');
+    assert.equal(paidChecks,1);
+    assert.equal(polls,1);
     assert.equal((await accountInvoices(app,owner,'view',order)).state,'payment_received');
     assert.equal((await liveSales(app,1)).paidCents,100);
     const collect=async()=>{
@@ -200,6 +241,7 @@ module.exports=async function testIntake(app) {
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, manual activation and gift revenue isolation');
   }finally{
     await app.db.query('api::card-product.card-product').update({where:{slug:'virtual-card'},data:{pilotCustomerEmail:null}});
+    for (const key of ['ENABLED','ACCESS_ID','ACCESS_KEY','REVIEW_PERCENT']) delete process.env['AMLBOT_'+key];
     global.fetch=original;delete process.env.TATUM_API_KEY;
     await storeSettings.delete({key:'wallet-v1'});
     await users.delete({where:{id:recipient.id}});

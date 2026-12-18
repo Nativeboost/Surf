@@ -1,0 +1,133 @@
+import { createHash } from 'node:crypto';
+import type { Core } from '@strapi/strapi';
+import { mainnets } from './custody';
+import { transition } from './payment-events';
+
+const deposits = 'api::live-deposit.live-deposit';
+const endpoint = 'https://extrnlapiendpoint.silencatech.com/';
+const minute = 60_000;
+const uidPattern = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export function amlConfig() {
+  const accessId = process.env.AMLBOT_ACCESS_ID?.trim();
+  const key = process.env.AMLBOT_ACCESS_KEY?.trim();
+  const threshold = Number(process.env.AMLBOT_REVIEW_PERCENT);
+  if (!accessId || !/^\d+$/.test(accessId) || !key ||
+      !Number.isInteger(threshold) || threshold < 1 || threshold > 100) return null;
+  return {accessId, key, threshold};
+}
+
+// Pin the obligation to the invoice. Losing credentials must never release a hold.
+export function requiresAml() {
+  return process.env.AMLBOT_ENABLED === 'true';
+}
+
+export function amlQueue(row: {amlStatus?:string | null}, at:number) {
+  return row.amlStatus || requiresAml()
+    ? {amlStatus:'queued', nextCheckAt:new Date(at + 5 * minute)}
+    : {};
+}
+
+type Decision = {
+  uid?:string; score?:number; reason?:string; threshold?:number; attempts?:number;
+  txId?:string; address?:string; transferIndex?:number; units?:string;
+};
+export type ScreenedPayment = {
+  amlStatus?:string | null; amlDetails?:Decision | null; txId?:string;
+  address?:string; transferIndex?:number; receivedUnits?:string;
+};
+
+export function amlCleared(row:ScreenedPayment) {
+  if (row.amlStatus == null) return row.amlDetails == null;
+  const d = row.amlDetails;
+  return row.amlStatus === 'clear' && !!d?.uid && !d.reason &&
+    typeof d.threshold === 'number' && d.threshold > 0 && d.threshold <= 100 &&
+    typeof d.score === 'number' && d.score >= 0 && d.score < d.threshold / 100 &&
+    !!row.txId && d.txId === row.txId &&
+    d.address === row.address && d.transferIndex === row.transferIndex && d.units === row.receivedUnits;
+}
+
+type Order = ScreenedPayment & {id:number; address:string; txId:string; transferIndex:number; receivedUnits:string};
+type Result = { status:'pending' | 'clear' | 'review'; details:Decision };
+
+async function request(row:Order, config:NonNullable<ReturnType<typeof amlConfig>>):Promise<Result> {
+  const {accessId,key,threshold} = config;
+  const uid = row.amlDetails?.uid;
+  const invalid:Result = {status:'review',details:{uid,reason:'invalid_response'}};
+  if (!/^[a-f0-9]{64}$/.test(row.txId) || !/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(row.address) ||
+      (row.amlStatus === 'pending' && (!uid || !uidPattern.test(uid)))) return invalid;
+  // AMLBot Web API requires this signature, including for free UID lookups.
+  const token = createHash('md5').update([uid || row.txId,key,accessId].join(':')).digest('hex');
+  const body = new URLSearchParams({accessId,token});
+  if (uid) body.set('uid',uid);
+  else for (const [name,value] of Object.entries({
+    hash:row.txId,address:row.address,asset:'TRX',direction:'deposit',flow:'advanced',
+  })) body.set(name,value);
+  const response = await fetch(endpoint + (uid ? 'recheck/' : ''), {
+    method:'POST',body,redirect:'error',signal:AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error('AMLBot unavailable');
+  const reply = await response.json() as {result?:boolean; termsConfirmRequired?:boolean; data?:Record<string,unknown>};
+  const d = reply?.data;
+  if (reply?.result !== true || reply.termsConfirmRequired || !d ||
+      typeof d.uid !== 'string' || !uidPattern.test(d.uid) || (uid && d.uid !== uid) ||
+      d.tx !== row.txId || d.address !== row.address || d.asset !== 'TRX' ||
+      (d.network != null && d.network !== 'TRX') || d.flow !== 'advanced') return invalid;
+  if (d.status === 'pending') return {status:'pending',details:{uid:d.uid}};
+  const tokenDetails = d.tokenDetails as Record<string,unknown> | undefined;
+  if (tokenDetails?.code !== 'USDT' || tokenDetails.precision !== 6 ||
+      tokenDetails.issuer !== mainnets.TRON.tokens.USDT || String(d.amount) !== row.receivedUnits) {
+    return {status:'review',details:{uid:d.uid,reason:'transfer_mismatch'}};
+  }
+  const score = d.riskscore;
+  const signals = d.signals as Record<string,unknown> | undefined;
+  if (d.status !== 'success' || d.direction !== 'deposit' ||
+      typeof score !== 'number' || !Number.isFinite(score) || score < 0 || score > 1 ||
+      !signals || typeof signals !== 'object' || Array.isArray(signals) ||
+      Object.values(signals).some(v=>typeof v !== 'number' || v < 0 || v > 1)) return invalid;
+  const flagged = ['sanctions','terrorism_financing','stolen_coins','ransom','mixer','scam']
+    .find(name=>Number(signals[name]) > 0);
+  const reason = d.hasBlackListFlag || d.blackListsConnections ? 'blacklist' : flagged || (score >= threshold/100 ? 'threshold' : undefined);
+  return {status:reason ? 'review' : 'clear',details:{uid:d.uid,score,threshold,reason}};
+}
+
+// Called only by the scheduled job. Reserve the paid submission before leaving
+// the database. After an ambiguous POST, never spend a second credit automatically.
+export async function screenDeposit(app:Core.Strapi,row:Order) {
+  if (!['queued','checking','pending'].includes(row.amlStatus || '')) return;
+  const store = app.db.query(deposits);
+  const where = {id:row.id,paymentState:'received',txId:row.txId,address:row.address,
+    transferIndex:row.transferIndex,receivedUnits:row.receivedUnits};
+  const now = Date.now();
+  const config = amlConfig();
+  const uid = row.amlDetails?.uid;
+  const attempts = (row.amlDetails?.attempts ?? 0) + 1;
+  const status = row.amlStatus;
+  const lease = new Date(now + 2 * minute);
+  const claim = await store.updateMany({
+    where:{...where,amlStatus:status,nextCheckAt:{$lte:new Date(now)}},
+    data:{amlStatus:'checking',nextCheckAt:lease},
+  });
+  if (!claim.count) return;
+  let decision:Result;
+  if (status === 'checking' && !uid) {
+    decision = {status:'review',details:{reason:'interrupted'}};
+  } else if (!config || attempts > 15) {
+    decision = {status:'review',details:{uid,reason:!config ? 'configuration' : 'timeout'}};
+  } else {
+    try {
+      decision = await request(row,config);
+    } catch {
+      decision = {status:uid ? 'pending' : 'review',details:{uid,reason:'unavailable'}};
+    }
+  }
+  const details = {...decision.details,attempts,txId:row.txId,address:row.address,
+    transferIndex:row.transferIndex,units:row.receivedUnits};
+  const review = decision.status === 'review';
+  await transition(app,row.id,'aml_'+decision.status,{
+    where:{...where,amlStatus:'checking',nextCheckAt:lease},
+    data:{amlStatus:decision.status,amlDetails:details,
+      ...(review ? {paymentState:'review',sweepState:'review'} : {}),
+      nextCheckAt:review ? null : decision.status === 'pending' ? lease : new Date()},
+  },{aml:decision.details});
+}
