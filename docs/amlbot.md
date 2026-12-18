@@ -16,8 +16,9 @@ chain, direction, mode, API ID and signature. It contains no customer profile.
 1. Retain the existing Tatum mainnet setup and two-minute Cloudflare cron.
    Set Worker secrets `AMLBOT_ACCESS_ID` and `AMLBOT_ACCESS_KEY` on
    `surf-strapi-cms`. Use Cloudflare's secret inputs, never frontend variables.
-2. Set `AMLBOT_REVIEW_PERCENT` to the approved integer percentage (1–100).
-   There is no default threshold. Confirm the additional review rules below.
+2. Wrangler sets `AMLBOT_REVIEW_PERCENT` to 60. A score of exactly 60%
+   triggers review. Any positive sanctions signal triggers review even at
+   a score of zero. Keep this non-secret setting in `wrangler.jsonc`.
 3. Deploy the Worker and Strapi container together. Verify database backup,
    schema sync and admin access. Configure bindings on the deployed version
    and ensure the container restarts with them. Set `AMLBOT_ENABLED=true`

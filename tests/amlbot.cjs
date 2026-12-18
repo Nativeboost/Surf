@@ -1,4 +1,7 @@
 const {test} = require('node:test');
+const {readFileSync} = require('node:fs');
+const {parseConfigFileTextToJson} = require('typescript');
+const worker = parseConfigFileTextToJson('wrangler.jsonc',readFileSync(require.resolve('../wrangler.jsonc'),'utf8')).config;
 const assert = require('node:assert/strict');
 const {screenDeposit,amlCleared,amlConfig,amlQueue} = require('../dist/src/finance/amlbot');
 const {acceptedReceipt} = require('../dist/src/finance/manual-activation');
@@ -15,13 +18,15 @@ const order = {id:1,address,txId,transferIndex:0,receivedUnits:'1000000',totalCe
 function setup(t) {
   const env = {...process.env};
   Object.assign(process.env,{AMLBOT_ENABLED:'true',AMLBOT_ACCESS_ID:'99',
-    AMLBOT_ACCESS_KEY:'test-only',AMLBOT_REVIEW_PERCENT:'60'});
+    AMLBOT_ACCESS_KEY:'test-only',AMLBOT_REVIEW_PERCENT:worker.vars.AMLBOT_REVIEW_PERCENT});
   t.after(()=>{for(const k of Object.keys(process.env).filter(k=>k.startsWith('AMLBOT_'))) {
     if (k in env) process.env[k]=env[k]; else delete process.env[k];
   }});
 }
 
 for (const [name,overrides,reason] of [
+  ['just below threshold',{riskscore:0.5999},undefined],
+  ['sanctions with zero score',{riskscore:0,signals:{sanctions:0.000001}},'sanctions'],
   ['threshold inclusive',{riskscore:0.6},'threshold'],
   ['sanctions at low risk',{signals:{sanctions:0.001}},'sanctions'],
   ['flagged counterparty',{hasBlackListFlag:true},'blacklist'],
@@ -85,6 +90,7 @@ for (const [name,overrides,reason] of [
 
 test('AMLBot legacy, overpayment and configuration rules', t=>{
   setup(t);
+  assert.equal(amlConfig().threshold,60);
   assert.equal(amlCleared({}),true);
   assert.equal(amlQueue({},100).amlStatus,'queued');
   delete process.env.AMLBOT_ENABLED;
