@@ -8,8 +8,18 @@ import {
   SandboxError,
 } from './journal';
 export { SandboxError } from './journal';
-import { adapterFor, providerId } from './registry';
-import { type Command, type Receipt } from './contract';
+import { adapterFor, providerId, registration } from './registry';
+import { identifier, type Command, type Receipt } from './contract';
+import {
+  checkProgram,
+  programScope,
+  quoteLoad,
+  sourceKey,
+  verifySettlement,
+  type LoadPlan,
+  type LoadSource,
+  type Program,
+} from './program';
 
 // Never accept an email, API endpoint, environment or provider from the client.
 function parse(input: Record<string, unknown>, key: string): Command {
@@ -38,10 +48,35 @@ function parse(input: Record<string, unknown>, key: string): Command {
   throw new SandboxError(400, 'Invalid test command');
 }
 
-export async function submitSandbox(
+// The HTTP entry points always resolve an allowlisted adapter. Program
+// onboarding uses a separate server-only entry, never an HTTP parameter.
+export function submitSandbox(
   app: Core.Strapi,
   input: Record<string, unknown>,
   actor = 'system',
+) {
+  return submit(app, input, actor);
+}
+
+export function programSandbox(app: Core.Strapi, profile: Program) {
+  const program = {
+    ...profile,
+    tariff: { ...profile.tariff },
+    ...programScope(profile),
+  };
+  return {
+    submit: (input: Record<string, unknown>, source?: LoadSource) =>
+      submit(app, input, 'sandbox-program', program, source),
+    reconcile: (id: number) => reconcile(app, id, 'sandbox-program', program),
+  };
+}
+
+async function submit(
+  app: Core.Strapi,
+  input: Record<string, unknown>,
+  actor: string,
+  program?: Program & ReturnType<typeof programScope>,
+  source?: LoadSource,
 ) {
   if (
     process.env.SURF_PROVIDER_MODE !== 'sandbox' ||
@@ -52,14 +87,41 @@ export async function submitSandbox(
   if (typeof operationId !== 'string' || !/^[a-f0-9]{32}$/.test(operationId))
     throw new SandboxError(400, 'Expected a new 128-bit operation ID');
   const key = hash('surf:sandbox:' + operationId);
-  const command = parse(input, key);
-  const provider = providerId(process.env.SURF_PROVIDER);
-  const adapter = adapterFor(provider, 'sandbox');
-  if (!adapter.submitTest || adapter.mode !== 'sandbox')
+  const request = parse(
+    program && input.op === 'fund'
+      ? { ...input, grossCents: input.customerCents }
+      : input,
+    key,
+  );
+  const provider = program?.provider ?? providerId(process.env.SURF_PROVIDER);
+  const adapter =
+    program?.adapter ?? adapterFor(providerId(provider), 'sandbox');
+  if (program && programScope(program).programKey !== program.programKey)
+    throw new SandboxError(409, 'Program changed');
+  if (
+    (!program && !registration(providerId(provider)).allowAdminTestCommands) ||
+    !adapter.submitTest ||
+    adapter.mode !== 'sandbox'
+  )
     throw new SandboxError(403, 'Unsupported operation');
-  const fingerprint = hash(JSON.stringify([provider, command]));
+  const incoming =
+    program && request.op === 'fund'
+      ? sourceKey(
+          source,
+          program.programKey,
+          request.cardId,
+          request.grossCents,
+        )
+      : null;
+  const fingerprint = hash(
+    JSON.stringify(
+      program
+        ? [provider, program.programKey, request, incoming]
+        : [provider, request],
+    ),
+  );
   const targetLock =
-    command.op === 'issue' ? null : hash(provider + ':' + command.cardId);
+    request.op === 'issue' ? null : hash(provider + ':' + request.cardId);
   const store = app.db.query(table);
 
   // Commit the reservation BEFORE touching the provider. Unique constraints
@@ -68,6 +130,46 @@ export async function submitSandbox(
   let row = await load();
   if (!row) {
     adapter.validateTestConfig?.();
+    let fundingPlan: LoadPlan | undefined;
+    if (program) {
+      checkProgram(program);
+      if (request.op === 'issue') {
+        if (request.product !== program.product)
+          throw new SandboxError(409, 'Program mismatch');
+      } else {
+        const binding = await store.findOne({
+          where: {
+            bindingKey: targetLock!,
+            programKey: program.programKey,
+            provider,
+          },
+        });
+        if (
+          !binding ||
+          binding.receipt?.state !== 'issued' ||
+          binding.receipt.cardId !== request.cardId
+        )
+          throw new SandboxError(409, 'Card is not bound to this program');
+        if (request.op === 'fund') {
+          try {
+            fundingPlan = {
+              cardId: request.cardId,
+              ...quoteLoad(request.grossCents, program.tariff),
+            };
+          } catch {
+            throw new SandboxError(400, 'Invalid program quote');
+          }
+        }
+      }
+    }
+    const command: Command = fundingPlan
+      ? {
+          op: 'fund',
+          cardId: fundingPlan.cardId,
+          grossCents: fundingPlan.grossCents,
+          netCents: fundingPlan.netCents,
+        }
+      : request;
     try {
       const data = {
         operationKey: key,
@@ -75,6 +177,11 @@ export async function submitSandbox(
         provider,
         targetLock,
         commandKind: command.op,
+        ...(program && {
+          programKey: program.programKey,
+          sourceKey: incoming,
+          fundingPlan,
+        }),
       };
       const reserved =
         command.op === 'fund'
@@ -91,33 +198,59 @@ export async function submitSandbox(
                 provider,
                 command.grossCents,
                 actor,
+                program && {
+                  issuer: program.adapter.id,
+                  maxCents: program.maxExposureCents,
+                },
               );
               return created;
             })
           : await store.create({ data });
       try {
-        const receipt = await adapter.submitTest(command, key);
+        const receipt = await adapter.submitTest({ ...command }, key);
         if (command.op === 'fund') {
           if (
             receipt.op !== 'fund' ||
             receipt.cardId !== command.cardId ||
-            receipt.grossCents !== command.grossCents
+            receipt.grossCents !== command.grossCents ||
+            (fundingPlan &&
+              receipt.netCents !== null &&
+              receipt.netCents !== fundingPlan.netCents &&
+              receipt.state !== 'failed')
           )
             throw new SandboxError(409, 'Conflicting provider amount');
           return await recordFunding(
             app,
             { ...data, id: reserved.id, targetLock: targetLock! },
-            receipt,
+            // A program POST only acknowledges. Status + statement close it.
+            fundingReceipt(receipt, !!program),
             actor,
           );
         }
         if (receipt.op !== command.op)
           throw new SandboxError(409, 'Conflicting issuer response');
+        const cardId = identifier(receipt.cardId);
+        if (
+          command.op === 'issue'
+            ? !['issued', 'failed', 'pending'].includes(receipt.state)
+            : cardId !== command.cardId ||
+              receipt.state !== (command.op === 'freeze' ? 'frozen' : 'active')
+        )
+          throw new SandboxError(409, 'Conflicting issuer action');
+        const safe = {
+          op: receipt.op,
+          cardId,
+          state: receipt.state,
+        } as Receipt;
+        const bindingKey =
+          program && safe.op === 'issue' && safe.state === 'issued'
+            ? hash(provider + ':' + cardId)
+            : null;
         await store.update({
           where: { id: reserved.id },
-          data: { receipt, targetLock: null },
+          data: { receipt: safe, targetLock: null, bindingKey },
         });
-        return receipt;
+        return safe;
       } catch {
         throw new SandboxError(
           409,
@@ -128,6 +261,11 @@ export async function submitSandbox(
       if (error instanceof SandboxError) throw error;
       row = await load();
       if (!row) {
+        if (
+          incoming &&
+          (await store.findOne({ where: { sourceKey: incoming } }))
+        )
+          throw new SandboxError(409, 'Funding source already used');
         if (targetLock && (await store.findOne({ where: { targetLock } })))
           throw new SandboxError(
             409,
@@ -146,34 +284,96 @@ export async function submitSandbox(
     prior.op === 'fund' &&
     (prior.state === 'pending' || prior.state === 'review')
   )
-    return reconcileSandbox(app, row.id, actor);
+    return reconcile(app, row.id, actor, program);
   return prior;
 }
 
-// A transfer reference comes only from an authenticated issuer response.
-// A reconciliation can read a status even when new sandbox commands are paused.
-export async function reconcileSandbox(
+// Persist only the canonical receipt, never opaque upstream objects.
+function fundingReceipt(
+  r: Extract<Receipt, { op: 'fund' }>,
+  ack = false,
+): Extract<Receipt, { op: 'fund' }> {
+  const { cardId, transferId, state, grossCents, netCents } = r;
+  return {
+    op: 'fund',
+    cardId,
+    transferId,
+    grossCents,
+    state: ack && state !== 'review' ? 'pending' : state,
+    netCents: ack ? null : netCents,
+  };
+}
+
+export function reconcileSandbox(
   app: Core.Strapi,
   id: number,
   actor = 'system',
+) {
+  return reconcile(app, id, actor);
+}
+
+// A paused program may still reconcile. No retry can supply its own remote ID.
+async function reconcile(
+  app: Core.Strapi,
+  id: number,
+  actor: string,
+  program?: Program & ReturnType<typeof programScope>,
 ) {
   if (process.env.SURF_PROVIDER_MODE !== 'sandbox')
     throw new SandboxError(403, 'Sandbox only');
   if (!Number.isSafeInteger(id) || id <= 0)
     throw new SandboxError(400, 'Invalid operation');
   const row = await app.db.query(table).findOne({ where: { id } });
-  const prior = row?.receipt as Receipt | null;
-  if (!row || !prior || prior.op !== 'fund')
+  const scope = program && programScope(program);
+  if (program && scope?.programKey !== program.programKey)
+    throw new SandboxError(409, 'Program changed');
+  if (!row || (row.commandKind && row.commandKind !== 'fund'))
     throw new SandboxError(409, 'No transfer to reconcile');
-  const provider = providerId(row.provider);
-  if (provider !== process.env.SURF_PROVIDER)
-    throw new SandboxError(409, 'Different issuer');
-  if (prior.state === 'credited' || prior.state === 'failed') return prior;
-  if (!row.targetLock || hash(provider + ':' + prior.cardId) !== row.targetLock)
-    throw new SandboxError(409, 'Conflicting card');
-  const adapter = adapterFor(provider, 'sandbox');
+  if (
+    row.provider !== (scope?.provider ?? process.env.SURF_PROVIDER) ||
+    (row.programKey ?? null) !== (scope?.programKey ?? null)
+  )
+    throw new SandboxError(409, 'Different issuer or program');
+  const adapter =
+    program?.adapter ?? adapterFor(providerId(row.provider), 'sandbox');
   if (adapter.mode !== 'sandbox' || !adapter.fundingStatus)
     throw new SandboxError(403, 'Unsupported operation');
+  const plan: LoadPlan | null = row.fundingPlan;
+  if (program && !plan) throw new SandboxError(409, 'Missing quote');
+  let prior = row.receipt as Receipt | null;
+  if (!prior && program && plan && program.adapter.findTransfer) {
+    const link = await program.adapter.findTransfer(row.operationKey);
+    if (
+      !link ||
+      link.environment !== 'sandbox' ||
+      link.account !== program.adapter.account ||
+      link.issuer !== adapter.id ||
+      link.operationKey !== row.operationKey ||
+      link.cardId !== plan.cardId
+    )
+      throw new SandboxError(409, 'No verified transfer');
+    prior = await recordFunding(
+      app,
+      row,
+      {
+        op: 'fund',
+        cardId: plan.cardId,
+        grossCents: plan.grossCents,
+        transferId: identifier(link.transferId),
+        netCents: null,
+        state: 'pending',
+      },
+      actor,
+    );
+  }
+  if (!prior || prior.op !== 'fund')
+    throw new SandboxError(409, 'No transfer to reconcile');
+  if (prior.state === 'credited' || prior.state === 'failed') return prior;
+  if (
+    !row.targetLock ||
+    hash(row.provider + ':' + prior.cardId) !== row.targetLock
+  )
+    throw new SandboxError(409, 'Conflicting card');
   const result = await adapter.fundingStatus(prior.cardId, prior.transferId);
   if (
     result.op !== 'fund' ||
@@ -182,5 +382,8 @@ export async function reconcileSandbox(
     result.grossCents !== prior.grossCents
   )
     throw new SandboxError(409, 'Conflicting transfer');
-  return recordFunding(app, row, result, actor);
+  const receipt = fundingReceipt(result);
+  if (program && plan)
+    await verifySettlement(program.adapter, row.operationKey, plan, receipt);
+  return recordFunding(app, row, receipt, actor);
 }

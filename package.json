@@ -7,6 +7,7 @@
     "prebuild": "node scripts/check-admin-runtime.cjs",
     "build": "strapi build",
     "issuer:check": "node scripts/check-issuer.cjs",
+    "issuer:offline": "tsc -p tsconfig.json && node --test tests/issuer-kit/offline.cjs",
     "issuer:contract": "node --test tests/issuer-kit/contract.cjs",
     "finance:demo": "node scripts/finance-demo.cjs",
     "console": "strapi console",

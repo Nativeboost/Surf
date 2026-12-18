@@ -53,6 +53,7 @@ jobs:
           test -f dist/config/env/production/middlewares.js
           test ! -e dist/original/config
       - run: node --test tests/finance-check.cjs
+      - run: node --test tests/issuer-kit/offline.cjs
       - run: node tests/customer-checkout.cjs
       - run: node tests/cloudflare-email-pilot.cjs
       - run: node tests/welcome-hour.cjs

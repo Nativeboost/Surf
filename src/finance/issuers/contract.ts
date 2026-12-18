@@ -77,7 +77,7 @@ export type IssuerTerms = {
 };
 export type Command =
   | { op: 'issue'; reference: string; email: string; product: Product }
-  | { op: 'fund'; cardId: string; grossCents: number }
+  | { op: 'fund'; cardId: string; grossCents: number; netCents?: number }
   | { op: 'freeze' | 'unfreeze'; cardId: string };
 export type Receipt =
   | { op: 'issue'; cardId: string; state: 'pending' | 'issued' | 'failed' }
