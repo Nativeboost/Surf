@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import WelcomePanel from './WelcomePanel.jsx'
 import styles from './DashboardTour.module.css'
 
 const memory = new Map()
@@ -72,12 +73,12 @@ export default function DashboardTour({ userId, account, testing }) {
     if (!replay.current && active && read(key) === 'waiting') setStep(2)
   }, [active, key])
 
-  const [leaving, setLeaving] = useState(false)
   const open = step !== null
   useLayoutEffect(() => {
     if (!open) return
     const node = dialog.current
     node.showModal()
+    node.focus({ preventScroll: true })
     return () => node.close()
   }, [open])
 
@@ -88,24 +89,8 @@ export default function DashboardTour({ userId, account, testing }) {
     return positionCoach(node, step)
   }, [step])
 
-  useLayoutEffect(() => {
-    if (step !== 0) return
-    const timer = setTimeout(() => {
-      setLeaving(true)
-      setStep(1)
-    }, 840)
-    return () => clearTimeout(timer)
-  }, [step])
-
-  useEffect(() => {
-    if (!leaving) return
-    const timer = setTimeout(() => setLeaving(false), 160)
-    return () => clearTimeout(timer)
-  }, [leaving])
-
   function finish(next = false) {
-    setLeaving(false)
-    if (next && replay.current) return setStep(2)
+    if (next && step === 1 && replay.current) return setStep(2)
     if (!replay.current) remember(key, next ? 'waiting' : 'done')
     replay.current = false
     setStep(null)
@@ -118,14 +103,10 @@ export default function DashboardTour({ userId, account, testing }) {
       window.scrollTo({ top: 0, behavior: 'instant' })
       setStep(0)
     }}>↻ Replay tour</button>}
-    {open && <dialog ref={dialog} className={styles.tour} aria-labelledby="tour-title"
+    {open && <dialog ref={dialog} className={styles.tour} data-welcome={step === 0} aria-labelledby="tour-title"
       onCancel={event => { event.preventDefault(); finish() }}>
-      {(step === 0 || leaving) && <div className={styles.welcome} data-leaving={leaving} aria-hidden={leaving} role="status">
-        <img src="/images/surf-card-mark.png" width="64" height="64" decoding="sync" alt="" />
-        <h2 id={leaving ? undefined : "tour-title"}>We're glad you're here, <span>Surf</span></h2>
-        <p>Next, let's set up your card workspace.</p>
-        <div className={styles.spinner}/>
-      </div>}
+      {step === 0 && <WelcomePanel onClose={() => finish()} onIssue={() => finish(true)}
+        onExplore={() => setStep(1)} />}
       {step !== 0 && <>
         <i aria-hidden="true"/>
         <section>

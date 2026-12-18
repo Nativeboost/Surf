@@ -59,6 +59,8 @@ async function run() {
     const sent = messages[1];
     assert.equal(sent.subject, 'Welcome to Surf Card');
     assert.ok(sent.html.includes('Customer ID: surf-account-' + account.id));
+    assert.ok(sent.html.includes('https://api.surf.cards/email/welcome/party-popper.png'));
+    assert.doesNotMatch(sent.html, /Spotify|24\.90/i);
     assert.match(sent.html, /You registered an hour ago/);
     assert.match(sent.html, /name="color-scheme" content="light only"/);
     assert.match(sent.html, /services-arc\.png/);
