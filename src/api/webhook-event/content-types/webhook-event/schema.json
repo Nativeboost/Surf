@@ -16,6 +16,16 @@
       "type": "string",
       "required": true
     },
+    "issuerEventKey": {
+      "type": "string",
+      "private": true,
+      "unique": true,
+      "column": { "unique": true }
+    },
+    "issuerNotice": {
+      "type": "json",
+      "private": true
+    },
     "providerEventId": {
       "type": "string"
     },

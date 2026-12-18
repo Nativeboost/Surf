@@ -1,0 +1,198 @@
+// Commands and receipts use integer USD cents. Read-only widget projections
+// preserve their existing major units and currency.
+export type Product = 'virtual-card' | 'apple-google-pay';
+export type ProviderId = 'usdtcryptocard' | 'izipay';
+export type Mode = 'sandbox' | 'live';
+export type Network = 'visa' | 'mastercard';
+export type CardStatus = 'active' | 'frozen' | 'terminated';
+export type Binding = {
+  id: string;
+  reference: string;
+  last4: string;
+  network: Network;
+  bin?: string;
+};
+export type Requisites = {
+  pan: string;
+  cvv: string;
+  expMonth: number;
+  expYear: number;
+};
+export type CardInspection = {
+  status: CardStatus;
+  reveal: () => Promise<Requisites>;
+};
+export type Balance = {
+  currency: string;
+  balance: number;
+  pending: number | null;
+  active: number | null;
+  cardBalance: number | null;
+  issued?: number;
+};
+export type CardSummary = {
+  id: string;
+  last4: string;
+  network: string;
+  status: string;
+  balance: number;
+};
+export type Transaction = {
+  id: string;
+  merchant: string;
+  date: string;
+  amount: number;
+  type: string;
+  currency: string;
+  status?: string;
+};
+export type Bin = {
+  id: string;
+  network: string;
+  category: string;
+  applePay: boolean;
+  googlePay: boolean;
+  threeDS: boolean;
+};
+export type Resources = {
+  balance: Balance;
+  cards: CardSummary[];
+  transactions: Transaction[];
+  bins: Bin[];
+};
+export type Resource = keyof Resources;
+export type Command =
+  | { op: 'issue'; reference: string; email: string; product: Product }
+  | { op: 'fund'; cardId: string; grossCents: number }
+  | { op: 'freeze' | 'unfreeze'; cardId: string };
+export type Receipt =
+  | { op: 'issue'; cardId: string; state: 'pending' | 'issued' | 'failed' }
+  | {
+      op: 'fund';
+      cardId: string;
+      transferId: string;
+      state: 'pending' | 'credited' | 'failed' | 'review';
+      grossCents: number;
+      netCents: number | null;
+    }
+  | { op: 'freeze' | 'unfreeze'; cardId: string; state: 'active' | 'frozen' };
+export type Notice = {
+  id: string;
+  type: string;
+  details: {
+    kind: string;
+    cardId: string;
+    created: number;
+    transactionId?: string;
+    transferId?: string;
+  };
+};
+export interface IssuerAdapter {
+  verifyTestNotice?(
+    raw: Buffer,
+    header: (name: string) => string,
+    secret: string,
+  ): Notice | null;
+  id: ProviderId;
+  mode: Mode;
+  transactionsScope: 'account' | 'card';
+  balance(): Promise<Balance>;
+  cards(): Promise<CardSummary[]>;
+  transactions(cardId?: string): Promise<Transaction[]>;
+  bins?(): Promise<Bin[]>;
+  // Only call after verifying ownership and redeeming a single-use email code.
+  inspect(binding: Binding): Promise<CardInspection>;
+  fundingStatus?(
+    cardId: string,
+    transferId: string,
+  ): Promise<Extract<Receipt, { op: 'fund' }>>;
+  // Only available for explicitly configured test accounts.
+  validateTestConfig?(): void;
+  submitTest?(command: Command, idempotencyKey: string): Promise<Receipt>;
+}
+
+export function requireValue(condition: unknown): asserts condition {
+  if (!condition) throw new Error('Invalid issuer response');
+}
+export function record(value: unknown): Record<string, unknown> {
+  requireValue(value && typeof value === 'object' && !Array.isArray(value));
+  return value as Record<string, unknown>;
+}
+export function text(value: unknown) {
+  requireValue(
+    typeof value === 'string' && value.trim() && value.length <= 256,
+  );
+  return value;
+}
+export function identifier(value: unknown) {
+  requireValue(
+    typeof value === 'string' && /^[A-Za-z0-9_-]{1,96}$/.test(value),
+  );
+  return value;
+}
+export function number(value: unknown) {
+  requireValue(typeof value === 'number' && Number.isFinite(value));
+  return value;
+}
+export function cents(value: unknown) {
+  const dollars = number(value);
+  const scaled = Math.round(dollars * 100);
+  requireValue(
+    Number.isSafeInteger(scaled) && scaled / 100 === dollars && scaled >= 0,
+  );
+  return scaled;
+}
+export function requisites(
+  binding: Binding,
+  pan: unknown,
+  cvv: unknown,
+  expMonth: unknown,
+  expYear: unknown,
+): Requisites {
+  requireValue(
+    typeof pan === 'string' &&
+      /^\d{13,19}$/.test(pan) &&
+      pan.endsWith(binding.last4) &&
+      typeof cvv === 'string' &&
+      /^\d{3,4}$/.test(cvv) &&
+      typeof expMonth === 'number' &&
+      Number.isInteger(expMonth) &&
+      expMonth >= 1 &&
+      expMonth <= 12 &&
+      typeof expYear === 'number' &&
+      Number.isInteger(expYear) &&
+      expYear >= 2000 &&
+      expYear <= 2100,
+  );
+  return { pan, cvv, expMonth, expYear };
+}
+
+// Never include upstream bodies, card details or request headers in thrown errors.
+export async function requestJson(
+  url: string,
+  headers: Record<string, string>,
+  body?: string,
+) {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: body === undefined ? 'GET' : 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        Accept: 'application/json',
+        'Cache-Control': 'no-store',
+        ...headers,
+      },
+      body,
+    });
+  } catch {
+    throw new Error('Issuer unavailable');
+  }
+  if (!response.ok) throw new Error('Provider returned ' + response.status);
+  try {
+    return record(await response.json());
+  } catch {
+    throw new Error('Invalid issuer response');
+  }
+}

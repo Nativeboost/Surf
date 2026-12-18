@@ -126,11 +126,16 @@ module.exports=async function testIntake(app) {
     assert.equal(screeningStatus().lastCompletedAt,null);
     await assert.rejects(accountInvoices(app,owner,'live-tron',input),/pilot unavailable/);
     process.env.AMLBOT_ENABLED='true';
-    const order=await accountInvoices(app,owner,'live-tron',input);
+    const oldProvider=process.env.SURF_FLEX_ISSUER;
+    process.env.SURF_FLEX_ISSUER='izipay';
+    const order=await accountInvoices(app,owner,'live-tron',{...input,issuerProvider:'usdtcryptocard'});
+    if(oldProvider===undefined)delete process.env.SURF_FLEX_ISSUER;
+    else process.env.SURF_FLEX_ISSUER=oldProvider;
     assert.deepEqual(await accountInvoices(app,owner,'live-tron',input),order);
     assert.equal(await accountInvoices(app,other,'view',order),null);
     await assert.rejects(accountInvoices(app,owner,'activate',order));
     row=await store.findOne({where:order});
+    assert.equal(row.issuerProvider,'izipay');
     assert.equal(row.address,(await derive(cfg.xpub,1)).address);assert.equal(row.treasuryAddress,treasury);
     assert.match((await accountInvoices(app,owner,'view',order)).qr,/^data:image\/svg\+xml;base64,/);
     assert.equal(receiptTransfers({id:inboxId,receipt:{result:'FAILED'}},inboxId,row.address).length,0);

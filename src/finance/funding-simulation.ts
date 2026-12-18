@@ -1,7 +1,7 @@
 // Isolated model. No network, customer database, wallet keys or real provider identifiers.
 import { IssuerDemoError } from './issuer-sandbox';
 
-type Product = 'virtual-card' | 'apple-google-pay';
+import type { Product } from './issuers/contract';
 type Receipt = {
   id: string;
   cents: number;

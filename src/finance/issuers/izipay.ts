@@ -1,0 +1,278 @@
+import { izipayTestNotice } from './izipay-notice';
+import { createHmac } from 'node:crypto';
+import {
+  cents,
+  identifier,
+  number,
+  record,
+  requestJson,
+  requireValue,
+  requisites,
+  text,
+  type IssuerAdapter,
+  type Mode,
+  type Product,
+  type Receipt,
+} from './contract';
+
+const cardTypes: Record<Product, string> = {
+  'virtual-card': 'mastercard_online',
+  'apple-google-pay': 'mastercard_applepay',
+};
+
+function rows(input: unknown) {
+  requireValue(Array.isArray(input) && input.length <= 5);
+  return input.map(record);
+}
+function utc(input: unknown) {
+  const s = text(input);
+  requireValue(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s));
+  const iso = s.replace(' ', 'T') + 'Z';
+  requireValue(
+    Number.isFinite(Date.parse(iso)) &&
+      new Date(iso).toISOString() === iso.replace('Z', '.000Z'),
+  );
+  return iso;
+}
+
+function funding(
+  data: Record<string, unknown>,
+  cardId: string,
+): Extract<Receipt, { op: 'fund' }> {
+  requireValue(data.card_id === cardId);
+  const grossCents = cents(data.amount_usd);
+  const netCents =
+    data.amount_on_card == null ? null : cents(data.amount_on_card);
+  requireValue(grossCents > 0 && (netCents === null || netCents <= grossCents));
+  const state =
+    data.status === 'credited'
+      ? 'credited'
+      : data.status === 'pending'
+        ? 'pending'
+        : data.status === 'expired' || data.status === 'failed'
+          ? 'failed'
+          : 'review';
+  requireValue(state !== 'credited' || netCents !== null);
+  return {
+    op: 'fund',
+    cardId,
+    transferId: identifier(data.topup_id),
+    state,
+    grossCents,
+    netCents,
+  };
+}
+
+// Keys, not a base URL override, select the environment. Never forward a bearer
+// token to an alternative host or follow a provider redirect.
+export function izipay(
+  mode: Mode,
+  scope: 'admin' | 'customer' = 'admin',
+): IssuerAdapter {
+  const sandbox = mode === 'sandbox';
+  const prefix = sandbox
+    ? 'IZIPAY_SANDBOX'
+    : scope === 'customer'
+      ? 'IZIPAY_CARD'
+      : 'IZIPAY_LIVE';
+  const apiKey = () => {
+    const token = process.env[prefix + '_KEY'];
+    if (
+      !token ||
+      !(sandbox ? /^izpk_test_\S+$/ : /^izpk_live_\S+$/).test(token)
+    )
+      throw new Error('Missing or mismatched IZIPAY credential');
+    return token;
+  };
+  async function call(
+    resource: string,
+    body?: Record<string, unknown>,
+    key?: string,
+  ) {
+    const token = apiKey();
+    const secret = process.env[prefix + '_SIGNING_SECRET'];
+    if (body && !sandbox) throw new Error('Live commands disabled');
+    const path = '/api/v1/' + resource;
+    const raw = body === undefined ? undefined : JSON.stringify(body);
+    const headers: Record<string, string> = {
+      Authorization: 'Bearer ' + token,
+    };
+    if (raw) headers['Content-Type'] = 'application/json';
+    if (key) headers['X-Idempotency-Key'] = key;
+    if (secret) {
+      const ts = String(Math.floor(Date.now() / 1000));
+      headers['X-Timestamp'] = ts;
+      headers['X-Signature'] = createHmac('sha256', secret)
+        .update([ts, raw ? 'POST' : 'GET', path, raw ?? ''].join('\n'))
+        .digest('hex');
+    }
+    const envelope = await requestJson(
+      'https://izipay.me' + path,
+      headers,
+      raw,
+    );
+    requireValue(envelope.success === true);
+    const data = record(envelope.data);
+    requireValue(data.sandbox === undefined || data.sandbox === sandbox);
+    return data;
+  }
+
+  const adapter: IssuerAdapter = {
+    id: 'izipay',
+    mode,
+    transactionsScope: 'card',
+    ...(sandbox ? { verifyTestNotice: izipayTestNotice } : {}),
+    async balance() {
+      const data = await call('balance');
+      const issued = number(record(data.cards_stats).issued);
+      requireValue(Number.isSafeInteger(issued) && issued >= 0);
+      return {
+        currency: 'USD',
+        balance: number(record(data.account_balance).balance_usd),
+        pending: null,
+        active: null,
+        cardBalance: null,
+        issued,
+      };
+    },
+    async cards() {
+      const data = await call('cards?status=issued&page=1&limit=5');
+      return rows(data.cards).map((card) => {
+        requireValue(
+          card.issue_status === 'issued' &&
+            typeof card.is_frozen === 'boolean' &&
+            /^\d{4}$/.test(text(card.last4)) &&
+            (card.brand === 'mastercard' || card.brand === 'visa'),
+        );
+        return {
+          id: identifier(card.card_id),
+          network: card.brand,
+          last4: text(card.last4),
+          balance: number(card.balance),
+          status: card.is_frozen ? 'frozen' : 'active',
+        };
+      });
+    },
+    async transactions(cardId) {
+      const id = identifier(cardId);
+      const data = await call('cards/' + id + '/transactions?limit=5&offset=0');
+      requireValue(data.card_id === id);
+      return rows(data.transactions).map((tx) => ({
+        id: identifier(tx.id),
+        merchant: text(tx.merchant),
+        date: utc(tx.date),
+        amount: number(tx.amount),
+        currency: text(tx.currency),
+        type: text(tx.type),
+        status: text(tx.status),
+      }));
+    },
+    async inspect(binding) {
+      requireValue(scope === 'customer' && !sandbox);
+      const data = await call('cards/' + identifier(binding.id));
+      requireValue(
+        data.card_id === binding.id &&
+          data.client_card_ref === binding.reference &&
+          data.issue_status === 'issued' &&
+          data.payment_status === 'paid',
+      );
+      const card = record(data.card);
+      requireValue(
+        card.last4 === binding.last4 &&
+          card.brand === binding.network &&
+          typeof card.is_frozen === 'boolean',
+      );
+      return {
+        status: card.is_frozen ? 'frozen' : 'active',
+        async reveal() {
+          requireValue(
+            card.is_frozen === false &&
+              /^(0?[1-9]|1[012])$/.test(String(card.exp_month)) &&
+              /^\d{4}$/.test(String(card.exp_year)),
+          );
+          return requisites(
+            binding,
+            card.number,
+            card.cvv,
+            Number(card.exp_month),
+            Number(card.exp_year),
+          );
+        },
+      };
+    },
+    async fundingStatus(cardId, transferId) {
+      const data = await call('topups/' + identifier(transferId));
+      const result = funding(data, identifier(cardId));
+      requireValue(result.transferId === transferId);
+      return result;
+    },
+  };
+  if (sandbox && scope === 'admin') {
+    adapter.validateTestConfig = () => {
+      apiKey();
+    };
+    adapter.submitTest = async (command, key) => {
+      requireValue(/^[a-f0-9]{64}$/.test(key));
+      if (command.op === 'issue') {
+        requireValue(
+          Object.hasOwn(cardTypes, command.product) &&
+            typeof command.email === 'string' &&
+            /^[a-z0-9._+-]{1,64}@example\.test$/i.test(command.email),
+        );
+        const data = await call(
+          'cards/issue',
+          {
+            cardholder_email: command.email,
+            client_card_ref: identifier(command.reference),
+            card_type: cardTypes[command.product],
+            pay_currency: 'balance',
+          },
+          key,
+        );
+        requireValue(
+          (data.client_card_ref === undefined ||
+            data.client_card_ref === command.reference) &&
+            ['issued', 'paid_pending_issue', 'failed'].includes(
+              text(data.issue_status),
+            ),
+        );
+        return {
+          op: 'issue',
+          cardId: identifier(data.card_id),
+          state:
+            data.issue_status === 'issued'
+              ? 'issued'
+              : data.issue_status === 'failed'
+                ? 'failed'
+                : 'pending',
+        };
+      }
+      const cardId = identifier(command.cardId);
+      if (command.op === 'fund') {
+        const amount = command.grossCents / 100;
+        requireValue(
+          command.grossCents >= 500 && cents(amount) === command.grossCents,
+        );
+        const data = await call(
+          'cards/' + cardId + '/topup',
+          { amount, pay_currency: 'balance', network: 'trc20' },
+          key,
+        );
+        const result = funding(data, cardId);
+        requireValue(result.grossCents === command.grossCents);
+        return result;
+      }
+      requireValue(command.op === 'freeze' || command.op === 'unfreeze');
+      const data = await call('cards/' + cardId + '/' + command.op, {}, key);
+      requireValue(
+        data.card_id === cardId && data.is_frozen === (command.op === 'freeze'),
+      );
+      return {
+        op: command.op,
+        cardId,
+        state: data.is_frozen ? 'frozen' : 'active',
+      };
+    };
+  }
+  return adapter;
+}

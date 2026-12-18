@@ -1,0 +1,14 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_issuer_operations",
+  "info": {"singularName":"issuer-operation","pluralName":"issuer-operations","displayName":"Issuer sandbox operations"},
+  "options": {"draftAndPublish":false},
+  "pluginOptions": {"content-manager":{"visible":false},"content-type-builder":{"visible":false}},
+  "attributes": {
+    "operationKey": {"type":"string","required":true,"unique":true,"column":{"unique":true},"private":true},
+    "targetLock": {"type":"string","unique":true,"column":{"unique":true},"private":true},
+    "fingerprint": {"type":"string","required":true,"private":true},
+    "provider": {"type":"string","required":true,"private":true},
+    "receipt": {"type":"json","private":true}
+  }
+}
