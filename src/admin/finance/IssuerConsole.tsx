@@ -1,3 +1,4 @@
+import { FundingPreview } from './FundingPreview';
 import { useState } from 'react';
 import { IssuerActions } from './IssuerActions';
 import { Balance, Bins, Cards, IssuerPreview, Transactions } from './Widgets';
@@ -101,6 +102,7 @@ export function IssuerConsole({
         </button>
       )}
       <IssuerActions op={op} visible={!liveWidget} revision={revision} />
+      <FundingPreview />
       <a
         href="https://surf.cards/dashboard?issuer=demo"
         target="_blank"

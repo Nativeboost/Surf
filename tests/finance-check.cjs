@@ -180,3 +180,63 @@ test('live issuance price requires an explicit matching customer on the product'
   assert.equal(p.priceUsd,49);
 });
 require('./amlbot.cjs');
+
+const {fundingPreview, simulatedProvider, simulateDays} = require('../dist/src/finance/funding-simulation');
+const plan = {flex:'60000',business:'40000',cap:'10000',spend:'10000',scenario:'normal'};
+test('pooled reserves retain each customer entitlement and cap both provider routes together',()=>{
+  const days=fundingPreview(plan);
+  assert.equal(days[0].treasury,9000000);
+  assert.deepEqual(days[0].balances.map(b=>b.today),[600000,400000]);
+  assert.equal(days[9].treasury,0);
+  assert.deepEqual(days[9].balances.map(b=>b.total),[0,0]);
+  const quiet=fundingPreview({...plan,spend:'0'});
+  assert.equal(quiet[9].treasury,9000000);
+  assert.deepEqual(quiet[9].balances.map(b=>b.total),[6000000,4000000]);
+  assert.deepEqual(quiet[9].balances.map(b=>b.available),[600000,400000]);
+  for(const day of fundingPreview({...plan,spend:'456.17',cap:'9999.99'})){
+    assert.ok(day.balances.reduce((n,b)=>n+b.available+b.today+b.inTransit,0)<=999999);
+    for(const b of day.balances) assert.equal(b.amount,b.spent+b.total+b.held);
+  }
+});
+test('AML holds precede treasury credit, unknown results stay reserved and declines return to reserve',()=>{
+  for(const scenario of ['sanctions','risk','pending']){
+    const first=fundingPreview({...plan,scenario})[0];
+    assert.equal(first.treasury,5000000);
+    assert.equal(first.balances[1].held,4000000);
+    assert.equal(first.balances[1].total,0);
+    assert.equal(first.balances[1].operation.cents,0);
+  }
+  const timeout=fundingPreview({...plan,scenario:'timeout'});
+  assert.equal(timeout[1].balances[1].inTransit,400000);
+  assert.equal(timeout[1].balances[1].operation.cents,0);
+  assert.equal(timeout[1].balances[0].today,600000);
+  const declined=fundingPreview({...plan,scenario:'declined'})[0].balances[1];
+  assert.equal(declined.reserve,4000000);
+  assert.equal(declined.available,0);
+  assert.throws(()=>fundingPreview({...plan,cap:'1.123'}));
+});
+test('an incomplete screening or unconfirmed receipt cannot enter the pool',()=>{
+  const provider=simulatedProvider('a',false);
+  provider.fund=()=>assert.fail('must not call issuer');
+  const receipt={id:'evt',risk:0,sanctions:false,confirmed:true,cents:1000};
+  for(const patch of [{risk:null},{risk:undefined},{risk:NaN},{sanctions:null},{confirmed:false}]){
+    const card={customer:'one',card:'1',product:'virtual-card',receipt:{...receipt,...patch}};
+    const days=simulateDays([card],{'virtual-card':provider,'apple-google-pay':simulatedProvider('b',true)},1000,1000,10);
+    for(const day of days){
+      assert.equal(day.treasury,0);
+      assert.equal(day.balances[0].held,1000);
+      assert.equal(day.balances[0].total,0);
+    }
+  }
+});
+test('reject duplicate receipts, mismatched orders, shared issuer and missing wallet support',()=>{
+  const a=simulatedProvider('a',false), b=simulatedProvider('b',true);
+  const card={customer:'one',card:'1',product:'apple-google-pay',receipt:{id:'test',risk:0,sanctions:false,confirmed:true,cents:1000}};
+  const run=(cards,x,y)=>simulateDays(cards,{'virtual-card':x,'apple-google-pay':y},1000,0,1);
+  assert.throws(()=>run([card,{...card,card:'2'}],a,b));
+  assert.throws(()=>run([card],b,b));
+  assert.throws(()=>run([card],b,a));
+  const order={id:'key',card:'1',cents:14};
+  assert.equal(a.fund(order),a.fund(order));
+  assert.throws(()=>a.fund({...order,cents:13}));
+});
