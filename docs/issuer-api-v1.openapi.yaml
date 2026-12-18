@@ -1,0 +1,196 @@
+openapi: 3.1.0
+info:
+  title: Surf Card internal issuer reports
+  version: 1.0.0
+  description: Read-only reports for Strapi super administrators. Never pass an issuer key to these endpoints.
+security:
+  - strapiAdmin: []
+paths:
+  /surf-finance/v1/issuers:
+    get:
+      operationId: listIssuers
+      summary: Read local capabilities and configured product routes without contacting any issuer
+      responses:
+        '200':
+          description: Server configuration. A configured key still requires verification.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Catalog' }
+        '401': { description: Strapi authentication required }
+        '403': { description: Super administrator role required }
+        default: { $ref: '#/components/responses/Rejected' }
+  /surf-finance/v1/issuers/{issuer}/{report}:
+    get:
+      operationId: readIssuerReport
+      summary: Fetch one supported report from the specified issuer
+      parameters:
+        - name: issuer
+          in: path
+          required: true
+          description: Stable issuer ID from listIssuers
+          schema: { type: string }
+          example: izipay
+        - name: report
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/ReportName' }
+        - name: cardId
+          in: query
+          description: Required only for card-scoped transactions. Omit for account history and all other reports.
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,96}$' }
+      responses:
+        '200':
+          description: Normalized projection. Cards and transactions return the first page of up to five items.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Report' }
+        '400': { $ref: '#/components/responses/Rejected' }
+        '401': { description: Strapi authentication required }
+        '403': { description: Super administrator role required or issuer unavailable in this environment }
+        '404': { $ref: '#/components/responses/Rejected' }
+        '422': { $ref: '#/components/responses/Rejected' }
+        '502': { $ref: '#/components/responses/Rejected' }
+        '503': { $ref: '#/components/responses/Rejected' }
+components:
+  securitySchemes:
+    strapiAdmin: { type: http, scheme: bearer, bearerFormat: JWT }
+  responses:
+    Rejected:
+      description: Request rejected. Upstream details and credentials are withheld.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [apiVersion, error]
+            properties:
+              apiVersion: { const: v1 }
+              error:
+                type: object
+                required: [code]
+                properties:
+                  code: { type: string }
+  schemas:
+    Product: { type: string, enum: [virtual-card, apple-google-pay] }
+    Mode: { type: string, enum: [live, sandbox] }
+    ReportName: { type: string, enum: [balance, cards, transactions, bins, terms] }
+    Catalog:
+      type: object
+      required: [apiVersion, mode, defaultIssuer, routes, issuers]
+      properties:
+        apiVersion: { const: v1 }
+        mode: { type: string, enum: [demo, sandbox, live] }
+        defaultIssuer: { type: string }
+        routes:
+          type: object
+          required: [virtual-card, apple-google-pay]
+          properties:
+            virtual-card: { type: string }
+            apple-google-pay: { type: string }
+        issuers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, documentation, products, modes, reporting, reports, transactionsScope, testCommandsSupported, testCommandsEnabled, signedTestWebhooks, liveWrites]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              documentation: { type: string, format: uri }
+              products: { type: array, items: { $ref: '#/components/schemas/Product' } }
+              modes: { type: array, items: { $ref: '#/components/schemas/Mode' } }
+              reporting: { type: string, enum: [configured, missing_credentials, disabled, unsupported_mode, demo] }
+              reports: { type: array, items: { $ref: '#/components/schemas/ReportName' } }
+              transactionsScope: { enum: [card, account, null] }
+              testCommandsSupported: { type: boolean }
+              testCommandsEnabled: { type: boolean }
+              signedTestWebhooks: { type: boolean, description: Adapter capability only }
+              liveWrites: { const: false }
+    Report:
+      type: object
+      required: [apiVersion, mode, issuer, report, data]
+      additionalProperties: false
+      properties:
+        apiVersion: { const: v1 }
+        mode: { $ref: '#/components/schemas/Mode' }
+        issuer: { type: string }
+        report: { $ref: '#/components/schemas/ReportName' }
+        data: {}
+      oneOf:
+        - properties:
+            report: { const: balance }
+            data: { $ref: '#/components/schemas/Balance' }
+        - properties:
+            report: { const: cards }
+            data: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/Card' } }
+        - properties:
+            report: { const: transactions }
+            data: { type: array, maxItems: 5, items: { $ref: '#/components/schemas/Transaction' } }
+        - properties:
+            report: { const: bins }
+            data: { type: array, items: { $ref: '#/components/schemas/Bin' } }
+        - properties:
+            report: { const: terms }
+            data: { $ref: '#/components/schemas/Terms' }
+    Balance:
+      type: object
+      additionalProperties: false
+      required: [currency, balance, pending, active, cardBalance]
+      properties:
+        currency: { type: string }
+        balance: { type: number, description: Account balance in major units }
+        pending: { type: [number, 'null'] }
+        active: { type: [number, 'null'] }
+        cardBalance: { type: [number, 'null'], description: Total on cards in USD }
+        issued: { type: integer, minimum: 0 }
+    Card:
+      type: object
+      additionalProperties: false
+      required: [id, last4, network, status, balance]
+      properties:
+        id: { type: string }
+        last4: { type: string, pattern: '^[0-9]{4}$' }
+        network: { type: string }
+        status: { type: string }
+        balance: { type: number, description: USD in major units }
+    Transaction:
+      type: object
+      additionalProperties: false
+      required: [id, merchant, type, date, currency, amount]
+      properties:
+        id: { type: string }
+        merchant: { type: string }
+        type: { type: string }
+        date: { type: string }
+        currency: { type: string }
+        amount: { type: number, description: Major units in the reported currency }
+        status: { type: string }
+    Bin:
+      type: object
+      additionalProperties: false
+      required: [id, network, category, applePay, googlePay, threeDS]
+      properties:
+        id: { type: string, pattern: '^[0-9]{6,8}$' }
+        network: { type: string }
+        category: { type: string }
+        applePay: { type: boolean }
+        googlePay: { type: boolean }
+        threeDS: { type: boolean }
+    Terms:
+      type: object
+      additionalProperties: false
+      required: [currency, products, requestsPerMinute, cardsPerDay, issuedToday]
+      properties:
+        currency: { const: USD }
+        requestsPerMinute: { type: [integer, 'null'], minimum: 0 }
+        cardsPerDay: { type: [integer, 'null'], minimum: 0, description: Zero indicates unlimited issuance. Null indicates an unknown limit. }
+        issuedToday: { type: [integer, 'null'], minimum: 0 }
+        products:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [product, issueCents, topUpPercent]
+            properties:
+              product: { $ref: '#/components/schemas/Product' }
+              issueCents: { type: [integer, 'null'], minimum: 0 }
+              topUpPercent: { type: [number, 'null'], minimum: 0, maximum: 100 }

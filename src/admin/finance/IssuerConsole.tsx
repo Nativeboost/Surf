@@ -1,8 +1,26 @@
 import { FundingPreview } from './FundingPreview';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useFetchClient } from '@strapi/strapi/admin';
+import type { issuerCatalog } from '../../finance/issuers/reports';
 import { IssuerActions } from './IssuerActions';
-import { Balance, Bins, Cards, IssuerPreview, Transactions } from './Widgets';
+import {
+  Balance,
+  Bins,
+  Cards,
+  SelectedIssuer,
+  Terms,
+  Transactions,
+} from './Widgets';
 import { issuerOperations, type IssuerOp } from '../../finance/issuer-sandbox';
+
+type Catalog = ReturnType<typeof issuerCatalog>;
+const statusLabels = {
+  demo: 'Деморежим. Запросы эмитенту отключены.',
+  configured: 'Ключ задан. Доступ к отчётам проверяется при запросе.',
+  missing_credentials: 'Проверьте ключ доступа к отчётам.',
+  unsupported_mode: 'Эмитент не поддерживает выбранную среду.',
+  disabled: 'Отчёты этого эмитента отключены.',
+};
 
 const groups: { title: string; ops: IssuerOp[] }[] = [
   { title: 'Баланс', ops: ['balance', 'deposit'] },
@@ -33,10 +51,33 @@ export function IssuerConsole({
   const [group, setGroup] = useState(0),
     [op, choose] = useState<IssuerOp>('balance'),
     [preview, setPreview] = useState(false);
-  const legacy = Object.prototype.hasOwnProperty.call(widgets, op);
-  const liveWidget = !demo && !preview && legacy;
+  const { get } = useFetchClient();
+  const [catalog, setCatalog] = useState<Catalog>();
+  const [failed, setFailed] = useState(false);
+  const [issuerId, setIssuerId] = useState('');
+  const [showTerms, setShowTerms] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    setCatalog(undefined);
+    setFailed(false);
+    get<Catalog>('/surf-finance/v1/issuers', { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setCatalog(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [get, revision]);
+  const selected = catalog?.issuers.find(
+    (i) => i.id === (issuerId || catalog.defaultIssuer),
+  );
+  const display = (id: string) =>
+    catalog?.issuers.find((i) => i.id === id)?.name ?? id;
+  const reporting = !demo && !preview && catalog?.mode !== 'demo';
+  const hasWidget = Object.hasOwn(widgets, op);
+  const liveWidget = reporting && hasWidget;
   const View = widgets[op as keyof typeof widgets];
-  const info = issuerOperations.find(([id]) => id === op)!;
   return (
     <section
       className="sf-card sf-issuer"
@@ -45,15 +86,66 @@ export function IssuerConsole({
     >
       <div className="sf-heading">
         <h2>API эмитента</h2>
-        <a
-          href="https://usdtcryptocard.com/en/api-docs"
-          target="_blank"
-          rel="noreferrer"
-        >
-          USDT Crypto Card ↗
-        </a>
-        <a href="https://izipay.me/api-docs/" target="_blank" rel="noreferrer">IZIPAY Business ↗</a>
+        {selected && (
+          <a href={selected.documentation} target="_blank" rel="noreferrer">
+            Документация {selected.name} ↗
+          </a>
+        )}
       </div>
+      {!catalog && (
+        <p role="status">
+          {failed
+            ? 'Не удалось загрузить каталог эмитентов.'
+            : 'Загрузка эмитентов…'}
+        </p>
+      )}
+      {catalog && (
+        <>
+          <label className="sf-issuer-method">
+            Эмитент для отчётов
+            <select
+              value={issuerId || catalog.defaultIssuer}
+              onChange={(e) => {
+                setIssuerId(e.target.value);
+                setShowTerms(false);
+                setPreview(false);
+              }}
+            >
+              {catalog.issuers.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p>
+            Flex+ · {display(catalog.routes['virtual-card'])} · Business ·{' '}
+            {display(catalog.routes['apple-google-pay'])}
+          </p>
+          {selected && (
+            <p>
+              {catalog.mode} · {statusLabels[selected.reporting]} Реальные
+              списания отключены.
+            </p>
+          )}
+          {reporting &&
+            selected?.reporting === 'configured' &&
+            selected.reports.includes('terms') && (
+              <SelectedIssuer.Provider value={selected}>
+                <button
+                  type="button"
+                  aria-expanded={showTerms}
+                  onClick={() => setShowTerms((v) => !v)}
+                >
+                  {showTerms
+                    ? 'Скрыть тарифы и лимиты'
+                    : 'Показать тарифы и лимиты'}
+                </button>
+                {showTerms && <Terms key={selected.id} />}
+              </SelectedIssuer.Provider>
+            )}
+        </>
+      )}
       <div className="sf-tools" role="group" aria-label="Разделы API эмитента">
         {groups.map(({ title, ops }, i) => (
           <button
@@ -87,19 +179,21 @@ export function IssuerConsole({
           </select>
         </label>
       )}
-      {!liveWidget && <p>
-        Демо · <code>
-          {info[2]} /api/v1{info[3]}
-        </code>
-      </p>}
-      {liveWidget && (
-        <IssuerPreview.Provider value={false}>
-          <View key={revision + '-' + op} />
-        </IssuerPreview.Provider>
+      {!liveWidget && (
+        <p>Локальная симуляция. Данные эмитента не используются.</p>
       )}
-      {legacy && !demo && (
+      {liveWidget &&
+        selected?.reporting === 'configured' &&
+        (selected.reports.some((r) => r === op) ? (
+          <SelectedIssuer.Provider value={selected}>
+            <View key={selected.id + '-' + revision + '-' + op} />
+          </SelectedIssuer.Provider>
+        ) : (
+          <p>Этот отчёт недоступен у выбранного эмитента.</p>
+        ))}
+      {hasWidget && !demo && catalog && catalog.mode !== 'demo' && (
         <button type="button" onClick={() => setPreview((v) => !v)}>
-          {preview ? 'Вернуться к данным виджета' : 'Проверить запрос в демо'}
+          {preview ? 'Вернуться к отчёту' : 'Проверить запрос в демо'}
         </button>
       )}
       <IssuerActions op={op} visible={!liveWidget} revision={revision} />

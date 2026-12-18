@@ -4,6 +4,9 @@ The server supports two adapters, `usdtcryptocard` and `izipay`. The offline
 simulator has no network access. Production money movement stays disabled.
 No customer website password or browser session is used.
 
+See the [internal reporting API](issuer-api-v1.md) and its
+[OpenAPI 3.1 contract](issuer-api-v1.openapi.yaml) for multi-issuer reads.
+
 ## Routing
 
 | Setting | Default | Scope |
@@ -11,6 +14,7 @@ No customer website password or browser session is used.
 | SURF_FLEX_ISSUER | usdtcryptocard | New Flex+ orders (`virtual-card`) |
 | SURF_BUSINESS_ISSUER | usdtcryptocard | New Business orders (`apple-google-pay`) |
 | SURF_PROVIDER | usdtcryptocard | Reporting widgets and explicit sandbox commands |
+| SURF_REPORTING_ISSUERS | empty | Additional comma-separated IDs for super-admin reports only |
 | SURF_PROVIDER_MODE | demo | demo, sandbox or live reporting |
 | SURF_ISSUER_SANDBOX_COMMANDS | false | Test writes require true and sandbox mode |
 

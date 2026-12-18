@@ -423,6 +423,7 @@ async function main() {
       assert.equal(oldest.nextBefore,null);
       assert.deepEqual(oldest.items,after.fundingHistory);
       assert.equal((await receipt(a,'portfolio',{view:'summary'})).balanceCents,21*96000);
+      await require('./issuer-api-http.cjs')({base,original,post});
       await require('./nile-sweep.cjs')(app);
       await require('./customer-factor.cjs')({app,auth,post,mail,login,base,original});
       await require('./issuer-operations.cjs')(app,post);

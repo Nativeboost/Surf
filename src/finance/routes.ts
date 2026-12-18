@@ -15,6 +15,7 @@ import { custodyStatus, guardTreasuryPairs } from './custody';
 import { attachCardholderEmail, getTestSale, matchTestReceipt, openTestSale, salesOverview, settleTestSale } from './sales';
 import { importUsdtReceivers } from './import-receivers';
 import { readProvider } from './provider';
+import { issuerRoutes } from './issuers/http';
 
 import { csv, parseQuery, report } from './report';
 import { networkStatus, validDestination } from './network';
@@ -232,6 +233,7 @@ export function registerFinance(strapi: Core.Strapi) {
           ctx.body = await settleTestSale(strapi, ctx.params.reference, ctx.request.body ?? {});
         },
       },
+      ...issuerRoutes(requireFinanceAdmin),
       ...resources.map((resource) => ({
         method: 'GET' as const,
         info: { type: 'admin' as const },
