@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { networkStatus } = require('../dist/src/finance/network.js');
 const { readProvider } = require('../dist/src/finance/provider.js');
+require('./issuer-api.cjs');
 
 test('network widget coalesces reads and recovers from an invalid RPC reply', async t => {
   delete process.env.TATUM_API_KEY;
@@ -242,3 +243,4 @@ test('reject duplicate receipts, mismatched orders, shared issuer and missing wa
 });
 
 require('./issuer-adapters.cjs');
+require('./issuer-kit/contract.cjs');

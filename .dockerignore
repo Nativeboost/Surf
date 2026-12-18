@@ -19,3 +19,7 @@ npm-debug.log*
 frontend/
 cloudflare/node_modules
 .wrangler
+
+# Local issuer simulations never ship in the server image.
+tests/issuer-kit/profiles.ts
+tests/issuer-kit/offline.cjs

@@ -1,7 +1,9 @@
+import type { ProviderId } from './registry';
+export type { ProviderId };
+
 // Commands and receipts use integer USD cents. Read-only widget projections
 // preserve their existing major units and currency.
 export type Product = 'virtual-card' | 'apple-google-pay';
-export type ProviderId = 'usdtcryptocard' | 'izipay';
 export type Mode = 'sandbox' | 'live';
 export type Network = 'visa' | 'mastercard';
 export type CardStatus = 'active' | 'frozen' | 'terminated';
@@ -61,9 +63,21 @@ export type Resources = {
   bins: Bin[];
 };
 export type Resource = keyof Resources;
+export type IssuerTerms = {
+  currency: 'USD';
+  products: {
+    product: Product;
+    issueCents: number | null;
+    topUpPercent: number | null;
+  }[];
+  requestsPerMinute: number | null;
+  // null is unknown. Zero means there is no daily issuance cap.
+  cardsPerDay: number | null;
+  issuedToday: number | null;
+};
 export type Command =
   | { op: 'issue'; reference: string; email: string; product: Product }
-  | { op: 'fund'; cardId: string; grossCents: number }
+  | { op: 'fund'; cardId: string; grossCents: number; netCents?: number }
   | { op: 'freeze' | 'unfreeze'; cardId: string };
 export type Receipt =
   | { op: 'issue'; cardId: string; state: 'pending' | 'issued' | 'failed' }
@@ -96,7 +110,10 @@ export interface IssuerAdapter {
   id: ProviderId;
   mode: Mode;
   transactionsScope: 'account' | 'card';
+  // Local inspection only. Presence of a credential does not prove authorization.
+  reportingConfigured(): boolean;
   balance(): Promise<Balance>;
+  terms?(): Promise<IssuerTerms>;
   cards(): Promise<CardSummary[]>;
   transactions(cardId?: string): Promise<Transaction[]>;
   bins?(): Promise<Bin[]>;

@@ -95,6 +95,7 @@ export function usdtCryptoCard(): IssuerAdapter {
     id: 'usdtcryptocard',
     mode: 'live',
     transactionsScope: 'account',
+    reportingConfigured: () => Boolean(process.env.SURF_PROVIDER_TOKEN?.trim()),
     balance: () => read('balance'),
     cards: () => read('cards'),
     bins: () => read('bins'),

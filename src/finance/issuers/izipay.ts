@@ -10,6 +10,7 @@ import {
   requisites,
   text,
   type IssuerAdapter,
+  type IssuerTerms,
   type Mode,
   type Product,
   type Receipt,
@@ -19,6 +20,42 @@ const cardTypes: Record<Product, string> = {
   'virtual-card': 'mastercard_online',
   'apple-google-pay': 'mastercard_applepay',
 };
+
+// Use the prices for our two explicit issue products. These are indicative
+// account terms, never a substitute for the amount on an actual receipt.
+function accountTerms(data: Record<string, unknown>): IssuerTerms {
+  const prices = record(data.pricing);
+  const limits = record(data.limits);
+  function count(value: unknown) {
+    if (value == null) return null;
+    const n = number(value);
+    requireValue(Number.isSafeInteger(n) && n >= 0);
+    return n;
+  }
+  function product(product: Product, tier: string) {
+    const amount = prices[tier + '_issue_usd'];
+    const rate = prices[tier + '_topup_commission_pct'];
+    const topUpPercent = rate == null ? null : number(rate);
+    requireValue(
+      topUpPercent === null || (topUpPercent >= 0 && topUpPercent <= 100),
+    );
+    return {
+      product,
+      issueCents: amount == null ? null : cents(amount),
+      topUpPercent,
+    };
+  }
+  return {
+    currency: 'USD',
+    products: [
+      product('virtual-card', 'visa'),
+      product('apple-google-pay', 'mastercard'),
+    ],
+    requestsPerMinute: count(limits.rate_limit_per_min),
+    cardsPerDay: count(limits.max_cards_per_day),
+    issuedToday: count(limits.cards_used_today),
+  };
+}
 
 function rows(input: unknown) {
   requireValue(Array.isArray(input) && input.length <= 5);
@@ -75,13 +112,18 @@ export function izipay(
     : scope === 'customer'
       ? 'IZIPAY_CARD'
       : 'IZIPAY_LIVE';
-  const apiKey = () => {
+  const credential = () => {
     const token = process.env[prefix + '_KEY'];
     if (
       !token ||
       !(sandbox ? /^izpk_test_\S+$/ : /^izpk_live_\S+$/).test(token)
     )
-      throw new Error('Missing or mismatched IZIPAY credential');
+      return undefined;
+    return token;
+  };
+  const apiKey = () => {
+    const token = credential();
+    if (!token) throw new Error('Missing or mismatched IZIPAY credential');
     return token;
   };
   async function call(
@@ -121,6 +163,10 @@ export function izipay(
     id: 'izipay',
     mode,
     transactionsScope: 'card',
+    reportingConfigured: () => Boolean(credential()),
+    async terms() {
+      return accountTerms(await call('balance'));
+    },
     ...(sandbox ? { verifyTestNotice: izipayTestNotice } : {}),
     async balance() {
       const data = await call('balance');

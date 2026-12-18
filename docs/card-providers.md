@@ -4,6 +4,9 @@ The server supports two adapters, `usdtcryptocard` and `izipay`. The offline
 simulator has no network access. Production money movement stays disabled.
 No customer website password or browser session is used.
 
+See the [internal reporting API](issuer-api-v1.md) and its
+[OpenAPI 3.1 contract](issuer-api-v1.openapi.yaml) for multi-issuer reads.
+
 ## Routing
 
 | Setting | Default | Scope |
@@ -11,8 +14,10 @@ No customer website password or browser session is used.
 | SURF_FLEX_ISSUER | usdtcryptocard | New Flex+ orders (`virtual-card`) |
 | SURF_BUSINESS_ISSUER | usdtcryptocard | New Business orders (`apple-google-pay`) |
 | SURF_PROVIDER | usdtcryptocard | Reporting widgets and explicit sandbox commands |
+| SURF_REPORTING_ISSUERS | empty | Additional comma-separated IDs for super-admin reports only |
 | SURF_PROVIDER_MODE | demo | demo, sandbox or live reporting |
 | SURF_ISSUER_SANDBOX_COMMANDS | false | Test writes require true and sandbox mode |
+| SURF_SANDBOX_DAILY_LIMIT_CENTS | 1000000 | Shared daily gross test funding cap in USD cents. Zero pauses new reservations. |
 
 A new mainnet invoice saves the provider from the server product map. A retry
 uses the stored route. Existing rows with no provider stay on USDT Crypto Card,
@@ -95,6 +100,9 @@ operation. A timeout leaves a durable lock for manual review. Reconcile with
 issuer records before resolving a lock. There is no automatic unlock or
 automated resubmission.
 
+See the [Surf Card architecture and funding journal](surf-card-architecture.md)
+for the shared budget, reconciliation API and recovery procedure.
+
 ## Signed sandbox events
 
 On the intended test API host only, configure a dedicated
@@ -111,6 +119,8 @@ returns 409. The inbox retains a digest and selected identifiers only.
 The inbox does not apply ledger entries or bypass AML checks.
 
 ## Adding an issuer
+
+Start with the [issuer evaluation and offline adapter tests](issuer-evaluation.md).
 
 Implement `IssuerAdapter` in `src/finance/issuers`, add the provider ID and
 register its factory. Map supported features only. Keep provider URLs fixed,
