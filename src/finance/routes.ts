@@ -1,4 +1,5 @@
-import { SandboxError, submitSandbox } from './issuers/sandbox';
+import { journalStatus, protectJournal } from './issuers/journal';
+import { SandboxError, submitSandbox, reconcileSandbox } from './issuers/sandbox';
 import { fundingPreview } from './funding-simulation';
 import { screeningStatus } from './deposit-scheduler';
 import { approveOverpayment } from './overpayment';
@@ -32,6 +33,7 @@ function requireFinanceAdmin(ctx: Context) {
 export function registerFinance(strapi: Core.Strapi) {
   registerLiveDeposits(strapi);
   guardTreasuryPairs(strapi);
+  protectJournal(strapi);
   guardNile(strapi);
   registerTopUpTariffs(strapi);
   const resources = ['balance', 'cards', 'transactions', 'bins', 'deposits', 'network', 'report', 'custody'] as const;
@@ -88,12 +90,41 @@ export function registerFinance(strapi: Core.Strapi) {
         },
       },
       {
+        method: 'GET', path: '/surf-finance/issuer/journal',
+        info: {type:'admin'}, config: {policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          const after = Number(ctx.query.after ?? 0);
+          if (!Number.isSafeInteger(after) || after < 0) return ctx.throw(400);
+          try {
+            ctx.body = await journalStatus(strapi, after);
+          } catch (error) {
+            if (error instanceof SandboxError) return ctx.throw(error.status, error.message);
+            return ctx.throw(503, 'Sandbox journal unavailable');
+          }
+        },
+      },
+      {
+        method: 'POST', path: '/surf-finance/issuer/journal/:id/reconcile',
+        info: {type:'admin'}, config: {policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          try {
+            const receipt = await reconcileSandbox(strapi, Number(ctx.params.id), 'admin:'+ctx.state.user.id);
+            ctx.body = {source:'sandbox', state:receipt.state};
+          } catch (error) {
+            if (error instanceof SandboxError) return ctx.throw(error.status, error.message);
+            return ctx.throw(502, 'Unable to reconcile transfer');
+          }
+        },
+      },
+      {
         method: 'POST', path: '/surf-finance/issuer/sandbox',
         info: {type:'admin'}, config: {policies:['admin::isAuthenticatedAdmin']},
         async handler(ctx:Context) {
           requireFinanceAdmin(ctx);
           try {
-            ctx.body = {source:'sandbox', data:await submitSandbox(strapi,ctx.request.body??{})};
+            ctx.body = {source:'sandbox', data:await submitSandbox(strapi,ctx.request.body??{},'admin:'+ctx.state.user.id)};
           } catch (error) {
             if(error instanceof SandboxError) return ctx.throw(error.status,error.message);
             return ctx.throw(502,'Issuer sandbox unavailable');

@@ -7,6 +7,8 @@
   "attributes": {
     "operationKey": {"type":"string","required":true,"unique":true,"column":{"unique":true},"private":true},
     "targetLock": {"type":"string","unique":true,"column":{"unique":true},"private":true},
+    "commandKind": {"type":"string","private":true},
+    "transferKey": {"type":"string","unique":true,"column":{"unique":true},"private":true},
     "fingerprint": {"type":"string","required":true,"private":true},
     "provider": {"type":"string","required":true,"private":true},
     "receipt": {"type":"json","private":true}

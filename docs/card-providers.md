@@ -13,6 +13,7 @@ No customer website password or browser session is used.
 | SURF_PROVIDER | usdtcryptocard | Reporting widgets and explicit sandbox commands |
 | SURF_PROVIDER_MODE | demo | demo, sandbox or live reporting |
 | SURF_ISSUER_SANDBOX_COMMANDS | false | Test writes require true and sandbox mode |
+| SURF_SANDBOX_DAILY_LIMIT_CENTS | 1000000 | Shared daily gross test funding cap in USD cents. Zero pauses new reservations. |
 
 A new mainnet invoice saves the provider from the server product map. A retry
 uses the stored route. Existing rows with no provider stay on USDT Crypto Card,
@@ -94,6 +95,9 @@ with an identical key and body. Never resend an unresolved transfer as a new
 operation. A timeout leaves a durable lock for manual review. Reconcile with
 issuer records before resolving a lock. There is no automatic unlock or
 automated resubmission.
+
+See the [Surf Card architecture and funding journal](surf-card-architecture.md)
+for the shared budget, reconciliation API and recovery procedure.
 
 ## Signed sandbox events
 
