@@ -1,6 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import { createHash } from 'node:crypto';
-import { adapterFor } from '../finance/issuers/registry';
+import { sandboxWebhook } from '../finance/issuers/registry';
 import type { Notice } from '../finance/issuers/contract';
 
 const digest = (input: string | Buffer) =>
@@ -12,14 +12,11 @@ const maxBytes = 65536;
 const middleware: Core.MiddlewareFactory =
   (_config, { strapi }) =>
   async (ctx, next) => {
-    if (ctx.path !== '/api/issuer-webhooks/izipay/sandbox') return next();
+    const match = /^\/api\/issuer-webhooks\/([^/]+)\/sandbox$/.exec(ctx.path);
+    if (!match) return next();
     ctx.set('Cache-Control', 'no-store');
-    const secret = process.env.IZIPAY_SANDBOX_WEBHOOK_SECRET;
-    if (
-      process.env.SURF_PROVIDER_MODE !== 'sandbox' ||
-      process.env.SURF_PROVIDER !== 'izipay' ||
-      !secret
-    ) {
+    const channel = sandboxWebhook(match[1]);
+    if (!channel) {
       ctx.status = 404;
       return;
     }
@@ -29,11 +26,6 @@ const middleware: Core.MiddlewareFactory =
     }
     if (!ctx.is('application/json')) {
       ctx.status = 415;
-      return;
-    }
-    const verify = adapterFor('izipay', 'sandbox').verifyTestNotice;
-    if (!verify) {
-      ctx.status = 404;
       return;
     }
     const chunks: Buffer[] = [];
@@ -49,7 +41,7 @@ const middleware: Core.MiddlewareFactory =
     const raw = Buffer.concat(chunks);
     let notice: Notice | null;
     try {
-      notice = verify(raw, (name) => ctx.get(name), secret);
+      notice = channel.verify(raw, (name) => ctx.get(name));
     } catch {
       ctx.status = 401;
       return;
@@ -58,7 +50,7 @@ const middleware: Core.MiddlewareFactory =
       ctx.status = 204;
       return;
     }
-    const provider = 'izipay-sandbox';
+    const provider = channel.namespace;
     const issuerEventKey = digest(provider + ':' + notice.id);
     const store = strapi.db.query('api::webhook-event.webhook-event');
     const payloadHash = digest(raw);

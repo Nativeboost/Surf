@@ -19,8 +19,7 @@ async function main() {
       mode === 'demo',
       resource === 'transactions' ? sampleCard : undefined,
     );
-    if (resource === 'cards' && packet.provider === 'izipay')
-      sampleCard = packet.data[0]?.id;
+    if (resource === 'cards') sampleCard = packet.data[0]?.id;
     const result = packet.unsupported
       ? 'unsupported'
       : packet.selectCard && !sampleCard
