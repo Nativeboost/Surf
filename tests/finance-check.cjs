@@ -242,3 +242,4 @@ test('reject duplicate receipts, mismatched orders, shared issuer and missing wa
 });
 
 require('./issuer-adapters.cjs');
+require('./issuer-kit/contract.cjs');
