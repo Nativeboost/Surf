@@ -1,6 +1,9 @@
 const API_ROOT = (import.meta.env.VITE_STRAPI_URL || 'https://api.surf.cards').replace(/\/+$/, '')
 
 const friendlyMessages = {
+  invalid_factor: 'Check the code or try the next one. After five failed attempts, wait 15 minutes.',
+  use_email_login: 'Two-factor authentication is on. Sign in with an email code.',
+  factor_unavailable: 'Security settings are unavailable. Please try again later.',
   incorrect_code: 'These digits do not match. Check your email and try again.',
   request_new_code: 'This code has expired or has already been used. Request a new code.',
   registration_unavailable: 'Registration is temporarily paused. Please try again later.',

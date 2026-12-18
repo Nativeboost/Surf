@@ -1065,9 +1065,11 @@ def check(browser, width, height):
 
 if __name__ == '__main__':
     from portfolio_cache import check_cache
+    from security import check_security
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or '/usr/bin/chromium')
         for viewport in [(1366, 768), (390, 844)]:
             check(browser, *viewport)
             check_cache(browser, dist, origin, viewport[0])
+            check_security(browser, dist, origin, viewport[0])
         browser.close()
