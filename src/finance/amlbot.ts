@@ -9,6 +9,7 @@ const minute = 60_000;
 const uidPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 
 export function amlConfig() {
+  if (localScheduler() && process.env.AMLBOT_ENABLED !== 'true') return null;
   const accessId = process.env.AMLBOT_ACCESS_ID?.trim();
   const key = process.env.AMLBOT_ACCESS_KEY?.trim();
   const threshold = Number(process.env.AMLBOT_REVIEW_PERCENT);
@@ -17,9 +18,13 @@ export function amlConfig() {
   return {accessId, key, threshold};
 }
 
+export function localScheduler() {
+  return process.env.SURF_LIVE_SCHEDULER === 'strapi';
+}
+
 // Pin the obligation to the invoice. Losing credentials must never release a hold.
 export function requiresAml() {
-  return process.env.AMLBOT_ENABLED === 'true';
+  return localScheduler() || process.env.AMLBOT_ENABLED === 'true';
 }
 
 export function amlQueue(row: {amlStatus?:string | null}, at:number) {

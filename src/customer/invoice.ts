@@ -1,3 +1,4 @@
+import { amlConfig, requiresAml } from '../finance/amlbot';
 import { pilotPrice } from '../finance/pilot';
 import { receivingConfig } from '../finance/receiving-wallet';
 import { activateTestCard, testCardDetails, testCards } from '../finance/manual-activation';
@@ -36,7 +37,7 @@ export async function accountInvoices(
     const [historical,simulated] = await Promise.all([issuedCards(app,buyer),testCards(app,buyer)]);
     const liveCards = [...simulated,...historical];
     const livePurchases = await recentLiveDeposits(app,buyer);
-    if (!await receivingConfig(app)) return liveCards.length || livePurchases.length ? {...data,liveCards,livePurchases} : data;
+    if ((requiresAml() && !amlConfig()) || !await receivingConfig(app)) return liveCards.length || livePurchases.length ? {...data,liveCards,livePurchases} : data;
     const pilotProducts = await app.db.query('api::card-product.card-product').findMany({
       where:{slug:{$in:products},availability:'available'},select:['slug','pilotPriceUsd','pilotCustomerEmail']});
     const livePrices: Record<string, string | number> = {};

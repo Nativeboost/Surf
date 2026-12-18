@@ -30,6 +30,34 @@ chain, direction, mode, API ID and signature. It contains no customer profile.
    Verify the UID and score against the dashboard before extending rollout.
    Do not use production transfers in CI.
 
+## Run the payment cycle on always-on Strapi
+
+Leave `SURF_LIVE_SCHEDULER` unset for external scheduling. To run without a
+Cloudflare trigger, use one continuously running Strapi process with
+`server.cron.enabled` enabled (the production config enables it). The overlap
+guard is process-local. Stop the previous scheduler and any other replicas
+before switching. Verify the database, wallet configuration, signing secrets
+and pending orders first. This job can spend AMLBot credits and move real
+USDT into treasury, including collections for older unscreened orders.
+
+1. Supply `TATUM_API_KEY`, `AMLBOT_ACCESS_ID` and `AMLBOT_ACCESS_KEY` as
+   server secrets. Set `AMLBOT_REVIEW_PERCENT=60` and
+   `SURF_LIVE_SCHEDULER=strapi`. Set `AMLBOT_ENABLED=true` only when ready.
+   Restart Strapi after configuration changes.
+2. Strapi rejects the external live-deposit trigger in this mode. Missing
+   credentials, invalid AML settings or a disabled flag pause the cycle
+   and prevent new pilot invoices. Existing holds remain in place.
+3. In Live Sales check the scheduler mode, configuration and last completed
+   cycle after two minutes. The timestamp resets on restart and measures
+   task completion only. Check individual payment events for provider
+   results. A busy cycle skips the next tick.
+4. To switch back, stop the local process, unset `SURF_LIVE_SCHEDULER`,
+   retain screening settings and restore the signed external trigger.
+   Verify progress on pending invoices before reopening the pilot.
+
+This option covers deposit reconciliation only. It does not migrate hosting,
+frontend routing or other scheduled jobs.
+
 ## Payment handling
 
 Tatum confirms a solid receipt and the pinned USDT Transfer event. Exact,
@@ -53,7 +81,7 @@ before considering another check. There is no automatic release or admin
 override for AML holds. Never edit payment records directly. Escalate held
 orders for a separate compliance decision.
 
-To stop new enrollment, disable the flag. Keep credentials available while
+With external scheduling, disable the flag to stop new enrollment. Keep credentials available while
 draining enrolled invoices. The required marker persists across restarts and
 flag changes. Previously received orders without a marker keep their original
 flow. Avoid rolling back to pre-screening code while holds exist.
