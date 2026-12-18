@@ -116,13 +116,14 @@ export function AuthProvider({ children }) {
   const requestEmailCode = useCallback(email =>
     strapiRequest('/api/auth/email-code/request', { method: 'POST', body: { email } }), [])
 
-  const confirmEmailCode = useCallback(async (email, challenge, code) => {
+  const confirmEmailCode = useCallback(async (email, challenge, code, second = false) => {
     const started = epoch.current
     if (verifiedAttempt.current?.challenge !== challenge || verifiedAttempt.current?.email !== email) {
-      const verified = await strapiRequest('/api/auth/email-code/verify', {
+      const verified = await strapiRequest('/api/auth/email-code/' + (second ? 'second' : 'verify'), {
         method: 'POST', body: { email, challenge, code },
       })
       if (started !== epoch.current) throw new Error('Your session has changed.')
+      if (verified.secondFactor) return verified
       verifiedAttempt.current = { email, challenge, customerId: verified.customerId }
     }
     const session = await restoreSessionFromCookie().catch(() => null)
@@ -214,9 +215,9 @@ export function AuthProvider({ children }) {
     forgotPassword,
     resetPassword,
     logout,
-    authenticatedRequest, withAccessToken,
+    authenticatedRequest, withAccessToken, endSession,
     requestEmailCode, confirmEmailCode,
-  }), [user, accessToken, ready, restoreFailed, login, register, forgotPassword, resetPassword, logout, authenticatedRequest, withAccessToken, requestEmailCode, confirmEmailCode])
+  }), [user, accessToken, ready, restoreFailed, login, register, forgotPassword, resetPassword, logout, endSession, authenticatedRequest, withAccessToken, requestEmailCode, confirmEmailCode])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

@@ -1,3 +1,4 @@
+import { fundingPreview } from './funding-simulation';
 import { screeningStatus } from './deposit-scheduler';
 import { approveOverpayment } from './overpayment';
 import { setupReceivingWallet, walletStatus } from './receiving-wallet';
@@ -83,6 +84,15 @@ export function registerFinance(strapi: Core.Strapi) {
           requireFinanceAdmin(ctx);
           const {nonce,customerRef,slug} = ctx.request.body ?? {};
           ctx.body = await activateTestCard(strapi,{kind:'gift',nonce,customerRef,slug},'admin:'+ctx.state.user.id);
+        },
+      },
+      {
+        method:'POST', path:'/surf-finance/issuer/funding-preview',
+        info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          try { ctx.body=fundingPreview(ctx.request.body??{}); }
+          catch(error) { if(error instanceof IssuerDemoError) return ctx.throw(400,error.message); throw error; }
         },
       },
       {

@@ -64,6 +64,7 @@ async function main() {
         assert.match(data.html, /Payment successful/);
         assert.doesNotMatch(data.html, /Spotify|24\.90/i);
       }
+      if (data.subject === 'Surf Card security code') { mail.set(data.to,data.text.slice(0,6)); return; }
       if (data.subject === 'Your Surf Card is active') {
         activations.push(data);
       } else if (data.subject === 'Welcome to Surf Card') {
@@ -423,6 +424,7 @@ async function main() {
       assert.deepEqual(oldest.items,after.fundingHistory);
       assert.equal((await receipt(a,'portfolio',{view:'summary'})).balanceCents,21*96000);
       await require('./nile-sweep.cjs')(app);
+      await require('./customer-factor.cjs')({app,auth,post,mail,login,base,original});
       console.log(
         'PASS: one-time mail codes, sessions, attempts, identity isolation, QR, idempotent receipts, expiry and Nile separation',
       );

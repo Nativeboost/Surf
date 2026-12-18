@@ -1,3 +1,4 @@
+import AccountSecurity from './AccountSecurity.jsx'
 import { useAuth } from '../auth/useAuth.js'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import { useCardOffer } from './useCardOffer.js'
@@ -10,6 +11,7 @@ export default function DashboardSettingsPage() {
   return (
     <DashboardLayout>
       <h1 className={styles.title}>Settings</h1>
+      <AccountSecurity key={user.id} />
       <label className={styles.preference}>
         Show the new card offer on mobile Home
         <input type="checkbox" checked={showOffer} onChange={event => setShowOffer(event.target.checked)} />
