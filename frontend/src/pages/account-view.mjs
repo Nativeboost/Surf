@@ -157,7 +157,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
         setInvoice(data); setError('');
         terminal = !['awaiting','checking','received','payment_received','issuer_pending','issuing','issuer_review'].includes(data.state);
         if (['received','payment_received','issuer_pending','issuing','issuer_review'].includes(data.state)) delay = 30000;
-        const changed = data.state === 'paid' || (previousState === 'awaiting' && ['payment_received','simulated_active','issuer_pending','review'].includes(data.state));
+        const changed = data.state === 'paid' || (['awaiting','received'].includes(previousState) && ['payment_received','simulated_active','issuer_pending','review'].includes(data.state));
         previousState = data.state;
         if (changed && settled.current !== invoiceId+data.state) {
           settled.current = invoiceId+data.state;
@@ -580,7 +580,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, C, Catalog, 
             row('Exact amount',currency(total)+' USDT'),row('Invoice expires in',Math.floor(seconds/3600)+'h '+Math.floor(seconds/60)%60+'m '+seconds%60+'s'))),
         awaiting && h('div',{className:C.warningBox},h('strong',null,live?'USDT on TRON mainnet':sim?'Simulated payment':'TRON Nile testnet only'),
           h('span',null,live?'Send the exact amount to this invoice address before it expires.':sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
-        h('div',{className:C.waitingBar,role:'status'},state==='simulated_active'?'Payment received · Test card active':state==='payment_received'?'Payment received · Ready to activate':state==='received'?'Transfer received · Confirming treasury deposit':state==='issued'?'Payment received · Card issued':state==='issuing'?'Payment received · Issuing card':state==='issuer_review'?'Payment received · Checking with issuer':state==='issuer_pending'?'Payment received · Card issuance pending':state==='review'?'Payment under review':state==='paid'?'Payment confirmed · Active · Sandbox':awaiting?'Waiting for payment confirmation':state==='checking'?'Checking final blocks':'Invoice expired'),
+        h('div',{className:C.waitingBar,role:'status'},state==='simulated_active'?'Payment received · Test card active':state==='payment_received'?'Payment received · Ready to activate':state==='received'?'Transfer received · Verifying payment':state==='issued'?'Payment received · Card issued':state==='issuing'?'Payment received · Issuing card':state==='issuer_review'?'Payment received · Checking with issuer':state==='issuer_pending'?'Payment received · Card issuance pending':state==='review'?'Payment under review':state==='paid'?'Payment confirmed · Active · Sandbox':awaiting?'Waiting for payment confirmation':state==='checking'?'Checking final blocks':'Invoice expired'),
         awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference+'paid';onAccountChanged?.();setReload(x=>x+1);},clsBtn),
         state==='payment_received' && act('Activate',async()=>{setInvoice(await api('activate',{reference:invoice.reference}));},clsBtn),
         ['issued','simulated_active'].includes(state) && link('View issued cards',shop,C.backBtn),

@@ -1,3 +1,4 @@
+import { amlCleared, type ScreenedPayment } from './amlbot';
 import { recordEvent, transition } from './payment-events';
 import { allocated } from './overpayment';
 import { collectionSigner } from './receiving-wallet';
@@ -12,7 +13,7 @@ import { mainnetTransfers, request } from './tron-mainnet';
 const uid = 'api::live-deposit.live-deposit';
 const hash = /^[a-f0-9]{64}$/;
 type Envelope = {txID:string;raw_data_hex:string;raw_data:{expiration:number};signature:string[]};
-interface Collection {
+interface Collection extends ScreenedPayment {
   id:number;address:string;treasuryAddress:string;receivingAccount:string;addressIndex:number;
   totalCents:number;receivedUnits:string;receivedAt:string;paymentState:string;
   sweepState?:string;signedSweep?:Envelope;sweepTxId?:string;
@@ -55,7 +56,7 @@ async function signTransfer(order:Collection,signer:{feeLimit:number;backup:Buff
 }
 
 export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
-  if (row.paymentState!=='received' || !row.treasuryAddress || row.address===row.treasuryAddress ||
+  if (!amlCleared(row) || row.paymentState!=='received' || !row.treasuryAddress || row.address===row.treasuryAddress ||
       !row.receivedAt || !allocated(app,row)) return;
   const store=app.db.query(uid);
   // Only the scheduled worker claims the time slot used for signing and broadcasting.

@@ -1,3 +1,4 @@
+import { amlQueue } from './amlbot';
 import { transition } from './payment-events';
 import type { Core } from '@strapi/strapi';
 import { createHmac } from 'node:crypto';
@@ -29,7 +30,7 @@ export async function approveOverpayment(app:Core.Strapi,reference:string,input:
   const store=app.db.query(uid);
   const row=await store.findOne({where:{reference}});
   const reject=()=>new errors.ValidationError('Сверьте сумму, срок и транзакцию заказа.');
-  if (!row || row.paymentState!=='review' || row.sweepState || row.paidAt || row.treasuryTxId ||
+  if (!row || row.paymentState!=='review' || row.amlStatus==='review' || row.sweepState || row.paidAt || row.treasuryTxId ||
       row.sweepTxId || row.signedSweep || row.overpayment || row.issuerState!=='not_requested' ||
       !row.txId || input.txId!==row.txId || input.receivedUnits!==row.receivedUnits ||
       input.totalCents!==row.totalCents || !row.treasuryAddress || !row.customerRef ||
@@ -47,7 +48,7 @@ export async function approveOverpayment(app:Core.Strapi,reference:string,input:
     address:row.address,customerRef:row.customerRef,treasuryAddress:row.treasuryAddress,
     receivedUnits:row.receivedUnits,totalCents:row.totalCents,sweepState:{$null:true},paidAt:{$null:true},
     treasuryTxId:{$null:true},issuerState:'not_requested'},data:{overpayment,
-      receivedAt:new Date(t.at),paymentState:'received',sweepState:'waiting',nextCheckAt:new Date()}});
+      receivedAt:new Date(t.at),paymentState:'received',sweepState:'waiting',nextCheckAt:new Date(),...amlQueue(row,t.at)}});
   if(count!==1) throw reject();
   return {reference,creditUnits};
 }
