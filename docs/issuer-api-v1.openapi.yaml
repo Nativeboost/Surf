@@ -72,7 +72,7 @@ components:
   schemas:
     Product: { type: string, enum: [virtual-card, apple-google-pay] }
     Mode: { type: string, enum: [live, sandbox] }
-    ReportName: { type: string, enum: [balance, cards, transactions, bins, terms] }
+    ReportName: { type: string, enum: [balance, cards, transactions, bins, terms, gatewayBalance] }
     Catalog:
       type: object
       required: [apiVersion, mode, defaultIssuer, routes, issuers]
@@ -131,6 +131,22 @@ components:
         - properties:
             report: { const: terms }
             data: { $ref: '#/components/schemas/Terms' }
+        - properties:
+            report: { const: gatewayBalance }
+            issuer: { const: izipay }
+            mode: { const: live }
+            data: { $ref: '#/components/schemas/GatewayBalance' }
+    GatewayBalance:
+      type: object
+      additionalProperties: false
+      required: [currency, balanceCents, feePercent, receivedCents, feesCents, paidOutCents]
+      properties:
+        currency: { const: USD }
+        balanceCents: { type: integer, minimum: 0 }
+        feePercent: { type: number, minimum: 0, maximum: 100 }
+        receivedCents: { type: integer, minimum: 0 }
+        feesCents: { type: integer, minimum: 0 }
+        paidOutCents: { type: integer, minimum: 0 }
     Balance:
       type: object
       additionalProperties: false

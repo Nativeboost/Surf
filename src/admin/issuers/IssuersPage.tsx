@@ -1,7 +1,8 @@
+import { SurfPage } from '../theme';
 import { useEffect, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
 import { ArrowClockwise, Pencil, Plus } from '@strapi/icons';
-import { useTheme } from 'styled-components';
+import { Link } from 'react-router-dom';
 import type { Product } from '../../finance/issuers/contract';
 import type { PlanResult } from '../../finance/issuers/management';
 import {
@@ -270,6 +271,9 @@ function Workspace({ initial }: { initial: Plan }) {
           </p>
         </div>
         <div className="im-tools">
+          <Link className="im-settings" to="/settings/issuer-webhooks">
+            Вебхуки эмитента
+          </Link>
           <button
             className="im-icon"
             disabled={busy || dirty}
@@ -445,7 +449,6 @@ export default function IssuersPage() {
   const { get } = useFetchClient();
   const [initial, start] = useState<Plan>();
   const [error, fail] = useState('');
-  const theme = useTheme();
   useEffect(() => {
     const controller = new AbortController();
     get<PlanResult>(planningPath, { signal: controller.signal })
@@ -458,14 +461,7 @@ export default function IssuersPage() {
     return () => controller.abort();
   }, [get]);
   return (
-    <main
-      className="im-page"
-      data-dark={
-        (
-          theme as { colors?: { neutral0?: string } }
-        ).colors?.neutral0?.toLowerCase() === '#212134'
-      }
-    >
+    <SurfPage className="im-page">
       <div className="im-content">
         {error ? (
           <p role="alert">{error}</p>
@@ -475,6 +471,6 @@ export default function IssuersPage() {
           <p>Загрузка эмитентов…</p>
         )}
       </div>
-    </main>
+    </SurfPage>
   );
 }

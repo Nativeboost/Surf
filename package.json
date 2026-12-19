@@ -20,6 +20,8 @@
     "upgrade:dry": "npx @strapi/upgrade latest --dry"
   },
   "dependencies": {
+    "@fontsource/inter": "5.3.0",
+    "@fontsource/montserrat": "5.3.0",
     "@strapi/database": "5.64.0",
     "@strapi/plugin-cloud": "5.64.0",
     "@strapi/plugin-users-permissions": "5.64.0",

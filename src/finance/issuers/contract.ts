@@ -93,15 +93,31 @@ export type Receipt =
 export type Notice = {
   id: string;
   type: string;
-  details: {
-    kind: string;
-    cardId: string;
-    created: number;
-    transactionId?: string;
-    transferId?: string;
-  };
+  details:
+    | {
+        kind: string;
+        cardId: string;
+        created: number;
+        transactionId?: string;
+        transferId?: string;
+      }
+    | {
+        kind: 'payment' | 'payout' | 'deposit';
+        created: number;
+        reference?: string;
+      };
 };
+export type GatewayBalance = {
+  currency: 'USD';
+  balanceCents: number;
+  feePercent: number;
+  receivedCents: number;
+  feesCents: number;
+  paidOutCents: number;
+};
+
 export interface IssuerAdapter {
+  gatewayBalance?(): Promise<GatewayBalance>;
   verifyTestNotice?(
     raw: Buffer,
     header: (name: string) => string,

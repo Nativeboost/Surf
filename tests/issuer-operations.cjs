@@ -175,6 +175,19 @@ module.exports = async (app, post) => {
     console.log(
       'PASS: signed IZIPAY sandbox notices, replay protection and redaction',
     );
+    for (const type of ['balance.credited', 'card.returned']) {
+      const data =
+        type === 'card.returned'
+          ? { sandbox: true, card_id: 'card_returned' }
+          : { sandbox: true };
+      assert.equal((await webhook({ ...event, id: 'evt_' + id(), type, data })).status, 204);
+    }
+    assert.equal(
+      await app.db.query('api::webhook-event.webhook-event').count({
+        where: { provider: 'izipay-sandbox' },
+      }),
+      3,
+    );
     process.env.SURF_PROVIDER_MODE = 'live';
     assert.equal((await webhook(event)).status, 404);
     await assert.rejects(submitSandbox(app, issue), { status: 403 });

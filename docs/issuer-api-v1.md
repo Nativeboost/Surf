@@ -28,6 +28,12 @@ application. Never distribute Strapi administrator tokens to partners or clients
 | transactions | Account scope | Card scope, requires cardId |
 | bins | BIN capabilities | Unavailable |
 | terms | Unavailable | Product pricing and account limits from GET /balance |
+| gatewayBalance | Unavailable | Explicitly enabled, manual live read of GET /gateway/balance |
+
+The payment gateway has its own balance. The four monetary fields in
+`gatewayBalance` are integer USD cents. `feePercent` is a percentage.
+See [incoming notifications and gateway reporting](card-providers.md#payment-gateway-notifications)
+for the independent opt-ins. No report runs when the webhook inbox opens.
 
 A sandbox example using synthetic identifiers and amounts follows.
 
