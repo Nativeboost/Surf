@@ -126,6 +126,9 @@ module.exports = async (app, post) => {
         sandbox: true,
         card_id: 'card_test_1',
         transaction_id: 'tx_1',
+        status: 'failed',
+        amount: '12.3456',
+        currency: 'eur',
         merchant: { name: 'private' },
         otp: 'private',
       },
@@ -171,6 +174,10 @@ module.exports = async (app, post) => {
       .findMany({ where: { provider: 'izipay-sandbox' } });
     assert.equal(notices.length, 1);
     assert.equal(notices[0].issuerNotice.transactionId, 'tx_1');
+    const { journal } = notices[0].issuerNotice;
+    assert.equal(journal.status, 'failed');
+    assert.equal(journal.amount, '12.3456');
+    assert.equal(journal.currency, 'EUR');
     assert.doesNotMatch(JSON.stringify(notices), /private|otp/);
     console.log(
       'PASS: signed IZIPAY sandbox notices, replay protection and redaction',

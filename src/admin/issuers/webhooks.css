@@ -56,14 +56,12 @@
 .wh-page .wh-test select {
   width: min(100%, 260px);
 }
-.wh-page [role='status'],
-.wh-event span {
+.wh-page [role='status'] {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.wh-page [role='status'] svg,
-.wh-event svg {
+.wh-page [role='status'] svg {
   width: 16px;
   height: 16px;
   fill: var(--ok);
@@ -84,24 +82,112 @@
   background: var(--soft);
   border-color: transparent;
 }
-.wh-event {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  border-top: 1px solid var(--line);
-  margin-top: 14px;
-  padding-top: 14px;
-  gap: 10px 24px;
-}
-.wh-event span {
-  font-weight: 600;
-  font-size: 13px;
-}
-.wh-event time {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 12px;
-}
 .wh-page .im-panel {
   overflow-wrap: anywhere;
+}
+.wh-journal {
+  container-type: inline-size;
+  margin-top: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.wh-head,
+.wh-event {
+  display: grid;
+  grid-template-columns: 1.45fr 1fr 0.78fr 1.48fr 1fr;
+  gap: 6px 12px;
+  align-items: center;
+  padding: 16px 12px;
+  font-size: 13px;
+}
+.wh-head {
+  background: var(--bg);
+  color: var(--muted);
+  font-weight: 600;
+  border-radius: 8px;
+  padding-block: 10px;
+  font-size: 12px;
+}
+.wh-event + .wh-event {
+  border-top: 1px solid var(--line);
+}
+.wh-event time,
+.wh-event small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 4px;
+}
+.wh-event code {
+  grid-column: 1/-1;
+  font-size: 11px;
+}
+.wh-state {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 20px;
+  padding: 5px 9px;
+  background: var(--soft);
+  color: var(--link);
+}
+.wh-state:before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.wh-ok {
+  background: var(--tint);
+  color: var(--ok);
+}
+.wh-wait {
+  background: var(--pending-bg);
+  color: var(--pending);
+}
+.wh-fail {
+  background: var(--warn);
+  color: var(--bad);
+}
+@container (max-width: 790px) {
+  .wh-head {
+    display: none;
+  }
+  .wh-event {
+    grid-template-columns: 1fr 1fr;
+    padding-inline: 0;
+    row-gap: 12px;
+  }
+  .wh-event > div:nth-child(5) {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .wh-event > div:nth-child(3) {
+    grid-column: 1/-1;
+  }
+  .wh-event > div:nth-child(3):before {
+    content: 'Эмитент · ';
+    color: var(--muted);
+  }
+  .wh-money {
+    grid-column: 2;
+    grid-row: 2;
+    text-align: right;
+  }
+}
+@container (max-width: 335px) {
+  .wh-event {
+    grid-template-columns: 1fr;
+  }
+  .wh-event > div:nth-child(5),
+  .wh-money {
+    grid-column: 1;
+    grid-row: auto;
+    text-align: left;
+    justify-self: start;
+  }
 }
