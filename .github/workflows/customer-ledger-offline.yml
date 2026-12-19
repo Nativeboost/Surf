@@ -1,0 +1,32 @@
+name: Customer ledger offline
+on:
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'tests/customer-ledger/**'
+      - '.github/workflows/customer-ledger-offline.yml'
+permissions:
+  contents: read
+jobs:
+  prototype:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: surf_customer_ledger_test
+          POSTGRES_USER: ledger
+          POSTGRES_PASSWORD: fixture-only
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U ledger -d surf_customer_ledger_test" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      SURF_LEDGER_TEST_URL: postgres://ledger:fixture-only@127.0.0.1:5432/surf_customer_ledger_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -p tsconfig.json
+      - run: node --experimental-strip-types --test tests/customer-ledger/*.test.cjs
