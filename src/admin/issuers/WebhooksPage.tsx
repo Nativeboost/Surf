@@ -12,6 +12,63 @@ import './issuers.css';
 import './webhooks.css';
 
 type Overview = Awaited<ReturnType<typeof webhookOverview>>;
+type Entry = Overview['local']['rows'][number];
+const states: Record<string, [string, string]> = {
+  'payment.confirmed': ['ok', 'Подтверждён'],
+  'payout.pending': ['wait', 'В обработке'],
+  'payout.completed': ['ok', 'Выполнена'],
+  'payout.failed': ['fail', 'Отклонена'],
+  'card.paid': ['wait', 'Выпускается'],
+  'card.issued': ['ok', 'Выпущена'],
+  'card.returned': ['ok', 'Возврат'],
+  'card.failed': ['fail', 'Ошибка'],
+  'topup.paid': ['wait', 'В обработке'],
+  'topup.completed': ['ok', 'Зачислено'],
+  'topup.failed': ['fail', 'Ошибка'],
+  'balance.credited': ['ok', 'Зачислено'],
+  pending: ['wait', 'В обработке'],
+  success: ['ok', 'Выполнена'],
+  failed: ['fail', 'Отклонена'],
+  reversed: ['neutral', 'Отменена'],
+};
+function money(value: string | null, code: string | null) {
+  if (value === null || !code) return '—';
+  const [whole, fraction = ''] = value.split('.');
+  return (
+    whole.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') +
+    ',' +
+    fraction.padEnd(2, '0') +
+    ' ' +
+    code
+  );
+}
+function JournalRow({ row }: { row: Entry }) {
+  const key = row.type === 'card.transaction' ? row.status : row.type;
+  const [tone, label] = (key && states[key]) || ['neutral', 'Нет статуса'];
+  return (
+    <div className="wh-event">
+      <div>
+        <strong>{row.type}</strong>
+        <time dateTime={row.receivedAt}>
+          {time.format(new Date(row.receivedAt))}
+        </time>
+      </div>
+      <div>
+        <strong>{row.customer ?? '—'}</strong>
+        <small>{row.last4 ? '•••• ' + row.last4 : '—'}</small>
+      </div>
+      <div>{row.issuer}</div>
+      <div className="wh-money">
+        <strong>{money(row.amount, row.currency)}</strong>
+        <small>Комиссия {money(row.fee, row.feeCurrency)}</small>
+      </div>
+      <div>
+        <span className={'wh-state wh-' + tone}>{label}</span>
+      </div>
+      <code>{row.id}</code>
+    </div>
+  );
+}
 type Simulation = Awaited<ReturnType<typeof simulateWebhook>>;
 const api = '/surf-finance/issuer-webhooks';
 const channels = {
@@ -260,18 +317,18 @@ export default function WebhooksPage() {
               {!info[tab].rows.length ? (
                 <p>В этом журнале пока нет событий.</p>
               ) : (
-                info[tab].rows.map((row) => (
-                  <div key={row.id} className="wh-event">
-                    <span>
-                      <CheckCircle />
-                      {row.type}
-                    </span>
-                    <code>{row.id}</code>
-                    <time dateTime={row.receivedAt}>
-                      {time.format(new Date(row.receivedAt))}
-                    </time>
+                <div className="wh-journal">
+                  <div className="wh-head" aria-hidden="true">
+                    <span>Операция · UTC</span>
+                    <span>Клиент · Карта</span>
+                    <span>Эмитент</span>
+                    <span>Сумма</span>
+                    <span>Статус</span>
                   </div>
-                ))
+                  {info[tab].rows.map((row) => (
+                    <JournalRow key={row.id} row={row} />
+                  ))}
+                </div>
               )}
             </section>
             <p>
