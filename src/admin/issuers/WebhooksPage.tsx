@@ -7,30 +7,17 @@ import type { GatewayBalance } from '../../finance/issuers/contract';
 import type {
   webhookOverview,
   simulateWebhook,
+  readJournal,
 } from '../../finance/issuers/webhooks';
+import { journalStates as states, journalStatuses } from '../../finance/issuers/journal-status';
 import './issuers.css';
 import './webhooks.css';
 
 type Overview = Awaited<ReturnType<typeof webhookOverview>>;
-type Entry = Overview['local']['rows'][number];
-const states: Record<string, [string, string]> = {
-  'payment.confirmed': ['ok', 'Подтверждён'],
-  'payout.pending': ['wait', 'В обработке'],
-  'payout.completed': ['ok', 'Выполнена'],
-  'payout.failed': ['fail', 'Отклонена'],
-  'card.paid': ['wait', 'Выпускается'],
-  'card.issued': ['ok', 'Выпущена'],
-  'card.returned': ['ok', 'Возврат'],
-  'card.failed': ['fail', 'Ошибка'],
-  'topup.paid': ['wait', 'В обработке'],
-  'topup.completed': ['ok', 'Зачислено'],
-  'topup.failed': ['fail', 'Ошибка'],
-  'balance.credited': ['ok', 'Зачислено'],
-  pending: ['wait', 'В обработке'],
-  success: ['ok', 'Выполнена'],
-  failed: ['fail', 'Отклонена'],
-  reversed: ['neutral', 'Отменена'],
-};
+type Journal = Awaited<ReturnType<typeof readJournal>>;
+type Entry = Journal['rows'][number];
+const emptyFilters = { search: '', event: '', customer: '', status: '', from: '', to: '' };
+type Filters = typeof emptyFilters;
 function money(value: string | null, code: string | null) {
   if (value === null || !code) return '—';
   const [whole, fraction = ''] = value.split('.');
@@ -126,6 +113,45 @@ export default function WebhooksPage() {
   const [error, fail] = useState('');
   const [busy, setBusy] = useState(false);
   const [version, refresh] = useState(0);
+  const [draft, setDraft] = useState<Filters>(emptyFilters);
+  const [filters, setFilters] = useState<Filters>(emptyFilters);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [journal, setJournal] = useState<{ key: string; data?: Journal; error?: string }>();
+  const query = new URLSearchParams({ channel: tab, page: String(page), pageSize: String(pageSize) });
+  for (const [key, value] of Object.entries(filters)) if (value.trim()) query.set(key, value.trim());
+  const journalUrl = api + '/journal?' + query.toString();
+  const journalKey = journalUrl + ':' + version;
+  const current = journal?.key === journalKey ? journal : undefined;
+  const journalBusy = !current;
+  const pageData = current?.data;
+  const eventOptions = tab === 'sandbox' ? info?.sandbox.events : info?.gateway.events;
+
+  function changeTab(next: keyof typeof channels) {
+    select(next);
+    setPage(1);
+    setDraft(emptyFilters);
+    setFilters(emptyFilters);
+  }
+
+  useEffect(() => {
+    if (!info) return;
+    const abort = new AbortController();
+    get<Journal>(journalUrl, { signal: abort.signal })
+      .then(({ data }) => {
+        if (abort.signal.aborted) return;
+        if (data.channel !== tab) throw new Error('Unexpected journal channel');
+        if (page > Math.max(1, data.pagination.pageCount)) {
+          setPage(Math.max(1, data.pagination.pageCount));
+          return;
+        }
+        setJournal({ key: journalKey, data });
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setJournal({ key: journalKey, error: 'Не удалось загрузить журнал. Проверьте фильтры и повторите запрос.' });
+      });
+    return () => abort.abort();
+  }, [get, !!info, journalUrl, journalKey, page, tab]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -160,7 +186,8 @@ export default function WebhooksPage() {
       );
       setTest(data);
       setInfo(data.overview);
-      select('local');
+      changeTab('local');
+      refresh((v) => v + 1);
     } catch {
       fail('Не удалось проверить тестовую доставку.');
     } finally {
@@ -299,7 +326,7 @@ export default function WebhooksPage() {
             <section className="im-panel">
               <div className="im-row">
                 <h2>Журнал событий</h2>
-                <small>Последние 20 записей · UTC</small>
+                <small>{pageData ? `Всего: ${pageData.pagination.total} · UTC` : 'UTC'}</small>
               </div>
               <div className="im-tools wh-tabs">
                 {(Object.keys(channels) as (keyof typeof channels)[]).map(
@@ -307,15 +334,54 @@ export default function WebhooksPage() {
                     <button
                       key={k}
                       aria-pressed={tab === k}
-                      onClick={() => select(k)}
+                      onClick={() => changeTab(k)}
                     >
                       {channels[k]}
                     </button>
                   ),
                 )}
               </div>
-              {!info[tab].rows.length ? (
-                <p>В этом журнале пока нет событий.</p>
+              <form className="wh-filters" onSubmit={(e) => {
+                e.preventDefault();
+                setPage(1);
+                setFilters({ ...draft });
+                refresh((v) => v + 1);
+              }}>
+                <label>Поиск
+                  <input value={draft.search} maxLength={128} placeholder="Event ID, тип, клиент" onChange={(e) => setDraft({ ...draft, search: e.target.value })} />
+                </label>
+                <label>Событие
+                  <select value={draft.event} onChange={(e) => setDraft({ ...draft, event: e.target.value })}>
+                    <option value="">Все события</option>
+                    {eventOptions?.map((item) => <option key={item}>{item}</option>)}
+                  </select>
+                </label>
+                <label>Клиент
+                  <input value={draft.customer} maxLength={128} placeholder="Customer ID" onChange={(e) => setDraft({ ...draft, customer: e.target.value })} />
+                </label>
+                <label>Статус
+                  <select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value })}>
+                    <option value="">Все статусы</option>
+                    {journalStatuses.map((item) => <option key={item}>{item}</option>)}
+                  </select>
+                </label>
+                <label>С даты (UTC)
+                  <input type="date" value={draft.from} max={draft.to || undefined} onChange={(e) => setDraft({ ...draft, from: e.target.value })} />
+                </label>
+                <label>По дату (UTC)
+                  <input type="date" value={draft.to} min={draft.from || undefined} onChange={(e) => setDraft({ ...draft, to: e.target.value })} />
+                </label>
+                <div className="im-tools wh-filter-actions">
+                  <button className="im-primary" type="submit">Применить</button>
+                  <button type="button" onClick={() => { setDraft(emptyFilters); setFilters(emptyFilters); setPage(1); }}>Сбросить</button>
+                </div>
+              </form>
+              {journalBusy ? (
+                <p role="status">Загрузка журнала…</p>
+              ) : current?.error ? (
+                <p role="alert">{current.error}</p>
+              ) : !pageData?.rows.length ? (
+                <p>События не найдены.</p>
               ) : (
                 <div className="wh-journal">
                   <div className="wh-head" aria-hidden="true">
@@ -325,11 +391,21 @@ export default function WebhooksPage() {
                     <span>Сумма</span>
                     <span>Статус</span>
                   </div>
-                  {info[tab].rows.map((row) => (
+                  {pageData.rows.map((row) => (
                     <JournalRow key={row.id} row={row} />
                   ))}
                 </div>
               )}
+              <div className="wh-pagination im-tools">
+                <label>На странице
+                  <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}>
+                    {[20, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+                  </select>
+                </label>
+                <button disabled={journalBusy || !pageData || page <= 1} onClick={() => setPage((p) => p - 1)}>Назад</button>
+                <small aria-live="polite">{pageData ? `Страница ${pageData.pagination.pageCount ? page : 0} из ${pageData.pagination.pageCount}` : '—'}</small>
+                <button disabled={journalBusy || !pageData || page >= pageData.pagination.pageCount} onClick={() => setPage((p) => p + 1)}>Далее</button>
+              </div>
             </section>
             <p>
               Стандартный раздел <Link to="/settings/webhooks">Webhooks</Link>{' '}
