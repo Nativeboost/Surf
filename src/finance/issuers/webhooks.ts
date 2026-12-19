@@ -1,3 +1,4 @@
+import { displayFields } from './notice-fields';
 import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
 import { errors } from '@strapi/utils';
@@ -32,12 +33,10 @@ export function protectIssuerEvents(app: Core.Strapi) {
       data?.issuerNotice ||
       namespaces.includes(String(data?.provider)) ||
       (documentId &&
-        (await app.db
-          .query(uid)
-          .findOne({
-            where: { documentId, issuerEventKey: { $notNull: true } },
-            select: ['id'],
-          })))
+        (await app.db.query(uid).findOne({
+          where: { documentId, issuerEventKey: { $notNull: true } },
+          select: ['id'],
+        })))
     )
       throw new errors.ForbiddenError('Issuer events are read-only');
     return next();
@@ -51,11 +50,13 @@ async function recent(app: Core.Strapi, provider: string) {
       signatureVerified: true,
       issuerEventKey: { $notNull: true },
     },
-    select: ['providerEventId', 'eventType', 'receivedAt'],
+    select: ['providerEventId', 'eventType', 'receivedAt', 'issuerNotice'],
     orderBy: { id: 'desc' },
     limit: 20,
   });
   return rows.map((row) => ({
+    ...displayFields(row.issuerNotice?.journal),
+    issuer: 'Izipay',
     id: String(row.providerEventId),
     type: String(row.eventType),
     receivedAt: new Date(row.receivedAt).toISOString(),
@@ -99,15 +100,43 @@ export async function simulateWebhook(app: Core.Strapi, type: string) {
   if (!gatewayEvents.includes(type)) throw new Error('Unknown test event');
   const id = 'evt_' + randomUUID().replaceAll('-', '');
   const created = Math.floor(Date.now() / 1000);
+  const samples: Record<string, object> = {
+    'payment.confirmed': {
+      payment_id: 'pay_example',
+      amount_paid: '250.00',
+      pay_currency: 'usdttrc20',
+      fee_usd: '2.50',
+      customer_id: 'cus_1048',
+      last4: '0482',
+    },
+    'payout.pending': {
+      payout_id: 'payout_a',
+      amount_usd: '120.00',
+      fee_usd: '1.20',
+      customer_id: 'cus_2075',
+      last4: '9361',
+    },
+    'payout.completed': {
+      payout_id: 'payout_b',
+      amount_usd: '480.50',
+      fee_usd: '4.81',
+      customer_id: 'cus_3162',
+      last4: '5810',
+    },
+    'payout.failed': {
+      payout_id: 'payout_c',
+      amount_usd: '75.00',
+      fee_usd: '0.00',
+      customer_id: 'cus_4309',
+      last4: '7204',
+    },
+  };
   const raw = Buffer.from(
     JSON.stringify({
       id,
       created,
       type,
-      data:
-        type === 'payment.confirmed'
-          ? { payment_id: 'pay_example' }
-          : { payout_id: 'payout_example' },
+      data: samples[type],
     }),
   );
   const key = randomBytes(32).toString('hex');
@@ -129,15 +158,13 @@ export async function simulateWebhook(app: Core.Strapi, type: string) {
   if (
     (await deliver()) !== 204 ||
     (await deliver()) !== 204 ||
-    (await app.db
-      .query(uid)
-      .count({
-        where: {
-          provider: 'izipay-local',
-          providerEventId: id,
-          signatureVerified: true,
-        },
-      })) !== 1
+    (await app.db.query(uid).count({
+      where: {
+        provider: 'izipay-local',
+        providerEventId: id,
+        signatureVerified: true,
+      },
+    })) !== 1
   )
     throw new Error('Webhook simulation failed');
   return {

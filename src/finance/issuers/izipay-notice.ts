@@ -1,3 +1,4 @@
+import { noticeFields } from './notice-fields';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import {
   identifier,
@@ -60,7 +61,7 @@ function signedEnvelope(
 type Delivery = Parameters<typeof signedEnvelope>;
 
 // The gateway is live-only. It has its own signing secret and namespace.
-// No amounts, destinations, transaction hashes or raw payloads leave this parser.
+// Discard destinations, transaction hashes and raw payloads.
 export function izipayGatewayNotice(...args: Delivery): Notice | null {
   const { id, type, created, data } = signedEnvelope(...args);
   requireValue(data.sandbox === undefined || data.sandbox === false);
@@ -70,7 +71,12 @@ export function izipayGatewayNotice(...args: Delivery): Notice | null {
   return {
     id,
     type,
-    details: { kind: payment ? 'payment' : 'payout', created, reference },
+    details: {
+      kind: payment ? 'payment' : 'payout',
+      created,
+      reference,
+      ...noticeFields(type, data),
+    },
   };
 }
 
@@ -79,7 +85,11 @@ export function izipayTestNotice(...args: Delivery): Notice | null {
   requireValue(data.sandbox === true);
   if (!sandboxEvents.includes(type)) return null; // Never persist OTPs.
   if (type === 'balance.credited')
-    return { id, type, details: { kind: 'deposit', created } };
+    return {
+      id,
+      type,
+      details: { kind: 'deposit', created, ...noticeFields(type, data) },
+    };
   const kind =
     type === 'card.returned'
       ? 'return'
@@ -89,6 +99,7 @@ export function izipayTestNotice(...args: Delivery): Notice | null {
           ? 'funding'
           : 'issuance';
   const details = {
+    ...noticeFields(type, data),
     kind,
     cardId: identifier(data.card_id),
     created,

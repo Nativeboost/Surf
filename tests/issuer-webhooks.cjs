@@ -53,6 +53,8 @@ module.exports = async ({ app, base, original, post, headers, editor }) => {
       order_id: 'sensitive',
       otp: 'sensitive',
       amount_paid: 100,
+      customer_id: 'sensitive@example.test',
+      last4: '4111111111111111',
     },
   };
   const deliver = (
@@ -109,6 +111,12 @@ module.exports = async ({ app, base, original, post, headers, editor }) => {
     const example = await simulation.json();
     assert.equal(example.example.balanceCents, 124055);
     assert.equal(example.overview.local.rows.length, 1);
+    const sample = example.overview.local.rows[0];
+    assert.deepEqual(
+      [sample.customer, sample.last4, sample.issuer, sample.amount,
+        sample.currency, sample.fee, sample.feeCurrency],
+      ['cus_1048', '0482', 'Izipay', '250.00', 'USDT', '2.50', 'USD'],
+    );
     assert.equal(example.overview.gateway.enabled, false);
     assert.equal(example.overview.gateway.rows.length, 0);
     assert.equal(example.overview.canReadBalance, false);
@@ -160,6 +168,8 @@ module.exports = async ({ app, base, original, post, headers, editor }) => {
             type: 'payout.' + status,
             data: {
               payout_id: 'payout_123',
+              amount_usd: 93.25,
+              fee_usd: 0,
               to_address: 'sensitive',
               tx_hash: 'sensitive',
             },
@@ -197,6 +207,15 @@ module.exports = async ({ app, base, original, post, headers, editor }) => {
     );
     const overview = await (await read(admin)).json();
     assert.equal(overview.gateway.rows.length, 4);
+    const paid = overview.gateway.rows.find(r => r.id === 'evt_paid');
+    assert.equal(paid.customer, null);
+    assert.equal(paid.last4, null);
+    assert.equal(paid.amount, null); // no matching currency
+    assert.equal(paid.fee, null);
+    const payout = overview.gateway.rows.find(r => r.type === 'payout.failed');
+    assert.equal(payout.amount, '93.25');
+    assert.equal(payout.fee, '0');
+    assert.equal(payout.currency, 'USD');
     assert.equal(overview.gateway.enabled, true);
     assert.doesNotMatch(
       JSON.stringify(overview),
