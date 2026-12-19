@@ -1,4 +1,6 @@
 const assert = require('node:assert/strict');
+const { readJournal } = require('../dist/src/finance/issuers/webhooks');
+const { parseJournalQuery } = require('../dist/src/finance/issuers/webhook-journal-query');
 const { submitSandbox } = require('../dist/src/finance/issuers/sandbox');
 const { randomBytes, createHmac } = require('node:crypto');
 const id = () => randomBytes(16).toString('hex');
@@ -178,6 +180,15 @@ module.exports = async (app, post) => {
     assert.equal(journal.status, 'failed');
     assert.equal(journal.amount, '12.3456');
     assert.equal(journal.currency, 'EUR');
+    const page = await readJournal(app, parseJournalQuery({
+      channel: 'sandbox', event: 'card.transaction', status: 'Отклонена',
+      search: event.id, from: new Date(event.created * 1000).toISOString().slice(0,10),
+    }));
+    assert.equal(page.pagination.total, 1);
+    assert.equal(page.rows[0].id, event.id);
+    assert.equal(page.rows[0].status, 'failed');
+    assert.equal((await readJournal(app, parseJournalQuery({ channel: 'gateway', search: event.id }))).pagination.total, 0);
+    assert.doesNotMatch(JSON.stringify(page), /tx_1|private|issuerNotice/);
     assert.doesNotMatch(JSON.stringify(notices), /private|otp/);
     console.log(
       'PASS: signed IZIPAY sandbox notices, replay protection and redaction',
