@@ -11,6 +11,7 @@ import {
   text,
   type IssuerAdapter,
   type IssuerTerms,
+  type GatewayBalance,
   type Mode,
   type Product,
   type Receipt,
@@ -54,6 +55,20 @@ function accountTerms(data: Record<string, unknown>): IssuerTerms {
     requestsPerMinute: count(limits.rate_limit_per_min),
     cardsPerDay: count(limits.max_cards_per_day),
     issuedToday: count(limits.cards_used_today),
+  };
+}
+
+export function gatewayBalance(data: Record<string, unknown>): GatewayBalance {
+  const lifetime = record(data.lifetime);
+  const feePercent = number(data.gateway_fee_pct);
+  requireValue(feePercent >= 0 && feePercent <= 100);
+  return {
+    currency: 'USD',
+    balanceCents: cents(data.balance_usd),
+    feePercent,
+    receivedCents: cents(lifetime.total_received_usd),
+    feesCents: cents(lifetime.total_fees_usd),
+    paidOutCents: cents(lifetime.total_paid_out_usd),
   };
 }
 
@@ -164,6 +179,15 @@ export function izipay(
     mode,
     transactionsScope: 'card',
     reportingConfigured: () => Boolean(credential()),
+    // A separate opt-in from account reporting and inbound notifications.
+    ...(mode === 'live' &&
+    scope === 'admin' &&
+    process.env.SURF_IZIPAY_GATEWAY_REPORT === 'true'
+      ? {
+          gatewayBalance: async () =>
+            gatewayBalance(await call('gateway/balance')),
+        }
+      : {}),
     async terms() {
       return accountTerms(await call('balance'));
     },

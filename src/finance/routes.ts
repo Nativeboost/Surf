@@ -1,3 +1,4 @@
+import { protectIssuerEvents, webhookRoutes } from './issuers/webhooks';
 import { protectPlans } from './issuers/management';
 import { journalStatus, protectJournal } from './issuers/journal';
 import { SandboxError, submitSandbox, reconcileSandbox } from './issuers/sandbox';
@@ -37,6 +38,7 @@ export function registerFinance(strapi: Core.Strapi) {
   guardTreasuryPairs(strapi);
   protectJournal(strapi);
   protectPlans(strapi);
+  protectIssuerEvents(strapi);
   guardNile(strapi);
   registerTopUpTariffs(strapi);
   const resources = ['balance', 'cards', 'transactions', 'bins', 'deposits', 'network', 'report', 'custody'] as const;
@@ -267,6 +269,7 @@ export function registerFinance(strapi: Core.Strapi) {
         },
       },
       ...issuerRoutes(strapi, requireFinanceAdmin),
+      ...webhookRoutes(strapi, requireFinanceAdmin),
       ...resources.map((resource) => ({
         method: 'GET' as const,
         info: { type: 'admin' as const },

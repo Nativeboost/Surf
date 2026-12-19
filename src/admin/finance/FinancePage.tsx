@@ -1,3 +1,4 @@
+import { SurfPage } from '../theme';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useFetchClient } from '@strapi/strapi/admin';
@@ -211,7 +212,7 @@ export default function FinancePage() {
     ['fees', 'Комиссия Top up'], ['cost', 'Себестоимость Top up'], ['margin', 'Доля Surf · Trust Wallet'],
   ] as const;
   return (
-    <main className="sf-page">
+    <SurfPage className="sf-page">
       <div className="sf-crumb">
         Surf Card <span>/</span> Finance
       </div>
@@ -434,6 +435,6 @@ export default function FinancePage() {
           ].map(([key,label])=><li key={key}><Link to={cm(key)}>{label}</Link></li>)}
         </ol>
       </section>
-    </main>
+    </SurfPage>
   );
 }

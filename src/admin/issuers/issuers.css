@@ -1,40 +1,19 @@
 .im-page {
-  --bg: #f6f6f9;
-  --panel: #fff;
-  --ink: #202038;
-  --line: #dedeea;
-  --muted: #656581;
-  --primary: #4945d1;
-  --link: #4945d1;
-  --soft: #f0f0ff;
-  --ok: #146a54;
-  --tint: #e5f7f2;
-  --bad: #a12838;
-  --warn: #ffebef;
   background: var(--bg);
   color: var(--ink);
-  font:
-    14px/1.5 system-ui,
-    sans-serif;
+  font: 14px/1.5 var(--surf-font);
   min-height: 100vh;
   padding: clamp(18px, 3vw, 44px);
   min-width: 0;
   font-variant-numeric: tabular-nums;
 }
-.im-page[data-dark='true'] {
-  color-scheme: dark;
-  --bg: #181826;
-  --panel: #212134;
-  --ink: #f5f5ff;
-  --line: #424263;
-  --muted: #b2b2cb;
-  --link: #c0c1ff;
-  --soft: #323266;
-  --ok: #89e9c8;
-  --tint: #163f3c;
-  --bad: #ffb7c1;
-  --warn: #4c2535;
+.im-page .im-settings {
+  color: var(--link);
+  font-weight: 600;
+  font-size: 13px;
+  padding: 8px;
 }
+.im-page .im-settings:hover { text-decoration: underline; }
 .im-page * {
   box-sizing: border-box;
   min-width: 0;

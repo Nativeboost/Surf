@@ -109,7 +109,8 @@ On the intended test API host only, configure a dedicated
 IZIPAY_SANDBOX_WEBHOOK_SECRET, separate from request signing. The callback
 is `POST /api/issuer-webhooks/izipay/sandbox`. Keep CMS access controls in
 place. Subscribe only to card.paid, card.issued, card.failed, card.transaction,
-topup.completed, topup.paid and topup.failed.
+topup.completed, topup.paid, topup.failed, card.returned and balance.credited.
+The last event is an account deposit. It does not indicate a gateway payment.
 
 Signatures are verified against the original bytes before parsing. Sandbox
 markers, matching signed timestamps and event names are required. Retries
@@ -117,6 +118,44 @@ are accepted within four hours. A unique provider and event key deduplicates
 delivery, including across restarts. A conflicting payload for the same ID
 returns 409. The inbox retains a digest and selected identifiers only.
 The inbox does not apply ledger entries or bypass AML checks.
+
+## Payment gateway notifications
+
+Open **Settings → Вебхуки эмитента** at `/admin/settings/issuer-webhooks`
+as a Strapi super administrator. The built-in **Webhooks** screen sends
+Strapi changes to other services. It cannot register an incoming callback.
+Opening the inbox reads only local data. The status describes Surf's receiver
+configuration. It does not establish that an external subscription exists.
+
+**Проверить локально** uses an ephemeral signing key to deliver one local
+event twice to the same verification and storage code. The journal separates
+`izipay-local`, `izipay-sandbox` and `izipay-gateway`. The example balance
+comes from the [gateway balance documentation](https://izipay.me/api-docs/#gw-balance).
+It is independent of the test event.
+
+Both external capabilities default to off. No subscription is created by this
+code. IZIPAY documents the payment gateway as live-only.
+
+- **Inbound evidence.** The dedicated callback is
+  `POST /api/issuer-webhooks/izipay/gateway` on the API host. It returns 404
+  unless `SURF_IZIPAY_GATEWAY_INBOX=true` and a dedicated
+  `IZIPAY_GATEWAY_WEBHOOK_SECRET` are both present. The API host must accept
+  signed requests without redirecting to the admin login. Keep the CMS behind
+  Access. Use the exact subscriptions `payment.confirmed`, `payout.pending`,
+  `payout.completed` and `payout.failed`. The receiver expects `data.payment_id`
+  or `data.payout_id` respectively. Verify these assumptions against a signed
+  sample before enabling the receiver. Test-marked messages are rejected.
+- **Manual snapshot.** The separate `SURF_IZIPAY_GATEWAY_REPORT=true`
+  setting also requires live reporting mode, an allowed issuer and its existing
+  reporting credential. Only the explicit balance request reads
+  `GET /gateway/balance`. No notification triggers this read. No payment or
+  payout operation is available.
+
+The receiver verifies HMAC-SHA256 over the original JSON bytes, checks the
+event type and timestamp, and persists a minimal record before acknowledging
+with 204. A repeated delivery with the same bytes gets 204. Reusing an event
+ID with changed bytes gets 409. Unsupported events including one-time codes
+are discarded. No receipt changes customer data, AML decisions or balances.
 
 ## Adding an issuer
 

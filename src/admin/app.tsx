@@ -1,8 +1,16 @@
+import { theme } from './theme';
 import { ChartBubble, ArrowDown, Briefcase, List, Stack } from '@strapi/icons';
 import type { StrapiApp } from '@strapi/strapi/admin';
 
 export default {
+  config: { theme },
   register(app: StrapiApp) {
+    app.addSettingsLink('global', {
+      id: 'surf-issuer-webhooks', to: 'issuer-webhooks',
+      intlLabel: { id: 'surf.webhooks.settings', defaultMessage: 'Вебхуки эмитента' },
+      permissions: [{ action: 'admin::roles.read', subject: null }],
+      Component: () => import('./issuers/WebhooksPage'),
+    });
     app.addMenuLink({
       to: 'surf-finance', icon: Briefcase, position: 2,
       intlLabel: { id: 'surf.finance.menu', defaultMessage: 'Finance' },
