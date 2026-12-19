@@ -35,6 +35,12 @@ export default {
       permissions: [{ action: 'admin::roles.read', subject: null }],
       Component: () => import('./issuers/IssuersPage'),
     });
+    app.addMenuLink({
+      to:'surf-risk', icon:List, position:6,
+      intlLabel:{id:'surf.risk.menu',defaultMessage:'Risk & Compliance'},
+      permissions:[{action:'admin::roles.read',subject:null}],
+      Component:()=>import('./finance/RiskSandbox'),
+    });
     const widgets = [
       ['network', 'Surf · Ethereum Mainnet', 'Network'],
       ['balance', 'Surf · Treasury', 'Balance'],
