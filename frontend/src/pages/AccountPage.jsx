@@ -27,6 +27,7 @@ export default function AccountPage({ page }) {
   const store = useStore()
   const navigate = useNavigate()
   const location = useLocation()
+  const warmHistory = portfolioApi.usePrefetch('fundingHistory', { ifOlderThan: freshSeconds })
   const portfolio = portfolioApi.usePortfolioQuery()
   const { refetch, fulfilledTimeStamp } = portfolio
   const changed = useCallback(() => {
@@ -60,11 +61,11 @@ export default function AccountPage({ page }) {
   }
 
   return <>
-    <AccountView key={location.pathname + location.search} page={page} {...bindings}
+    <AccountView key={location.pathname + location.search} page={page} {...bindings} warmHistory={warmHistory}
       showCardOffer={showCardOffer} dismissCardOffer={() => setShowCardOffer(false)}
       navigate={navigate} portfolio={portfolio} onAccountChanged={changed} />
-    {page === 'home' && portfolio.currentData &&
-      <DashboardTour key={user.id} userId={user.id} account={portfolio.currentData}
-        testing={new URLSearchParams(location.search).get('tour') === '1'} />}
+    {(!location.search || location.search === '?tour=1') && !portfolio.isError && portfolio.currentData &&
+      <DashboardTour key={user.id + location.search} userId={user.id} account={portfolio.currentData}
+        running={location.search === '?tour=1' && page === 'home'} />}
   </>
 }

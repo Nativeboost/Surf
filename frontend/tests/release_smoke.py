@@ -636,6 +636,8 @@ def check(browser, width, height):
             if action == 'view' and data.get('reference') == live_ref and issued_card:
                 return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', state='issued', address=None))
             if action == 'portfolio':
+                if data.get('view') == 'claim-dashboard-tour':
+                    return reply(dict(show=True))
                 if data.get('view') == 'history':
                     calls.append('history')
                     assert data['saleReference'] == reference
@@ -815,19 +817,6 @@ def check(browser, width, height):
     assert calls.count('verify-code') == verified
     page.wait_for_function("!sessionStorage.getItem('surf.email-code.pending.v1')")
     assert 'fixture-token-' not in page.evaluate('JSON.stringify([localStorage,sessionStorage])')
-    if width == 1366:
-        # Simulate a suspended tab requesting an asset retired by a deployment.
-        recovery = context.new_page()
-        recovery.route('**/assets/AccountPage-*.js', lambda route: route.abort())
-        recovery.goto(origin + '/dashboard')
-        reload_dashboard = recovery.get_by_role('button', name='Reload dashboard')
-        expect(reload_dashboard).to_be_visible(timeout=5000)
-        recovery.unroute('**/assets/AccountPage-*.js')
-        reload_dashboard.click()
-        expect(recovery.get_by_role('dialog', name='Welcome to Surf Card')).to_be_visible()
-        recovery.close()
-    expire_account = True
-    page.goto(origin + '/dashboard?tour=1')
     welcome = page.get_by_role('dialog', name='Welcome to Surf Card')
     expect(welcome).to_be_visible(timeout=10000)
     expect(welcome).to_contain_text('Payment successful')
@@ -837,43 +826,36 @@ def check(browser, width, height):
         const images = document.querySelectorAll('dialog[open] img')
         return images.length === 7 && [...images].every(img => img.naturalWidth > 0)
     }''', timeout=5000)
-    issue = welcome.get_by_role('button', name='Issue my card')
-    expect(issue).to_be_in_viewport()
-    issue.click()
-    page.wait_for_url(origin + '/dashboard/cards')
-    page.goto(origin + '/dashboard?tour=1')
-    replay = page.get_by_text('↻ Replay tour', exact=True)
+    welcome.get_by_role('button', name='Start tour').click()
+    tour = page.locator('dialog[open] section')
+    for title in ['Welcome to Surf Card', 'Choose a card', 'Add money', 'Track activity', 'Protect your account']:
+        expect(tour.get_by_role('heading')).to_have_text(title)
+        expect(page.locator('dialog[open] i')).to_be_in_viewport()
+        expect(tour).to_be_in_viewport(ratio=0.99)
+        tour.get_by_role('button', name='Done' if title == 'Protect your account' else 'Next').click()
+    expect(tour).not_to_be_visible()
+    if width == 1366:
+        # Simulate a suspended tab requesting an asset retired by a deployment.
+        recovery = context.new_page()
+        recovery.route('**/assets/AccountPage-*.js', lambda route: route.abort())
+        recovery.goto(origin + '/dashboard')
+        reload_dashboard = recovery.get_by_role('button', name='Reload dashboard')
+        expect(reload_dashboard).to_be_visible(timeout=5000)
+        recovery.unroute('**/assets/AccountPage-*.js')
+        reload_dashboard.click()
+        expect(recovery.get_by_role('region', name='Total Balance')).to_be_visible()
+        recovery.close()
+    expire_account = True
+    page.goto(origin + '/dashboard')
+    replay = page.get_by_role('button', name='Tour', exact=True)
     expect(replay).to_be_visible()
     expect(welcome).not_to_be_visible()
     replay.click()
-    welcome.get_by_role('button', name='Close welcome').click()
-    expect(welcome).not_to_be_visible()
-    replay.click()
-    expect(welcome).to_be_visible()
+    tour.get_by_role('button', name='Next').click()
+    tour.get_by_role('button', name='Back').click()
+    expect(tour.get_by_role('heading')).to_have_text('Welcome to Surf Card')
     page.keyboard.press('Escape')
-    expect(welcome).not_to_be_visible()
-    tour = page.get_by_role('dialog', name='Choose your first card')
-    for _ in range(2):
-        page.get_by_text('↻ Replay tour', exact=True).click()
-        welcome.get_by_role('button', name='Explore dashboard').click()
-        def check_anchor(path, size):
-            page.set_viewport_size(size)
-            page.wait_for_function("""path => {
-                const a = document.querySelector('[data-surf-account] section a[href="' + path + '"]')
-                const ring = document.querySelector('dialog[open] i')
-                if (!a || !ring || ring.hidden) return false
-                const r = ring.getBoundingClientRect(), b = a.getBoundingClientRect()
-                return Math.abs(r.x - b.x + 4) < 1 && Math.abs(r.y - b.y + 4) < 1
-            }""", arg=path, timeout=5000)
-        original = dict(width=width, height=height)
-        other = dict(width=390, height=844) if width > 767 else dict(width=1536, height=864)
-        tour.wait_for()
-        check_anchor('/dashboard/cards', other)
-        check_anchor('/dashboard/cards', original)
-        tour.get_by_text('Next', exact=True).click()
-        check_anchor('/dashboard/add-money', other)
-        check_anchor('/dashboard/add-money', original)
-        page.get_by_text('Got it', exact=True).click()
+    expect(tour).not_to_be_visible()
     page.goto(origin + '/dashboard')
     expect(page.get_by_role('region', name='Total Balance')).to_contain_text('0.00')
     expect(page.get_by_role('link', name='Choose your card')).to_be_visible()
@@ -945,7 +927,6 @@ def check(browser, width, height):
     page.goto(origin + '/dashboard/cards?invoice=' + reference)
     page.get_by_role('button', name='Simulate USDT payment').click()
     page.wait_for_url(origin + '/dashboard')
-    page.get_by_role('dialog', name='Add money to your card').get_by_text('Got it').click()
     balance = page.get_by_role('region', name='Total Balance')
     expect(balance).to_contain_text('0.00')
     expect(balance).to_contain_text('1 card')
@@ -975,7 +956,7 @@ def check(browser, width, height):
         page.get_by_role('button',name='Hide',exact=True).click()
     expect(page.locator('#owned-cards')).to_contain_text('Active')
     if width >= 768:
-        assert 'history' not in calls
+        assert calls.count('history') == 1  # prefetched as soon as the card opened
         page.locator('#owned-cards').get_by_role('button',name='Activity',exact=True).click()
     expect(page.get_by_text('Card activated',exact=True)).to_be_visible()
     assert calls.count('history') == 1

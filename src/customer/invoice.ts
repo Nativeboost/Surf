@@ -30,6 +30,17 @@ export async function accountInvoices(
   }
   if (action === 'test-card-details') return testCardDetails(app,buyer,input.reference);
   if (action === 'card-code' || action === 'card-details') return cardRequisites(app,buyer,action,input);
+  if (action === 'portfolio' && input.view === 'claim-dashboard-tour') {
+    const store = app.store({type:'core', name:'surf-dashboard'});
+    const key = 'guided-tour-v1-' + buyer.subject;
+    return app.db.transaction(async ({trx}) => {
+      if (app.db.dialect.client === 'postgres')
+        await trx.raw('SELECT pg_advisory_xact_lock(1735082347, hashtext(?))', [key]);
+      if (await store.get({key})) return { show: false };
+      await store.set({key, value:true});
+      return { show:true };
+    });
+  }
   if (action === 'portfolio' && input.view === 'fund-status') return fundingStatus(app, buyer, input.nonce);
   if (action === 'portfolio' && input.view === 'history') return fundingHistory(app, buyer, input);
   if (action === 'portfolio') {

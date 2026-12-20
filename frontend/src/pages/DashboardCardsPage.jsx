@@ -45,7 +45,7 @@ export default function DashboardCardsPage({ accountFooter = null, catalog }) {
       <div className={step === 1 ? undefined : styles.grid}>
         {step !== 1 && <aside className={styles.summaryCard}>
           <div className={styles.summaryCard__visual}>
-            <img src={`/images/card-${selection.id}.webp`} alt="" />
+            <img src={`/images/dashboard-${selection.id}.svg`} alt="" />
           </div>
           <h2 className={styles.summaryCard__title}>{selection.title}</h2>
           <p className={styles.summaryCard__meta}>Quantity · {selection.quantity}</p>

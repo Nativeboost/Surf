@@ -1,31 +1,33 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { portfolioApi } from '../account/portfolioApi.js'
 import WelcomePanel from './WelcomePanel.jsx'
 import styles from './DashboardTour.module.css'
 
-const memory = new Map()
-function read(key) {
-  try { return localStorage.getItem(key) || memory.get(key) }
-  catch { return memory.get(key) }
-}
-export function hasTourProgress(userId) {
-  return Boolean(read('surf:tour:v1:' + userId))
-}
-function remember(key, value) {
-  memory.set(key, value)
-  try { localStorage.setItem(key, value) } catch { /* session only */ }
-}
+const dashboardSteps = [
+  ['[data-tour="balance"]', 'Welcome to Surf Card', 'See your total balance across cards here. Each card has its own balance below.'],
+  ['[data-tour="actions"] a[href="/dashboard/cards"]', 'Choose a card', 'Compare Flex+ and Business, check fees and choose a card that fits how you pay.'],
+  ['[data-tour="actions"] a[href="/dashboard/add-money"]', 'Add money', 'Choose a card and enter an amount to see the fee and how much will reach your card.'],
+  ['[data-tour="actions"] button', 'Track activity', 'See your top-ups here. For one card’s history, expand that card and choose Activity.'],
+  ['nav a[href="/dashboard/settings"], nav button[aria-label="Open menu"]', 'Protect your account', 'Open Settings to enable two-factor authentication. On mobile, find Settings in Menu.'],
+]
 
-function positionCoach(dialog, step) {
+// Issuer-only accounts have no sandbox balance or activity controls.
+const issuedSteps = [
+  ['nav a[href="/dashboard"]', 'Welcome to Surf Card', 'Home shows your issued cards and their current status.'],
+  ['[data-tour="issued"] h3', 'Find your card', 'Use the card name and last four digits to identify your card. Keep your full details private.'],
+  ['nav a[href="/dashboard/cards"]', ...dashboardSteps[1].slice(1)],
+  ['nav a[href="/dashboard/add-money"]', 'Add money', 'Check which cards are eligible for top-ups here.'],
+  dashboardSteps[4],
+]
+
+function positionCoach(dialog, selector) {
   const panel = dialog.querySelector('section')
   const ring = dialog.querySelector('i')
-  const path = step === 1 ? '/dashboard/cards' : '/dashboard/add-money'
-  const selector = '[data-surf-account] section a[href="' + path + '"]'
-  let primary, frame, previous
+  let frame, previous
   function place() {
-    if (!primary?.isConnected) primary = document.querySelector(selector)
-    const target = primary?.offsetWidth ? primary :
-      [...document.querySelectorAll('nav a[href="' + path + '"]')].find(el => el.offsetWidth && el.offsetHeight)
+    const target = [...document.querySelectorAll(selector)].find(el =>
+      el.offsetWidth && el.offsetHeight && !el.closest('[inert]') && getComputedStyle(el).visibility === 'visible')
     const rect = target?.getBoundingClientRect()
     const { clientWidth: w, clientHeight: h } = dialog
     const { offsetWidth: width, offsetHeight: height } = panel
@@ -39,6 +41,7 @@ function positionCoach(dialog, step) {
     ring.hidden = !fits
     dialog.classList.toggle(styles.dim, !fits)
     if (!fits) {
+      delete panel.dataset.side
       panel.style.cssText = ''
       return
     }
@@ -46,7 +49,10 @@ function positionCoach(dialog, step) {
       left: rect.left - 4 + 'px', top: rect.top - 4 + 'px',
       width: rect.width + 8 + 'px', height: rect.height + 8 + 'px'
     })
-    panel.style.left = Math.max(12, Math.min(w - width - 12, rect.left + (rect.width - width) / 2)) + 'px'
+    const left = Math.max(12, Math.min(w - width - 12, rect.left + (rect.width - width) / 2))
+    panel.style.left = left + 'px'
+    panel.dataset.side = below ? 'bottom' : 'top'
+    panel.style.setProperty('--tip', Math.min(width - 22, Math.max(22, rect.left + rect.width/2 - left)) + 'px')
     panel.style.top = (below ? rect.bottom + 20 : rect.top - height - 20) + 'px'
   }
   // A snap/maximize can move the action after the last viewport resize.
@@ -59,63 +65,84 @@ function positionCoach(dialog, step) {
   return () => cancelAnimationFrame(frame)
 }
 
-export default function DashboardTour({ userId, account, testing }) {
-  const key = 'surf:tour:v1:' + userId
-  // Add money currently accepts only portfolio cards, not issuer-only records.
-  const active = Boolean(account.cards.some(card => card.status !== 'frozen'))
-  const fresh = !account.balanceCents && !account.cards.length && !account.liveCards?.length && !account.livePurchases?.length
-  const [step, setStep] = useState(() => fresh && !read(key) ? 0 : null)
-  const replay = useRef(false)
+const seen = new Set()
+const storageKey = id => 'surf:tour:guided:v1:' + id
+export function hasTourProgress(id) {
+  try { return seen.has(id) || localStorage.getItem(storageKey(id)) === 'done' }
+  catch { return seen.has(id) }
+}
+
+export default function DashboardTour({ userId, account, running }) {
+  const [claim] = portfolioApi.useClaimTourMutation()
+  const pending = useRef(null)
+  const [step, setStep] = useState(0)
   const dialog = useRef(null)
   const navigate = useNavigate()
+  const ownsCards = Boolean(account.cards.length || account.liveCards?.length || account.livePurchases?.length)
+  const steps = !account.cards.length && account.liveCards?.length ? issuedSteps : dashboardSteps
+  const open = running || step === -1
 
   useEffect(() => {
-    if (!replay.current && active && read(key) === 'waiting') setStep(2)
-  }, [active, key])
+    if (hasTourProgress(userId)) return
+    let current = true
+    // The server arbitrates between browsers. Share one claim across StrictMode effects.
+    pending.current ??= claim()
+    pending.current.then(({ data }) => {
+      if (!current || typeof data?.show !== 'boolean') return
+      seen.add(userId)
+      try { localStorage.setItem(storageKey(userId), 'done') } catch { /* storage disabled */ }
+      if (data.show && !running) setStep(-1)
+    })
+    return () => { current = false }
+  }, [claim, userId, running])
 
-  const open = step !== null
   useLayoutEffect(() => {
     if (!open) return
     const node = dialog.current
     node.showModal()
-    node.focus({ preventScroll: true })
     return () => node.close()
   }, [open])
 
   useLayoutEffect(() => {
-    if (!step) return
+    if (!running) return
     const node = dialog.current
-    node.querySelector('button:last-child')?.focus({ preventScroll: true })
-    return positionCoach(node, step)
-  }, [step])
+    if (step === 0) window.scrollTo({ top: 0, behavior: 'instant' })
+    node.querySelector('footer button:last-child')?.focus({ preventScroll:true })
+    return positionCoach(node, steps[step][0])
+  }, [running, step, steps])
 
-  function finish(next = false) {
-    if (next && step === 1 && replay.current) return setStep(2)
-    if (!replay.current) remember(key, next ? 'waiting' : 'done')
-    replay.current = false
-    setStep(null)
-    if (next) navigate('/dashboard/cards')
+  function start() {
+    navigate('/dashboard?tour=1')
+  }
+
+  function close() {
+    setStep(0)
+    if (running) navigate('/dashboard', { replace:true })
   }
 
   return <>
-    {testing && <button className={styles.test} type="button" onClick={() => {
-      replay.current = true
-      window.scrollTo({ top: 0, behavior: 'instant' })
-      setStep(0)
-    }}>↻ Replay tour</button>}
-    {open && <dialog ref={dialog} className={styles.tour} data-welcome={step === 0} aria-labelledby="tour-title"
-      onCancel={event => { event.preventDefault(); finish() }}>
-      {step === 0 && <WelcomePanel onClose={() => finish()} onIssue={() => finish(true)}
-        onExplore={() => setStep(1)} />}
-      {step !== 0 && <>
+    {!open && <button className={styles.launch} type="button" onClick={start}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16">
+        <circle cx="8" cy="8" r="6.7" fill="none" stroke="currentColor" strokeWidth="1.4"/>
+        <path d="M6 4.8v6.4L11 8z" fill="currentColor"/>
+      </svg>Tour
+    </button>}
+    {open && <dialog ref={dialog} className={styles.tour} data-welcome={!running} aria-labelledby="tour-title"
+      aria-describedby={running ? 'tour-copy' : undefined} onCancel={event => { event.preventDefault(); close() }}>
+      {!running ? <WelcomePanel returning={ownsCards} onClose={close} onSkip={close} onWatch={start} /> : <>
         <i aria-hidden="true"/>
         <section>
-          <strong>Step {step} of 2</strong>
-          <h2 id="tour-title">{step === 1 ? 'Choose your first card' : 'Add money to your card'}</h2>
-          <p>{step === 1 ? 'Your card activates automatically after payment confirmation.' : 'Your card is active. Choose Add money to top up with crypto.'}</p>
+          <button type="button" aria-label="Close tour" className={styles.close} onClick={close}>×</button>
+          <strong>Surf Card　/　0{step + 1} of 0{steps.length}</strong>
+          <h2 id="tour-title" aria-live="polite">{steps[step][1]}</h2>
+          <p id="tour-copy">{steps[step][2]}</p>
           <footer>
-            {step === 1 && <button type="button" onClick={() => finish()}>Skip</button>}
-            <button type="button" onClick={() => finish(step === 1)}>{step === 1 ? 'Next' : 'Got it'}</button>
+            <span className={styles.dots} aria-hidden="true">{steps.map(([key], index) =>
+              <span key={key} data-current={step === index} />)}</span>
+            {step > 0 && <button type="button" onClick={() => setStep(step - 1)}>Back</button>}
+            <button type="button" onClick={() => step === steps.length - 1 ? close() : setStep(step + 1)}>
+              {step === steps.length - 1 ? 'Done' : 'Next'}
+            </button>
           </footer>
         </section>
       </>}

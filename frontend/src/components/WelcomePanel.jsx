@@ -26,7 +26,7 @@ function PaymentPreview() {
   )
 }
 
-export default function WelcomePanel({ onClose, onIssue, onExplore }) {
+export default function WelcomePanel({ onClose, onWatch, onSkip, returning }) {
   return (
     <div className={styles.panel}>
       <button type="button" className={styles.close} aria-label="Close welcome" onClick={onClose}>
@@ -36,15 +36,15 @@ export default function WelcomePanel({ onClose, onIssue, onExplore }) {
       </button>
       <img className={styles.popper} src="/images/welcome/party-popper.png" alt="" />
       <h2 id="tour-title">Welcome to <span>Surf Card</span></h2>
-      <p>Get your Virtual Card, add money, and start paying online.</p>
+      <p>{returning ? 'Explore your dashboard.' : 'Get started in five steps.'}</p>
       <PaymentPreview />
-      <button type="button" className={styles.issue} onClick={onIssue}>
-        Issue my card
+      <button type="button" className={styles.issue} onClick={onWatch}>
+        Start tour
         <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
           <path d="M2 9h14m-6-6 6 6-6 6"/>
         </svg>
       </button>
-      <button type="button" className={styles.explore} onClick={onExplore}>Explore dashboard</button>
+      <button type="button" className={styles.explore} onClick={onSkip}>Skip tour</button>
     </div>
   )
 }

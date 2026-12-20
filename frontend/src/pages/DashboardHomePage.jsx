@@ -115,7 +115,7 @@ export default function DashboardHomePage({ fundingPreview = false }) {
                           card.theme === 'blue' ? styles['miniCard--blue'] : styles['miniCard--dark']
                         }`}
                       >
-                        VISA
+                        {card.theme === 'blue' ? 'Virtual' : 'Business'}
                       </span>
                       <div>
                         <p className={styles.cardRow__name}>{card.name}</p>
