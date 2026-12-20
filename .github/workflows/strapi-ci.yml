@@ -52,6 +52,7 @@ jobs:
           npm run build
           test -f dist/config/env/production/middlewares.js
           test ! -e dist/original/config
+      - run: node --test tests/issuer-webhook-journal-pagination.cjs
       - run: node --test tests/finance-check.cjs
       - run: node --test tests/issuer-kit/offline.cjs
       - run: node tests/customer-checkout.cjs

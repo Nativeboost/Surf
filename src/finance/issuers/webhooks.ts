@@ -1,3 +1,4 @@
+import { journalSql, journalResult, parseJournalQuery, type JournalQuery } from './webhook-journal-query';
 import { displayFields } from './notice-fields';
 import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
@@ -61,6 +62,17 @@ async function recent(app: Core.Strapi, provider: string) {
     type: String(row.eventType),
     receivedAt: new Date(row.receivedAt).toISOString(),
   }));
+}
+
+export async function readJournal(app: Core.Strapi, query: JournalQuery) {
+  const connection = app.db.connection;
+  const client = connection.client.config.client;
+  const dialect = client === 'pg' || client === 'postgres' || client === 'postgresql'
+    ? 'postgres' : client === 'sqlite3' || client === 'better-sqlite3' || client === 'sqlite' ? 'sqlite' : null;
+  if (!dialect) throw new Error('Unsupported journal database');
+  const { sql, bindings } = journalSql(query, dialect);
+  const result = await connection.raw(sql, bindings);
+  return journalResult(dialect === 'postgres' ? result.rows : result, query);
 }
 
 export async function webhookOverview(app: Core.Strapi) {
@@ -199,6 +211,18 @@ export function webhookRoutes(
         requireAdmin(ctx);
         if (Object.keys(ctx.query).length) ctx.throw(400);
         ctx.body = await webhookOverview(app);
+      },
+    },
+    {
+      ...admin,
+      method: 'GET' as const,
+      path: path + '/journal',
+      async handler(ctx: Context) {
+        requireAdmin(ctx);
+        let query: JournalQuery;
+        try { query = parseJournalQuery(ctx.query); }
+        catch { return ctx.throw(400, 'Invalid journal filters'); }
+        ctx.body = await readJournal(app, query);
       },
     },
     {
