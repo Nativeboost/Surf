@@ -1,0 +1,52 @@
+.face {
+  display:block;
+  position:relative;
+  container-type:inline-size;
+  width:100%;
+  aspect-ratio:1.59;
+  flex:none;
+  border-radius:6% / 9.5%;
+  overflow:hidden;
+  background:url('/images/card-wave-lines.svg') center / cover, linear-gradient(135deg,#14141f,#080810);
+  color:white;
+  line-height:1;
+  letter-spacing:normal;
+  white-space:nowrap;
+}
+.face[data-artwork="virtual"] {
+  background:
+    radial-gradient(ellipse at 4% 0%,#007abf 0%,transparent 56%),
+    radial-gradient(ellipse at 75% 52%,#8339ff,transparent 54%),
+    linear-gradient(122deg,#03deff,#073cff 45%,#330493 90%);
+}
+.brand, .type {
+  position:absolute;
+  top:8%;
+  display:flex;
+  align-items:center;
+  height:10cqi;
+}
+.brand {
+  left:5%;
+  gap:1.6cqi;
+  font:500 clamp(11px,5.8cqi,19px)/1 var(--font-brand);
+}
+.brand img { width:10cqi; height:10cqi; }
+.face[data-artwork="virtual"] .brand img { filter:brightness(0) invert(1); }
+.type {
+  right:5%;
+  font:600 clamp(11px,6.1cqi,20px)/1 var(--font-family);
+  text-shadow:0 1px 3px #0b0f4066;
+}
+/* Keep the mark and product label legible even in the compact account rows. */
+@container (max-width:175px) {
+  .brand span { display:none; }
+  .brand, .type { height:20cqi; }
+  .brand img { filter:brightness(0) invert(1); width:20cqi; height:20cqi; }
+  .type { font-size:clamp(10px,11cqi,14px); }
+}
+@container (max-width:71px) {
+  .type { font-size:clamp(9px,16cqi,10px); }
+  .brand { top:auto; bottom:9%; height:26cqi; }
+  .brand img { width:26cqi; height:26cqi; }
+}

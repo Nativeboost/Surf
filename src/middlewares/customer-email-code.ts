@@ -11,6 +11,8 @@ import {
   redeemCode,
 } from '../customer/email-code';
 
+let signInTemplate: string | undefined;
+
 // Install on the customer identity API, which owns Users & Permissions and its refresh cookie.
 const middleware: Core.MiddlewareFactory =
   (_config, { strapi }) =>
@@ -58,7 +60,7 @@ const middleware: Core.MiddlewareFactory =
           email,
           ctx.request.ip,
           async (to, code, expiresAt) => {
-            const template = await readFile(
+            const template = signInTemplate ??= await readFile(
               join(strapi.dirs.static.public, 'email', 'sign-in-code.html'),
               'utf8',
             );

@@ -1,14 +1,22 @@
+import CardArtwork from '../components/CardArtwork.jsx'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { highlightPlan } from '../components/planHighlight.js'
 import { cardOptions, usd } from '../cardPlans.js'
 import styles from './DashboardCardsPage.module.css'
 
+const planCopy = {
+  virtual: { subtitle: 'For online purchases', features: ['No monthly fee', 'Instant activation', 'Lifetime validity'] },
+  wallet: { subtitle: 'For online and in-store payments', features: ['No monthly fee', 'Apple Pay & Google Pay', 'Contactless payments'] },
+  physical: { subtitle: 'Metal card for everyday use', features: ['Worldwide delivery', 'ATM withdrawals', 'Premium support'] },
+}
+
 export default function CardPlans({ onPreviewBuy, catalog }) {
   const navigate = useNavigate()
   const [quantities, setQuantities] = useState({ virtual: 1, wallet: 1, physical: 1 })
   const [selectedId, setSelectedId] = useState('wallet')
-  const plans = cardOptions.map(card => {
+  const plans = cardOptions.map(option => {
+    const card = { ...option, ...planCopy[option.id] }
     if (onPreviewBuy || card.id === 'physical') return card
     const product = catalog?.find(item => item.slug === card.slug)
     const price = Number(product?.priceUsd)
@@ -35,7 +43,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
           <legend className={styles.srOnly}>Choose a card</legend>
           {plans.map(card => (
             <label key={card.id} className={styles.planChoice}>
-              <img src={'/images/card-' + card.id + '.webp'} alt="" width="76" height="48" />
+              <CardArtwork variant={card.id} />
               <span>
                 <strong>{card.title}</strong>
                 <small>{card.subtitle}</small>
@@ -49,7 +57,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
         {!selected && <p role="status">{catalog ? 'No cards are available for purchase.' : 'Loading card prices…'}</p>}
         {selected && <div className={styles.selectionSummary}>
           <strong>{selected.title}</strong>
-          <p>{selected.id === 'wallet' ? 'No monthly fees · Tap-to-Pay in stores' : 'No monthly fees · Online payments'}</p>
+          <p>{selected.id === 'wallet' ? 'No monthly fee · Apple Pay & Google Pay' : 'No monthly fees · Online payments'}</p>
           <p>{selected.topUpFee} crypto top-up fee</p>
           <div className={styles.selectionTotal}>
             <label>Quantity <select value={quantities[selected.id]} onChange={event => setQuantities({...quantities, [selected.id]: Number(event.target.value)})}>
@@ -69,7 +77,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
               className={`${styles.cardOption} ${card.variant === 'purple' ? styles['cardOption--featured'] : ''}`}
             >
               <div className={styles.cardPreview}>
-                <img src={'/images/card-' + card.id + '.webp'} alt="" width="248" height="156" />
+                <CardArtwork variant={card.id} />
               </div>
               <h2 className={styles.cardOption__title}>{card.title}</h2>
               <p className={styles.cardOption__sub}>{card.subtitle}</p>
@@ -79,9 +87,9 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
                 <span>{card.priceNote}</span>
               </div>
               <ul className={styles.cardOption__features}>
-                {card.topUpFee && <li>✓ {card.topUpFee} crypto top-up fee</li>}
+                {card.topUpFee && <li>{card.topUpFee} top-up fee</li>}
                 {card.features.map((f) => (
-                  <li key={f}>✓ {f}</li>
+                  <li key={f}>{f}</li>
                 ))}
               </ul>
               <div className={styles.cardOption__qtyRow}>

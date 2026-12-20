@@ -40,7 +40,7 @@ async function main() {
     .createStrapi({ appDir: process.cwd(), distDir: path.resolve('dist') })
     .load();
   const original = global.fetch,
-    mail = new Map(),
+    fundingMail = [], mail = new Map(),
     welcomes = new Map(), activations = [];
   try {
     const catalogQuery = app.db.query('api::card-product.card-product');
@@ -61,6 +61,11 @@ async function main() {
     await require('./live-deposit.cjs')(app);
     assert.equal(app.cron.jobs.filter((job) => job.name === 'customerWelcomeDelivery').length, 1);
     app.plugin('email').service('email').send = async (data) => {
+      if (data.subject === 'Surf Card · Simulated top-up receipt') {
+        fundingMail.push(data);
+        if(fundingMail.length===2) throw new Error('Mail unavailable');
+        return;
+      }
       if (['Your Surf Card is active', 'Welcome to Surf Card'].includes(data.subject)) {
         assert.match(data.html, /Payment successful/);
         assert.doesNotMatch(data.html, /Spotify|24\.90/i);
@@ -235,6 +240,10 @@ async function main() {
       for (const slug of ['virtual-card','apple-google-pay'])
         assert.equal(before.catalog.find(p=>p.slug===slug)?.retailBps,slug==='virtual-card'?300:350);
       assert.equal((await wallet(b)).cards.length,0);
+      const claim = token => receipt(token,'portfolio',{view:'claim-dashboard-tour'});
+      assert.deepEqual(await claim(a),{show:true});
+      assert.deepEqual(await claim(a),{show:false});
+      assert.deepEqual(await claim(b),{show:true});
       const topUp = {saleReference:first.reference,cardNumber:1,grossCents:100000,retailBps:300,nonce:randomUUID().replaceAll('-','')};
       assert.equal((await api(b,'fund',topUp)).status,404);
       assert.equal((await api(a,'fund',{...topUp,cardNumber:2})).status,404);
@@ -266,6 +275,10 @@ async function main() {
       assert.deepEqual(overview.simulatedTotals,{issuance:4900,gross:100000,credited:97000,surf:1500,issuer:98500});
       assert.equal((await receipt(a,'fund',topUp)).reference,funded.reference);
       assert.equal((await api(a,'fund',{...topUp,grossCents:120000})).status,422);
+      assert.equal(fundingMail.length,1);
+      assert.equal(fundingMail[0].to,alice);
+      for(const part of ['Simulation only','Flex+','1000.00 USDT','$30.00','$970.00',funded.reference])
+        assert.ok(fundingMail[0].text.includes(part));
       const after = await wallet(a);
       assert.equal(after.balanceCents,97000);
       assert.equal(after.cards[0].balanceCents,97000);

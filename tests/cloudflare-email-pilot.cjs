@@ -24,8 +24,9 @@ Object.assign(process.env, {
   await sendLifecycleMail(app, { ...message, to: 'other@example.test' });
   await sendLifecycleMail(app, message);
   await sendLifecycleMail(app, { ...message, to: 'customer@example.test' }, 'sign-in');
+  await sendLifecycleMail(app, { ...message, to: 'receipt@example.test' }, 'funding');
   assert.deepEqual(local, ['other@example.test']);
-  assert.deepEqual(remote, [to, 'customer@example.test']);
+  assert.deepEqual(remote, [to, 'customer@example.test', 'receipt@example.test']);
   assert.match(logs[0], /delivered/);
   global.fetch = async () => Response.json({ success: true, result: { message_id: 'test', suppressed_recipients: [to] } });
   await assert.rejects(sendLifecycleMail(app, message), /did not accept/);

@@ -1,3 +1,4 @@
+import CardArtwork from '../components/CardArtwork.jsx'
 import { useState } from 'react'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import styles from './DashboardCardsPage.module.css'
@@ -45,7 +46,7 @@ export default function DashboardCardsPage({ accountFooter = null, catalog }) {
       <div className={step === 1 ? undefined : styles.grid}>
         {step !== 1 && <aside className={styles.summaryCard}>
           <div className={styles.summaryCard__visual}>
-            <img src={`/images/card-${selection.id}.webp`} alt="" />
+            <CardArtwork variant={selection.id} />
           </div>
           <h2 className={styles.summaryCard__title}>{selection.title}</h2>
           <p className={styles.summaryCard__meta}>Quantity · {selection.quantity}</p>
