@@ -1,6 +1,6 @@
 import useNearbyArtwork from './useNearbyArtwork.js'
 import { useEffect, useRef, useState } from 'react'
-import { cardOptions, usd, virtualTopUpFee, physicalTopUpFee } from '../cardPlans.js'
+import { cardOptions, usd, businessTopUpFee, virtualTopUpFee, physicalTopUpFee } from '../cardPlans.js'
 import { enableMotion } from './homeMotion.js'
 import Icon from './Icon.jsx'
 import styles from './HomeSections.module.css'
@@ -393,7 +393,7 @@ function PricingSection({ standalone = false }) {
 const feeRows = [
   ['One-time issuance fee', '$49.00', '$99.00  $59.00', '$450.00'],
   ['Monthly maintenance fee', '$0.00', '$0.00', '$0.00'],
-  ['Crypto top-up fee', virtualTopUpFee, virtualTopUpFee, physicalTopUpFee],
+  ['Crypto top-up fee', virtualTopUpFee, businessTopUpFee, physicalTopUpFee],
   ['Online purchases', '$0.00', '$0.00', '$0.00'],
   ['Card validity', 'Lifetime', 'Lifetime', 'Lifetime'],
   ['Apple Pay & Google Pay', '—', '✓', '✓'],
@@ -604,7 +604,7 @@ const faqItems = [
   ['What is Surf Card?', <>Surf Card is a payment card you can <strong>top up with crypto</strong> and use for everyday payments.</>],
   ['Which cryptocurrencies are supported?', 'You can top up with USDT, USDC, BTC and ETH. Check the supported networks in your dashboard before sending.'],
   ['Where can I use my card?', 'Use Flex+ for online purchases. To pay in stores with Apple Pay or Google Pay, choose Business.'],
-  ['Are there any monthly fees?', `No. You pay once to get your card. Crypto top-ups on Flex+ and Business cost ${virtualTopUpFee} of the amount you add.`],
+  ['Are there any monthly fees?', `No. You pay once to get your card. Crypto top-ups cost ${virtualTopUpFee} on Flex+ and ${businessTopUpFee} on Business.`],
   ['How long does it take to get my card?', 'You can usually get a virtual card in about two minutes after signing up and topping up.'],
   ['Is it safe to use Surf Card?', 'We verify your email with a one-time code when you log in. If you spot a payment you don’t recognize, you can freeze your card in the dashboard.'],
 ]
