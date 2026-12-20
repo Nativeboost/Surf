@@ -206,6 +206,33 @@ module.exports = async (app, post) => {
       }),
       3,
     );
+    // Exercise the actual Strapi/Knex query (including container PostgreSQL)
+    // against signed synthetic sandbox notifications, never the issuer API.
+    const prefix = 'evt_' + id().slice(0, 12);
+    const fixtureId = i => prefix + '_' + String(i).padStart(2, '0');
+    const fixture = i => webhook({ ...event, id: fixtureId(i), data: { ...event.data, transaction_id: 'tx_' + i } });
+    const filters = { channel: 'sandbox', search: prefix, event: 'card.transaction', status: 'Отклонена' };
+    const readPage = (options = {}) => readJournal(app, parseJournalQuery({ ...filters, ...options }));
+    for (let i = 1; i <= 21; i++) assert.equal((await fixture(i)).status, 204);
+    const firstPage = await readPage();
+    assert.equal(firstPage.pagination.total, 21);
+    assert.equal(firstPage.rows.length, 20);
+    assert.deepEqual(firstPage.rows.map(row => row.id), Array.from({ length: 20 }, (_, i) => fixtureId(21 - i)));
+    assert.ok(firstPage.pagination.nextCursor);
+    assert.equal((await fixture(22)).status, 204);
+    const nextPage = await readPage({ page: '2', cursor: firstPage.pagination.nextCursor });
+    assert.equal(nextPage.pagination.total, 21);
+    assert.deepEqual(nextPage.rows.map(row => row.id), [fixtureId(1)]);
+    assert.equal(nextPage.pagination.nextCursor, null);
+    assert.deepEqual(await readPage({ cursor: firstPage.pagination.cursor }), firstPage);
+    const refreshed = await readPage();
+    assert.equal(refreshed.pagination.total, 22);
+    assert.equal(refreshed.rows[0].id, fixtureId(22));
+    for (const channel of ['gateway', 'local']) {
+      assert.equal((await readPage({ channel })).pagination.total, 0);
+      assert.throws(() => parseJournalQuery({ ...filters, channel, cursor: firstPage.pagination.cursor }), /Invalid cursor/);
+    }
+    console.log('PASS: stable sandbox journal pagination after concurrent arrivals (Strapi database)');
     process.env.SURF_PROVIDER_MODE = 'live';
     assert.equal((await webhook(event)).status, 404);
     await assert.rejects(submitSandbox(app, issue), { status: 403 });

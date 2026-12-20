@@ -84,7 +84,7 @@ module.exports = async ({ app, base, original, post, headers, editor }) => {
     assert.equal((await original(base + admin)).status, 401);
     assert.equal((await original(base + journal)).status, 401);
     assert.equal((await original(base + journal, { headers: editor })).status, 403);
-    for (const suffix of ['&page=0', '&pageSize=1000', '&provider=izipay-local', '&channel=sandbox', '&from=2026-02-30'])
+    for (const suffix of ['&page=0', '&page=2', '&cursor=invalid', '&pageSize=1000', '&provider=izipay-local', '&channel=sandbox', '&from=2026-02-30'])
       assert.equal((await read(journal + suffix)).status, 400);
     assert.equal(
       (await original(base + admin, { headers: editor })).status,
@@ -224,7 +224,12 @@ module.exports = async ({ app, base, original, post, headers, editor }) => {
     const filtered = await (await read(journal + '&event=payout.failed')).json();
     assert.equal(filtered.pagination.total, 1);
     assert.equal(filtered.rows[0].id, 'evt_failed');
-    assert.equal((await (await read(journal + '&page=2')).json()).rows.length, 0);
+    assert.equal(filtered.pagination.nextCursor, null);
+    const sameView = await read(journal + '&event=payout.failed&cursor=' + encodeURIComponent(filtered.pagination.cursor));
+    assert.equal(sameView.status, 200);
+    assert.deepEqual(await sameView.json(), filtered);
+    assert.equal((await read(journal + '&cursor=' + encodeURIComponent(filtered.pagination.cursor))).status, 400);
+    assert.equal((await read(admin + '/journal?channel=local&event=payout.failed&cursor=' + encodeURIComponent(filtered.pagination.cursor))).status, 400);
     assert.equal((await (await read(admin + '/journal?channel=local')).json()).pagination.total, 1);
     assert.equal(overview.gateway.enabled, true);
     assert.doesNotMatch(
