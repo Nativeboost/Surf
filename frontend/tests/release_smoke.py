@@ -14,7 +14,7 @@ email = 'release@example.invalid'
 # Keep the original API labels for previously issued cards and invoices.
 product = dict(name='Virtual Card', slug='virtual-card', priceUsd=49)
 card = dict(productName='Virtual Card', saleReference=reference, cardNumber=1,
-            balanceCents=0, retailBps=350, activeSince='2026-12-01T10:00:00Z')
+            balanceCents=0, retailBps=300, activeSince='2026-12-01T10:00:00Z')
 invoice = dict(reference=reference, productName='Virtual Card', quantity=1, totalCents=4900,
                mode='simulation', address='SIM-56dccb55', qr='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
                expiresAt='2099-12-01T10:00:00Z')
@@ -29,11 +29,11 @@ def check_card_plans(page):
         expect(badge.locator('svg[aria-hidden="true"] path')).to_have_count(2)
     expect(plans.first).not_to_contain_text('Apple Pay')
     expect(plans.nth(1).locator('p').first).to_have_text('Apple Pay & Google Pay')
-    for plan in ('virtual', 'wallet'):
-        expect(page.locator(f'#pricing article[data-plan="{plan}"]')).to_contain_text('4% crypto top-up fee')
+    for plan, fee in [('virtual', '3%'), ('wallet', '3.5%')]:
+        expect(page.locator(f'#pricing article[data-plan="{plan}"]')).to_contain_text(f'{fee} crypto top-up fee')
     expect(plans.last).to_contain_text('3.5% crypto top-up fee')
     expect(plans.last).to_contain_text('Premium support')
-    expect(page.locator('#fees tbody tr').filter(has_text='Crypto top-up fee').locator('td')).to_have_text(['4%', '4%', '3.5%'])
+    expect(page.locator('#fees tbody tr').filter(has_text='Crypto top-up fee').locator('td')).to_have_text(['3%', '3.5%', '3.5%'])
     expect(page.locator('footer a[href="/virtual-card"]')).to_have_text('Virtual card')
     expect(plans.nth(1)).to_contain_text('Apple Pay & Google Pay')
     expect(plans.last.locator('strong')).to_have_text('$450.00')
@@ -449,8 +449,8 @@ def check_gaming_guides(page):
                 'TRON', 'BNB Smart Chain', 'Ethereum', 'Polygon', 'Solana',
             ])
             expect(page.locator('.journal-story aside')).to_contain_text('simulated')
-            expect(page.locator('.journal-story')).to_contain_text('100 USDT with a 4% fee on Flex+ or Business, you pay $4.00')
-            expect(page.locator('.journal-story')).to_contain_text('$96.00')
+            expect(page.locator('.journal-story')).to_contain_text('Flex+ charges 3% ($3.00) and credits $97.00')
+            expect(page.locator('.journal-story')).to_contain_text('Business charges 3.5% ($3.50) and credits $96.50')
             page.locator('.journal-back').click()
             feature = page.locator('.journal-feature')
             expect(feature.get_by_role('heading')).to_have_text(title)
@@ -650,9 +650,9 @@ def check(browser, width, height):
                 if expire_account:
                     expire_account = False
                     return reply({}, 401)
-                return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=96500 if funded else 0,
-                                  cards=([dict(card, productName=saved_name, balanceCents=96500 if funded else 0)] if paid else []) +
-                                        ([dict(card, cardNumber=2, productName='Apple & Google Pay')] if extra_card else []),
+                return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=97000 if funded else 0,
+                                  cards=([dict(card, productName=saved_name, balanceCents=97000 if funded else 0)] if paid else []) +
+                                        ([dict(card, cardNumber=2, productName='Apple & Google Pay', retailBps=350)] if extra_card else []),
                                   liveCards=([dict(reference=live_ref,productName='Virtual Card',last4='0042',network='Demo',status='active',providerMode='simulation',origin='purchase')] if simulation_active else [dict(reference=live_ref,productName='Virtual Card',last4='0042',network='visa',status='active')] if issued_card else []),
                                   fundingHistory=[], lastFundingReference='funding-1' if funded else None))
             if action == 'create':
@@ -664,7 +664,7 @@ def check(browser, width, height):
                     paid = True
                 return reply(dict(invoice, productName=saved_name, state='paid' if paid else 'awaiting'))
             if action == 'fund':
-                assert paid and data['saleReference'] == reference and data['grossCents'] == 100000 and data['retailBps'] == 350
+                assert paid and data['saleReference'] == reference and data['grossCents'] == 100000 and data['retailBps'] == 300
                 funded = True
                 # Server recorded the top-up but the response was lost.
                 return route.abort()
@@ -1003,6 +1003,13 @@ def check(browser, width, height):
         page.locator('#owned-cards').get_by_role('button', name='Business', exact=True).click()
         expect(page.get_by_text('Add to Wallet', exact=True)).to_be_visible()
         extra_card = False
+    extra_card = True
+    page.goto(origin + '/dashboard/add-money?fund=' + reference + '%2F2')
+    expect(page.get_by_role('complementary', name='Selected card')).to_contain_text('Business')
+    page.get_by_label('Amount in USDT').fill('1000')
+    expect(page.get_by_text('3.5% · $35.00')).to_be_visible()
+    expect(page.get_by_text('$965.00')).to_be_visible()
+    extra_card = False
     page.goto(origin + '/dashboard/cards?step=network')
     expect(page).to_have_url(origin + '/dashboard/add-money')
     expect(page.get_by_role('complementary', name='Selected card')).to_contain_text('Flex+')
@@ -1017,11 +1024,11 @@ def check(browser, width, height):
     for raw in ['10.50', '10,50']:
         amount.fill(raw)
         expect(confirm).to_be_enabled()
-        expect(page.get_by_text('3.5% · $0.37')).to_be_visible()
-        expect(page.get_by_text('$10.13')).to_be_visible()
+        expect(page.get_by_text('3% · $0.32')).to_be_visible()
+        expect(page.get_by_text('$10.18')).to_be_visible()
     amount.fill('1000,00')
-    expect(page.get_by_text('3.5% · $35.00')).to_be_visible()
-    expect(page.get_by_text('$965.00')).to_be_visible()
+    expect(page.get_by_text('3% · $30.00')).to_be_visible()
+    expect(page.get_by_text('$970.00')).to_be_visible()
     page.get_by_role('button', name='Confirm simulated top up').click()
     expect(page.get_by_role('status')).to_contain_text('Top up recorded')
     issued_card = True

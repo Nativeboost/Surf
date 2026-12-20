@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { virtualTopUpBps, virtualTopUpFee } from '../cardPlans.js'
+import { businessTopUpBps, virtualTopUpBps } from '../cardPlans.js'
 import FirstCardPanel from '../components/FirstCardPanel.jsx'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import Icon from '../components/Icon.jsx'
@@ -9,9 +9,9 @@ import cardStyles from './DashboardCardsPage.module.css'
 import AccountView from './account-view.mjs'
 
 const initialCards = [
-  { id: '1', name: 'Online purchases', last4: '3721', balanceCents: 21856, theme: 'blue' },
+  { id: '1', retailBps: virtualTopUpBps, name: 'Online purchases', last4: '3721', balanceCents: 21856, theme: 'blue' },
   {
-    id: '2',
+    id: '2', retailBps: businessTopUpBps,
     name: 'Subscriptions',
     last4: '6048',
     balanceCents: 124000,
@@ -22,14 +22,14 @@ const initialCards = [
       ['Notion', '14 Apr, 15:03', '-$12.00'],
     ],
   },
-  { id: '3', name: 'Advertising', last4: '8152', balanceCents: 350000, theme: 'blue' },
-  { id: '4', name: 'Travel', last4: '2963', balanceCents: 89042, theme: 'dark' },
+  { id: '3', retailBps: virtualTopUpBps, name: 'Advertising', last4: '8152', balanceCents: 350000, theme: 'blue' },
+  { id: '4', retailBps: businessTopUpBps, name: 'Travel', last4: '2963', balanceCents: 89042, theme: 'dark' },
 ]
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 const previewPortfolio = initialCards.map(card => ({
   saleReference: 'preview', cardNumber: Number(card.id), productName: card.name,
-  balanceCents: card.balanceCents, retailBps: virtualTopUpBps,
+  balanceCents: card.balanceCents, retailBps: card.retailBps,
 }))
 const noNetwork = () => { throw new Error('Design preview only.') }
 const previewIdentity = () => ({ user: { id: 'preview' }, withAccessToken: noNetwork })
@@ -185,7 +185,7 @@ export default function DashboardHomePage({ fundingPreview = false }) {
                       </div>
 
                       <dl className={styles.termsList}>
-                        <div><dt>Top up fee</dt><dd>{virtualTopUpFee}</dd></div>
+                        <div><dt>Top up fee</dt><dd>{card.retailBps / 100}%</dd></div>
                         <div><dt>Card maintenance</dt><dd>$0</dd></div>
                         <div><dt>1 transaction limit</dt><dd>—</dd></div>
                         <div><dt>Daily limit</dt><dd>Up to $50,000</dd></div>

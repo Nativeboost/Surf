@@ -178,7 +178,9 @@ module.exports = async (app, post) => {
     assert.equal(journal.status, 'failed');
     assert.equal(journal.amount, '12.3456');
     assert.equal(journal.currency, 'EUR');
-    assert.doesNotMatch(JSON.stringify(notices), /private|otp/);
+    // Strapi generates random document IDs that can contain the substring "otp".
+    const evidence = notices.map(({ documentId, ...fields }) => fields);
+    assert.doesNotMatch(JSON.stringify(evidence), /private|otp/);
     console.log(
       'PASS: signed IZIPAY sandbox notices, replay protection and redaction',
     );
