@@ -1,3 +1,4 @@
+import { riskSandbox } from './risk-sandbox';
 import { protectIssuerEvents, webhookRoutes } from './issuers/webhooks';
 import { protectPlans } from './issuers/management';
 import { journalStatus, protectJournal } from './issuers/journal';
@@ -45,6 +46,15 @@ export function registerFinance(strapi: Core.Strapi) {
   strapi.server.routes({
     type: 'admin',
     routes: [
+      {
+        method:'POST', path:'/surf-finance/risk-sandbox', info:{type:'admin'},
+        config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          ctx.set('X-Surf-Risk-Fixture','ofac-tron-v1');
+          ctx.body = {source:'replay', ...riskSandbox({http:200,result:'match',amlClearance:false})};
+        },
+      },
       {
         method:'GET',path:'/surf-finance/receiving-wallet',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
         async handler(ctx:Context){requireFinanceAdmin(ctx);ctx.body=await walletStatus(strapi);}
