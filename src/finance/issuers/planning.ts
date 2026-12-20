@@ -1,6 +1,6 @@
 // Shared data only. A planning ID is never an adapter name or a card binding.
 import type { Product } from './contract';
-import { DEFAULT_TOP_UP_BPS, tariffs } from '../top-up';
+import { tariffs } from '../top-up';
 
 export const products: Product[] = ['virtual-card', 'apple-google-pay'];
 export const labels: Record<Product, string> = {
@@ -31,9 +31,9 @@ export type Plan = {
   usage: Record<string, Record<Product, number>>;
 };
 
-function defaults(costBps: number): Terms {
+function defaults({ retailBps, costBps }: Pick<Terms, 'retailBps' | 'costBps'>): Terms {
   return {
-    retailBps: DEFAULT_TOP_UP_BPS,
+    retailBps,
     costBps,
     fixedCents: 0,
     dailyCents: null,
@@ -47,8 +47,8 @@ export function blankProfile(): Profile {
     wallets: false,
     active: true,
     terms: {
-      'virtual-card': defaults(tariffs.virtual_top_up_v1.costBps),
-      'apple-google-pay': defaults(tariffs.apple_google_top_up_v1.costBps),
+      'virtual-card': defaults(tariffs.virtual_top_up_v1),
+      'apple-google-pay': defaults(tariffs.apple_google_top_up_v1),
     },
   };
 }

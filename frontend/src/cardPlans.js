@@ -1,5 +1,7 @@
 // Public prices are also used in design previews. Checkout always uses the account catalog.
-export const virtualTopUpBps = 400
+export const virtualTopUpBps = 300
+export const businessTopUpBps = 350
+export const businessTopUpFee = `${businessTopUpBps / 100}%`
 export const virtualTopUpFee = `${virtualTopUpBps / 100}%`
 
 export const physicalTopUpFee = '3.5%'
@@ -30,7 +32,7 @@ export const cardOptions = [
     title: 'Business',
     subtitle: 'Apple Pay & Google Pay',
     badge: 'Most popular',
-    topUpFee: virtualTopUpFee,
+    topUpFee: businessTopUpFee,
     priceNote: '/ one-time',
     variant: 'purple',
     priceUsd: 59,

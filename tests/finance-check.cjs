@@ -39,7 +39,7 @@ test('deposit cohort, linked stages, search, missing valuation and reconciliatio
   const packet = await report(null,parseQuery({source:'demo',section:'deposits',search:'demo-address-2'}));
   assert.equal(packet.matches,1);
   for (const [key, value] of Object.entries({
-    sale:'108.00', topUp:'2000.00', funded:'1920.00', fees:'80.00', cost:'35.00', margin:'45.00',
+    sale:'108.00', topUp:'2000.00', funded:'1935.00', fees:'65.00', cost:'35.00', margin:'30.00',
   })) assert.equal(packet.metrics[key], value);
   const [d] = fixture().deposits;
   assert.equal(inspect(d).state,'matched');
@@ -130,18 +130,19 @@ test('Top up keeps network fees, purchase receipts, and unclassified history out
   const [v,a,sale,,pending]=fixture().deposits;
   v.networkFeeUsdCents='100';
   assert.equal(inspect(v).state,'matched');
-  a.topUpFeeBps=350;
+  assert.equal(a.topUpFeeBps,350);
+  a.topUpFeeBps=400;
   assert.equal(inspect(a).state,'review');
   const history={...v, paymentPurpose:null, topUpFeeBps:null};
   const db={db:{query:uid=>({findMany:async()=>uid.includes('crypto-payment')?[v,history,sale,pending]:[]})}};
   const r=await report(db,parseQuery({section:'conversions'}));
-  assert.equal(r.metrics.margin,'25.00');
+  assert.equal(r.metrics.margin,'15.00');
   assert.equal(r.metrics.sale,'49.00');
   assert.equal(r.metrics.topUp,'1000.00');
   assert.equal(r.metrics.networkFee,'2.00');
   assert.equal(r.metrics.unclassified,1);
   assert.equal(r.matches,2);
-  assert.deepEqual(r.rows[0].slice(3),['4','40.00','960.00','15.00','975.00','25.00','960.00','matched']);
+  assert.deepEqual(r.rows[0].slice(3),['3','30.00','970.00','15.00','985.00','15.00','970.00','matched']);
 });
 
 require('./nile-check.cjs');
@@ -153,11 +154,11 @@ test('issuer sandbox keeps card lifecycle, fees and preview requests consistent 
   const cardId='demo-6048',freeze={op:'freeze',cardId},fund={op:'fund',cardId,amount:'1000'};
   assert.equal(new Set(issuerOperations.map(([, ,method,path])=>method+' '+path)).size,15);
   assert.throws(()=>run([freeze],fund),/active/);
-  assert.deepEqual(run([],fund).quote,{gross:1000,fee:40,cost:20,margin:20,card:960});
-  assert.deepEqual(run([],{...fund,cardId:'demo-3721'}).quote,{gross:1000,fee:40,cost:15,margin:25,card:960});
+  assert.deepEqual(run([],fund).quote,{gross:1000,fee:35,cost:20,margin:15,card:965});
+  assert.deepEqual(run([],{...fund,cardId:'demo-3721'}).quote,{gross:1000,fee:30,cost:15,margin:15,card:970});
   assert.equal(run([],fund,{virtual:300,apple:400}).request.body.amount,960);
   assert.equal(run([freeze],{op:'unfreeze',cardId}).response.status,'active');
-  assert.equal(run([fund],{op:'card',cardId}).response.balance,2200);
+  assert.equal(run([fund],{op:'card',cardId}).response.balance,2205);
   assert.equal(run([fund],{op:'withdraw',cardId}).response.card_balance,0);
   assert.equal(run([{op:'close',cardId}],{op:'cards'}).response.data.find(x=>x.id===cardId).status,'terminated');
   assert.throws(()=>run([],{op:'issue',amount:'49'}),/at least/);

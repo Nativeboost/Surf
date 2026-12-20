@@ -115,8 +115,8 @@
             },
             {
               "type": "highlight",
-              "text": "On a simulated top-up of 100 USDT with a 4% fee on Flex+ or Business, you pay $4.00 and your balance increases by ",
-              "strong": "$96.00",
+              "text": "On a simulated top-up of 100 USDT, Flex+ charges 3% ($3.00) and credits $97.00. Business charges 3.5% ($3.50) and credits ",
+              "strong": "$96.50",
               "after": ". Check the fee shown for your own card before you confirm."
             }
           ]

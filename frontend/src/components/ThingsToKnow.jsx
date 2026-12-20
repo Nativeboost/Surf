@@ -1,4 +1,4 @@
-import { virtualTopUpFee } from '../cardPlans.js'
+import { businessTopUpFee, virtualTopUpFee } from '../cardPlans.js'
 import styles from './ThingsToKnow.module.css'
 
 const thingsToKnow = [
@@ -8,7 +8,7 @@ const thingsToKnow = [
   ],
   [
     'What does a crypto top-up cost?',
-    `Flex and Business charge ${virtualTopUpFee} per crypto top-up. Check the supported asset and network before sending funds.`,
+    `Crypto top-ups cost ${virtualTopUpFee} on Flex+ and ${businessTopUpFee} on Business. Check the supported asset and network before sending funds.`,
   ],
   [
     'Which card supports Apple Pay and Google Pay?',

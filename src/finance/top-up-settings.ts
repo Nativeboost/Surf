@@ -1,7 +1,7 @@
 import { purchaseCents } from './product-price';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
-import { DEFAULT_TOP_UP_PERCENT, isTopUp, tariffs, type PaymentPurpose } from './top-up';
+import { isTopUp, tariffs, type PaymentPurpose } from './top-up';
 
 function basisPoints(percent: unknown, floor: number) {
   const value = String(percent);
@@ -16,23 +16,21 @@ function basisPoints(percent: unknown, floor: number) {
 const physicalFee = 3.5;
 const catalog = 'api::card-product.card-product';
 
-// Reprice the three existing products once. Later catalog edits survive restarts.
+// Reprice only the two virtual products once. Later catalog edits survive restarts.
 // Settled card loads and classified crypto receipts keep their original fee.
 export async function upgradeVirtualTopUpFees(strapi: Core.Strapi) {
   const settings = strapi.store({ type: 'core', name: 'surf-receiving' });
-  const key = 'catalog-top-up-400-350-v1';
+  const key = 'catalog-top-up-300-350-v2';
   await strapi.db.transaction(async ({ trx }) => {
     if (strapi.db.dialect.client === 'postgres')
       await trx.raw('SELECT pg_advisory_xact_lock(18354613, hashtext(?))', [key]);
     if (await settings.get({ key })) return;
-    await strapi.db.query(catalog).updateMany({
-      where: { $or: Object.values(tariffs).map(({ slug, product }) => ({ slug, issuanceType: product })) },
-      data: { topUpFeePercent: DEFAULT_TOP_UP_PERCENT },
-    });
-    await strapi.db.query(catalog).updateMany({
-      where: { slug: 'physical-crypto-card', issuanceType: 'physical' },
-      data: { topUpFeePercent: physicalFee },
-    });
+    for (const { slug, product, retailBps } of Object.values(tariffs)) {
+      await strapi.db.query(catalog).updateMany({
+        where: { slug, issuanceType: product },
+        data: { topUpFeePercent: retailBps / 100 },
+      });
+    }
     await settings.set({ key, value: true });
   });
 }
@@ -51,9 +49,9 @@ export function registerTopUpTariffs(strapi: Core.Strapi) {
       if (data && Object.hasOwn(data, 'pilotPriceUsd') && product.pilotPriceUsd != null) purchaseCents(product.pilotPriceUsd);
       const tariff = Object.values(tariffs).find((t) => t.product === product.issuanceType);
       if (ctx.action === 'create' && data.topUpFeePercent == null)
-        data.topUpFeePercent = tariff ? DEFAULT_TOP_UP_PERCENT : product.issuanceType === 'physical' ? physicalFee : 3;
+        data.topUpFeePercent = tariff ? tariff.retailBps / 100 : product.issuanceType === 'physical' ? physicalFee : 3;
       if (tariff) {
-        const fee = data.topUpFeePercent === undefined ? old?.topUpFeePercent ?? DEFAULT_TOP_UP_PERCENT : data.topUpFeePercent;
+        const fee = data.topUpFeePercent === undefined ? old?.topUpFeePercent ?? tariff.retailBps / 100 : data.topUpFeePercent;
         basisPoints(fee, tariff.costBps);
       }
       return next();
@@ -89,7 +87,7 @@ export function registerTopUpTariffs(strapi: Core.Strapi) {
             where: { slug: tariff.slug, issuanceType: tariff.product },
           });
           if (!product) throw new errors.ValidationError('Продукт для Top up отсутствует в каталоге.');
-          data.topUpFeeBps = basisPoints(product.topUpFeePercent ?? DEFAULT_TOP_UP_PERCENT, tariff.costBps);
+          data.topUpFeeBps = basisPoints(product.topUpFeePercent ?? tariff.retailBps / 100, tariff.costBps);
         }
       }
       return next();
@@ -111,7 +109,7 @@ export async function listTopUpTariffs(strapi: Core.Strapi, demo: boolean) {
       {
         purpose,
         documentId: product?.documentId,
-        retailBps: basisPoints(product?.topUpFeePercent ?? DEFAULT_TOP_UP_PERCENT, tariff.costBps),
+        retailBps: basisPoints(product?.topUpFeePercent ?? tariff.retailBps / 100, tariff.costBps),
         costBps: tariff.costBps,
       },
     ];
