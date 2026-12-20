@@ -73,8 +73,8 @@ module.exports = (app) => {
     const live = [flex, business].map(providerForProduct);
     const before = await journalStatus(app());
     const a = fresh('North');
-    a.dailyCents = 19550;
-    a.terms[flex].dailyCents = 9750;
+    a.dailyCents = 19650;
+    a.terms[flex].dailyCents = 9850;
     a.terms[business].fixedCents = 25;
     const {
       plan: {
@@ -108,7 +108,7 @@ module.exports = (app) => {
         quote.marginCents,
         quote.fits,
       ],
-      [400, 9600, 150, 9750, 250, true],
+      [300, 9700, 150, 9850, 150, true],
     );
     assert.equal((await read()).revision, 3);
     const concurrent = await Promise.allSettled([
@@ -129,6 +129,7 @@ module.exports = (app) => {
       status: 409,
     });
     const over = await run(4, 'preview', biz);
+    assert.equal(over.quote.retailFeeCents, 350);
     assert.equal(over.quote.feeCents, 225);
     assert.equal(over.quote.remainingCents, 9800);
     assert.equal(over.quote.fits, false);
@@ -141,7 +142,7 @@ module.exports = (app) => {
     await assign(7, first.id, first.id);
     await assert.rejects(run(8, 'record', biz), { status: 400 });
     const plan = await read();
-    assert.equal(allowance(plan, plan.profiles[0], flex).usedCents, 14675);
+    assert.equal(allowance(plan, plan.profiles[0], flex).usedCents, 14800);
     assert.equal(allowance(plan, plan.profiles[0], business).remainingCents, 0);
     assert.deepEqual([flex, business].map(providerForProduct), live);
     assert.deepEqual(await journalStatus(app()), before);
