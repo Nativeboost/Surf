@@ -1,3 +1,4 @@
+import CardArtwork from '../components/CardArtwork.jsx'
 import React, { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { businessTopUpBps, virtualTopUpBps } from '../cardPlans.js'
@@ -44,7 +45,7 @@ export default function DashboardHomePage({ fundingPreview = false }) {
   const [showRequisite, setShowRequisite] = useState(false)
 
   if (fundingPreview) return (
-    <AccountView page="add-money" readOnlyFunding React={React} Link={Link} Shell={DashboardLayout}
+    <AccountView CardArtwork={CardArtwork} page="add-money" readOnlyFunding React={React} Link={Link} Shell={DashboardLayout}
       Icon={Icon} H={styles} C={cardStyles} FirstCardPanel={FirstCardPanel}
       useIdentity={previewIdentity} useLocation={useLocation}
       portfolio={{ currentData: { cards: isEmpty ? [] : previewPortfolio } }} />

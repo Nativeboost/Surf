@@ -1,3 +1,4 @@
+import CardArtwork from '../components/CardArtwork.jsx'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { highlightPlan } from '../components/planHighlight.js'
@@ -42,7 +43,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
           <legend className={styles.srOnly}>Choose a card</legend>
           {plans.map(card => (
             <label key={card.id} className={styles.planChoice}>
-              <img src={'/images/dashboard-' + card.id + '.svg'} alt="" width="76" height="48" />
+              <CardArtwork variant={card.id} />
               <span>
                 <strong>{card.title}</strong>
                 <small>{card.subtitle}</small>
@@ -76,7 +77,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
               className={`${styles.cardOption} ${card.variant === 'purple' ? styles['cardOption--featured'] : ''}`}
             >
               <div className={styles.cardPreview}>
-                <img src={'/images/dashboard-' + card.id + '.svg'} alt="" width="248" height="156" />
+                <CardArtwork variant={card.id} />
               </div>
               <h2 className={styles.cardOption__title}>{card.title}</h2>
               <p className={styles.cardOption__sub}>{card.subtitle}</p>

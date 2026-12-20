@@ -1,3 +1,4 @@
+import CardArtwork from '../components/CardArtwork.jsx'
 import DashboardTour, { hasTourProgress } from '../components/DashboardTour.jsx'
 import styles from '../components/DashboardTour.module.css'
 import React, { useEffect, useCallback } from 'react'
@@ -19,7 +20,7 @@ import FundingHistory from '../account/FundingHistory.jsx'
 import { notifyTabs } from '../account/accountEvents.js'
 import { freshSeconds, invalidatePortfolio, portfolioApi } from '../account/portfolioApi.js'
 
-const bindings = { React, Shell, Icon, H, C, Catalog, CardPlans, cardOptions, FirstCardPanel, Networks: networks, useIdentity: useAuth, useLocation, Link, FundingHistory }
+const bindings = { CardArtwork, React, Shell, Icon, H, C, Catalog, CardPlans, cardOptions, FirstCardPanel, Networks: networks, useIdentity: useAuth, useLocation, Link, FundingHistory }
 
 export default function AccountPage({ page }) {
   const { user } = useAuth()

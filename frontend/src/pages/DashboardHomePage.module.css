@@ -116,8 +116,6 @@
   border-radius:22px;color:#151b31; box-shadow:0 5px 16px #22246c06;
 }
 .namedFundingRow:hover,.namedFundingRow:focus-within {border-color:#9c92ff;box-shadow:0 8px 24px #5d55d912}
-.fundingArt { display:grid; justify-items:center; gap:5px; }
-.fundingArt img { display:block; width:100%; height:auto; border-radius:6px; }
 .fundingStatus { display:inline-flex; align-items:center; gap:4px; border-radius:12px; padding:2px 6px; font-size:10px; font-weight:600; line-height:1.4; color:#1c6847; background:#e8f6ef; }
 .fundingStatus::before { content:''; width:5px; height:5px; background:currentColor; border-radius:50%; }
 .fundingStatus[data-status="frozen"] { color:#365983; background:#eef3fa; }
@@ -448,7 +446,7 @@
 .cardRail { display:flex; gap:16px; overflow-x:auto; padding:4px 20px 16px; scroll-snap-type:x proximity; }
 .cardTile { flex:0 0 min(260px,85%); display:grid; gap:5px; min-width:0; padding:12px; border:1px solid #e6e5ee; border-radius:16px; background:white; color:var(--color-text); text-align:left; scroll-snap-align:center; cursor:pointer; }
 .cardTile[aria-pressed=true] { border-color:#6c53f5; }
-.cardTile img { width:100%; height:136px; object-fit:contain; }
+.cardTile > [data-artwork] { max-width:216px; margin:auto; }
 .cardTile small { color:var(--color-muted); }
 .frozenBadge { background:#edf1fa; color:#354766; border-radius:20px; padding:2px 8px; }
 .cardFan {position:relative;width:min(100%,350px);aspect-ratio:2.6;margin:0 auto 20px}
@@ -457,12 +455,12 @@
 .fanCard[data-side=right]{right:2%;transform:rotate(7deg)}
 .fanCard[data-side=front]{left:24%;top:4%;background:linear-gradient(125deg,#2dcde7,#1271ec 44%,#6125dd 80%,#311f92)}
 .fanCard span,.fanCard b {position:absolute;display:flex;align-items:center;gap:3px}
-.fanCard span {left:6%;top:8%;font-size:9px}.fanCard img{width:12px;height:12px}
-.fanCard b {top:8%;right:6%;font:bold 10px Arial,sans-serif}
+.fanCard span {font-family:var(--font-brand);left:6%;top:8%;font-size:9px}.fanCard img{width:12px;height:12px}
+.fanCard b {top:8%;right:6%;font:600 10px var(--font-family)}
 .emptyState__text {text-align:center;text-wrap:balance}
 @media(max-width:767px){.cardRow__header,.cardRow__left{min-width:0;gap:6px}.cardRow__name{overflow-wrap:anywhere}.cardRow__right{gap:3px}.cardRow__header{width:100%}.miniCard{flex-shrink:0;width:40px;font-size:7px;padding-inline:3px}}
 
-.rowArt {width:56px;height:36px;object-fit:cover;border-radius:6px}
+.cardRow__left .rowArt {width:64px;border-radius:6px}
 .moreWays,.mobileCards header {display:flex;align-items:center;justify-content:space-between}
 .cardOffer {position:relative}
 .dismissOffer {
@@ -535,12 +533,12 @@
   background: url('/images/card-wave-lines.svg') center / cover, linear-gradient(145deg,#24252a,#121217 75%);
 }
 .flipBrand, .carouselName, .flipBalance, .flipIdentifier { position: absolute; }
-.flipBrand { top: 9%; left: 6%; display: flex; align-items: center; gap: 4px; font-size: clamp(11px,4cqi,17px); font-weight: 650; }
+.flipBrand { top: 9%; left: 6%; display: flex; align-items: center; gap: 4px; font:500 clamp(12px,5cqi,17px)/1 var(--font-brand); }
 .flipBrand img { width: 6.5cqi; height: 6.5cqi; }
 .carouselCard:not([data-wallet]) .flipBrand img { filter: brightness(0) invert(1); }
-.carouselName { top: 10%; right: 6%; max-width: 48%; text-align: right; font-size: clamp(11px,4cqi,16px); font-weight: 600; }
+.carouselName { top: 10%; right: 6%; max-width: 48%; text-align: right; font-size: clamp(12px,5cqi,17px); font-weight: 600; }
 .flipBalance { top: 49%; left: 7%; transform: translateY(-50%); font-size: clamp(22px,8cqi,38px); line-height: 1; }
-.flipIdentifier { left: 7%; bottom: 9%; font-size: clamp(11px,4cqi,16px); }
+.flipIdentifier { left: 7%; bottom: 9%; font-size: clamp(12px,5cqi,17px); }
 .flipBack {
   display: flex;
   flex-direction: column;
@@ -644,12 +642,12 @@
 .ownedCatalog h2 {margin:0 0 20px;font-size:28px;font-weight:700;letter-spacing:-.035em;line-height:1.2}
 .ownedCatalog .cardRow {border-radius:20px}
 .ownedCatalog .cardRow__header {min-height:92px;padding:16px 28px}
-.ownedCatalog .rowArt {width:78px;height:46px}
+.ownedCatalog .rowArt {width:80px}
 .ownedCatalog .cardRow__header:has(.rowToggle[aria-expanded=true]) .cardRow__right svg {transform:rotate(180deg)}
 @media(max-width:767px){
 .ownedCatalog h2 {padding-left:0;margin-bottom:12px}
 .ownedCatalog .cardRow__header {min-height:74px;padding:12px;gap:8px}
-.ownedCatalog .rowArt {width:46px;height:30px}
+.ownedCatalog .rowArt {width:56px}
 .ownedCatalog .cardRow__name {font-size:14px}
 }
 
@@ -670,8 +668,8 @@
 
 .topupPreview { width:100%; max-width:420px; min-width:0; justify-self:center; }
 .topupFace { position:relative; isolation:isolate; container-type:inline-size; aspect-ratio:1.59; overflow:hidden; border-radius:16px; background:#24203e; color:white; }
-.topupFace > img { position:absolute; inset:0; z-index:-1; width:100%; height:100%; }
-.topupProduct { position:absolute; top:9%; right:6%; max-width:56%; text-align:right; font-size:clamp(12px,4cqw,17px); }
+.topupFace > :is(img,[data-artwork]) { position:absolute; inset:0; z-index:-1; width:100%; height:100%; }
+.topupProduct { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
 .topupAmount { position:absolute; top:40%; inset-inline:6%; display:grid; gap:2px; line-height:1.12; text-shadow:0 1px 3px #16102b70; }
 .topupAmount small { font-size:clamp(11px,3.4cqw,14px); }
 .topupAmount strong { font-size:clamp(18px,8cqw,34px); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }

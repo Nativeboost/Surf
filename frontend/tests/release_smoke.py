@@ -986,7 +986,19 @@ def check(browser, width, height):
         extra_card = False
     extra_card = True
     page.goto(origin + '/dashboard/add-money?fund=' + reference + '%2F2')
-    expect(page.get_by_role('complementary', name='Selected card')).to_contain_text('Business')
+    selected = page.get_by_role('complementary', name='Selected card')
+    expect(selected).to_contain_text('Business')
+    art = selected.locator('[data-artwork="wallet"]')
+    expect(art).to_be_visible()
+    expect(art.locator('img')).to_have_attribute('src', '/images/surf-card-mark.png')
+    assert art.evaluate('''el => {
+        const brand = el.firstElementChild, label = el.lastElementChild
+        return getComputedStyle(brand).fontFamily.includes('Montserrat') &&
+          getComputedStyle(label).fontFamily.includes('Inter') &&
+          parseFloat(getComputedStyle(label).fontSize) >= 14 &&
+          label.getBoundingClientRect().left > brand.getBoundingClientRect().right &&
+          label.getBoundingClientRect().right <= el.getBoundingClientRect().right
+    }''')
     page.get_by_label('Amount in USDT').fill('1000')
     expect(page.get_by_text('3.5% · $35.00')).to_be_visible()
     expect(page.get_by_text('$965.00')).to_be_visible()
