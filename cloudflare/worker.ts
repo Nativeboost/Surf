@@ -1,3 +1,4 @@
+import { riskSandbox } from '../src/finance/risk-sandbox';
 /**
  * Experimental Cloudflare Containers adapter for the Strapi admin.
  *
@@ -139,6 +140,7 @@ export class SurfStrapi extends Container {
 }
 
 interface SurfEnv {
+  SCORECHAIN_TEST?: { checkOfacTron(): Promise<unknown> };
   SURF_VERSION: { id: string };
   TATUM_API_KEY?: string;
   SURF_ISSUER_PILOT_TOKEN?: string;
@@ -421,6 +423,16 @@ export default {
       return new Response("Method not allowed", { status: 405 });
     }
     try {
+      if (request.method === 'POST' && url.pathname === '/surf-finance/risk-sandbox' && env.SCORECHAIN_TEST) {
+        const auth = await env.SURF_STRAPI.getByName("cms").fetch(request);
+        if (auth.status !== 200 || auth.headers.get('X-Surf-Risk-Fixture') !== 'ofac-tron-v1') return auth;
+        let reply: unknown;
+        try { reply = await env.SCORECHAIN_TEST.checkOfacTron(); }
+        catch { reply = null; }
+        return Response.json({source:'rpc', ...riskSandbox(reply)}, {
+          headers:{'Cache-Control':'private, no-store'},
+        });
+      }
       return await env.SURF_STRAPI.getByName("cms").fetch(request);
     } catch (error) {
       // An instance can stop between the readiness check and the proxied request.

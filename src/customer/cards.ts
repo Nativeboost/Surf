@@ -1,3 +1,4 @@
+import { sendFundingReceipt } from './funding-mail';
 import type { Core } from '@strapi/strapi';
 import { createHash } from 'node:crypto';
 import { errors } from '@strapi/utils';
@@ -127,7 +128,7 @@ export async function simulateFunding(app: Core.Strapi, buyer: Buyer, input: Rec
       typeof cardNumber !== 'number' || !Number.isInteger(cardNumber) || cardNumber < 1 ||
       typeof grossCents !== 'number' || !Number.isInteger(grossCents) || grossCents < 1 || grossCents > 2147483647) throw invalid();
   const reference = fundingReference(buyer,nonce);
-  return app.db.transaction(async ({trx}) => {
+  const result = await app.db.transaction(async ({trx}) => {
     if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082345, hashtext(?))',[reference]);
     if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082346, hashtext(?))', [saleReference]);
     const sale = await app.db.query(sales).findOne({where:{reference:saleReference,accountSubject:buyer.subject,paidAt:{$notNull:true}},
@@ -137,7 +138,7 @@ export async function simulateFunding(app: Core.Strapi, buyer: Buyer, input: Rec
     const prior = await ledger.findOne({where:{reference},select:receiptFields});
     if (prior) {
       if (prior.grossCents !== grossCents || prior.saleReference !== saleReference || prior.cardNumber !== cardNumber || prior.retailBps !== retailBps) throw invalid();
-      return prior;
+      return { receipt: prior, plan: null };
     }
     if ((sale.frozenCardNumbers ?? []).includes(cardNumber)) throw invalid();
     const rates = await listTopUpTariffs(app,false);
@@ -148,6 +149,11 @@ export async function simulateFunding(app: Core.Strapi, buyer: Buyer, input: Rec
     const data = {reference,saleReference,cardNumber,grossCents,accountSubject:buyer.subject,productName:sale.productName,
       retailBps:rate.retailBps,providerBps:rate.costBps,creditedCents:Number(split.card),surfRevenueCents:Number(split.margin),
       issuerCents:Number(split.issuer),providerFeeCents:Number(split.cost)};
-    return ledger.create({data,select:receiptFields});
+    const receipt = await ledger.create({data,select:receiptFields});
+    return { receipt, plan: rate.purpose === 'virtual_top_up_v1' ? 'Flex+' as const : 'Business' as const };
+
   });
+  // Only a committed first submission sends mail. Replays reuse the receipt.
+  if (result?.plan) await sendFundingReceipt(app, buyer.email, result.receipt, result.plan);
+  return result?.receipt ?? null;
 }

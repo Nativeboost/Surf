@@ -35,6 +35,8 @@ def check_cache(browser, dist, origin, width):
         if url.hostname != 'surf.cards': return route.abort()
         if url.path.endswith('/account-api/portfolio'):
             assert active and req.headers['authorization'] == f'Bearer fixture-token-{active}'
+            if req.post_data_json.get('view') == 'claim-dashboard-tour':
+                return route.fulfill(json={'show':False})
             if req.post_data_json.get('view') == 'history':
                 counts['history'] += 1
                 return route.fulfill(json={'items':[], 'nextBefore':None})

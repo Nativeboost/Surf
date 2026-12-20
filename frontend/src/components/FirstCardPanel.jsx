@@ -6,7 +6,7 @@ export default function FirstCardPanel() {
     <section className={styles.emptyState} aria-labelledby="first-card-title">
       <div className={styles.cardFan} aria-hidden="true">
         {['left','right','front'].map(side => <div key={side} className={styles.fanCard} data-side={side}>
-          <span><img src="/images/surf-card-mark.png" alt="" /> Surf Card</span><b>VISA</b>
+          <span><img src="/images/surf-card-mark.png" alt="" /> Surf Card</span><b>{side === 'front' ? 'Virtual' : 'Business'}</b>
         </div>)}
       </div>
       <h2 id="first-card-title" className={styles.emptyState__title}>Get your first Surf Card</h2>

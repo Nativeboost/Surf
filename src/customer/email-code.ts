@@ -82,14 +82,19 @@ export async function issueCode(
       ['ip:' + ip, 20],
       ['email:' + email, 5],
     ] as const;
-    for (const [key, limit] of counters) {
-      const bucket = hash(app, 'quota', window, key);
-      const count = await store.findOne({ where: { scope: bucket } });
-      if (count && count.attempts >= limit) return null;
-    }
-    for (const [key] of counters) {
-      const scope = hash(app, 'quota', window, key);
-      const row = await store.findOne({ where: { scope } });
+    // Read all quota buckets once under the reservation lock.
+    const buckets = counters.map(([key, limit]) => ({
+      scope: hash(app, 'quota', window, key), limit,
+    }));
+    const rows = await store.findMany({
+      where: { scope: { $in: buckets.map(bucket => bucket.scope) } },
+      select: ['id', 'scope', 'attempts'],
+    });
+    const reservations = buckets.map(bucket => ({
+      ...bucket, row: rows.find(row => row.scope === bucket.scope),
+    }));
+    if (reservations.some(({ row, limit }) => row && row.attempts >= limit)) return null;
+    for (const { scope, row } of reservations) {
       if (row)
         await store.update({
           where: { id: row.id },

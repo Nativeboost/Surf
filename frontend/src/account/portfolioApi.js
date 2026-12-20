@@ -59,6 +59,9 @@ export const portfolioApi = createApi({
     }
   },
   endpoints: build => ({
+    claimTour: build.mutation({
+      query: () => ({ view: 'claim-dashboard-tour' }),
+    }),
     portfolio: build.query({
       query: () => ({ view: 'summary' }),
       providesTags: ['Portfolio'],
