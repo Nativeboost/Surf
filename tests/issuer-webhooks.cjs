@@ -182,7 +182,9 @@ module.exports = async ({ app, base, original, post, headers, editor }) => {
       where: { provider: 'izipay-gateway' },
     });
     assert.equal(rows.length, 4);
-    assert.doesNotMatch(JSON.stringify(rows), /sensitive|otp/);
+    // Strapi generates random document IDs that can contain the substring "otp".
+    const evidence = rows.map(({ documentId, ...fields }) => fields);
+    assert.doesNotMatch(JSON.stringify(evidence), /sensitive|otp/);
     const first = rows.find((r) => r.providerEventId === 'evt_paid');
     assert.deepEqual(first.issuerNotice, {
       kind: 'payment',
