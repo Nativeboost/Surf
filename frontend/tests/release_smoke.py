@@ -38,7 +38,8 @@ def check_card_plans(page):
     expect(plans.nth(1)).to_contain_text('Apple Pay & Google Pay')
     expect(plans.last.locator('strong')).to_have_text('$450.00')
     expect(plans.last.get_by_text('/ Coming soon', exact=True)).to_be_visible()
-    expect(page.locator('#fees thead th')).to_have_text(['FEATURES', 'FLEX+', 'BUSINESS', 'PHYSICAL CRYPTO CARD'])
+    heading = 'PHYSICAL CARD' if page.viewport_size['width'] < 768 else 'PHYSICAL CRYPTO CARD'
+    expect(page.locator('#fees thead th')).to_have_text(['FEATURES', 'FLEX+', 'BUSINESS', heading], use_inner_text=True)
 
 
 def check_laptop_layout(page):
@@ -128,6 +129,14 @@ def check_public_layout(page):
                 }"""), (path, width)
             if path.startswith('/cards-for-') or path == '/virtual-card':
                 expect(page.get_by_role('region', name='Guides & News')).to_be_visible()
+            if path == '/virtual-card':
+                hero = page.locator('section[aria-labelledby="hero-title"]')
+                expect(hero.locator('h1')).to_have_text('Virtual card for online payments')
+                expect(hero).to_contain_text('Get your virtual card in minutes.')
+                expect(hero).not_to_contain_text('Flex+')
+                expect(hero.get_by_text('Crypto cards', exact=True)).to_be_visible()
+                expect(hero.get_by_text('No monthly fees', exact=True)).to_be_visible()
+                expect(hero.get_by_role('link', name='Get a Card', exact=True)).to_have_attribute('href', '/register')
             if path in ('/', '/pricing'):
                 card = page.locator('#pricing article').first.bounding_box()
                 assert abs(card['width'] - {1680:464, 1024:304, 390:348}[width]) < 2, (path, width, card)
@@ -151,15 +160,45 @@ def check_responsive_storefront(page):
         mobile = width < 768
         expect(page.locator('#reviews')).to_have_count(0)
         page.locator('#markets').scroll_into_view_if_needed()
-        artwork = page.locator('#markets img[src$="wallet.svg"]')
+        artwork = page.locator('#markets svg[data-exchange-artwork]')
         expect(artwork).to_be_visible()
-        artwork.evaluate("img => img.decode()")
+        expect(artwork.locator(':scope > svg')).to_have_count(5)
         if mobile:
             assert abs(artwork.bounding_box()['x'] - 12) < 1
             assert abs(artwork.bounding_box()['width'] - width + 24) < 1
         plans = page.locator('#pricing article')
         expect(plans).to_have_count(3)
         page.evaluate('document.fonts.ready')
+        comparison = page.locator('section[aria-labelledby="comparison-title"]')
+        expect(comparison.locator('tbody th svg:visible')).to_have_count(5 if mobile else 0)
+        expect(comparison.locator('tbody td svg:visible')).to_have_count(0 if mobile else 5)
+        if mobile:
+            expect(comparison.locator('thead th').nth(1)).to_have_css('justify-content', 'center')
+            proof = comparison.locator('tbody tr').first.locator('td').last
+            expect(proof).to_have_text('Passport & utility bill', use_inner_text=True)
+            assert proof.evaluate('''cell => cell.scrollWidth <= cell.clientWidth &&
+                cell.querySelector('span:last-child').getClientRects().length === 1'''), width
+            expect(page.locator('#fees thead th').last).to_have_text('PHYSICAL CARD', use_inner_text=True)
+            expect(page.locator('#fees tbody th').first).to_have_css('font-weight', '500')
+            expect(page.locator('#fees tbody td').first).to_have_css('font-weight', '600')
+            assert page.locator('#fees tbody tr').first.evaluate('''row =>
+                getComputedStyle(row.cells[0]).color !== getComputedStyle(row.cells[1]).color''')
+        assert comparison.locator('table').evaluate('e => e.scrollWidth <= e.clientWidth')
+        expect(page.locator('#fees tbody th')).to_have_text([
+            'Issuance fee' if mobile else 'One-time issuance fee',
+            'Monthly fee' if mobile else 'Monthly maintenance fee',
+            'Crypto top-up fee', 'Online purchases', 'Card validity',
+            'Apple & Google Pay' if mobile else 'Apple Pay & Google Pay',
+            'ATM withdrawals' if mobile else 'Global ATM withdrawals',
+            'Tap-to-Pay' if mobile else 'In-store Tap-to-Pay',
+        ], use_inner_text=True)
+        expect(page.locator('#fees del:visible')).to_have_count(0 if mobile else 1)
+        if mobile:
+            expect(page.locator('#fees tbody tr').first.locator('td')).to_have_text(
+                ['$49.00', '$59.00', '$450.00'], use_inner_text=True)
+        benefits = page.locator('section[aria-labelledby="flow-title"] ul')
+        expect(benefits.locator('li').first).to_have_text('No paperwork')
+        assert benefits.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
         flow = page.locator('section[aria-labelledby="flow-title"] article')
         expect(flow).to_have_count(3)
         for card in flow.all():
@@ -639,10 +678,18 @@ def check(browser, width, height):
                 if data.get('view') == 'claim-dashboard-tour':
                     return reply(dict(show=True))
                 if data.get('view') == 'history':
+                    if 'saleReference' not in data:
+                        calls.append('transactions')
+                        assert 'cardNumber' not in data
+                        older = data.get('before') == 20
+                        return reply(dict(items=[dict(reference='receipt-2' if older else 'receipt-1',
+                                 saleReference=reference,cardNumber=1 if older else 2,
+                                 createdAt='2026-12-05' if older else '2026-12-06',
+                                 creditedCents=2500 if older else 1234)], nextBefore=None if older else 20))
                     calls.append('history')
                     assert data['saleReference'] == reference
                     if data['cardNumber'] == 2:
-                        return reply(dict(items=[dict(reference='second-top-up', createdAt='2026-12-06',
+                        return reply(dict(items=[dict(reference='second-top-up', saleReference=reference,cardNumber=2,createdAt='2026-12-06',
                                                       creditedCents=1234)], nextBefore=None))
                     assert data['cardNumber'] == 1
                     return reply(dict(items=[], nextBefore=None))
@@ -859,9 +906,17 @@ def check(browser, width, height):
     page.goto(origin + '/dashboard')
     expect(page.get_by_role('region', name='Total Balance')).to_contain_text('0.00')
     expect(page.get_by_role('link', name='Choose your card')).to_be_visible()
-    page.get_by_role('button',name='Active',exact=True).click()
-    expect(page.get_by_role('heading',name='Card plans')).to_be_visible()
-    expect(page.get_by_role('region',name='My cards')).to_contain_text('Choose a plan')
+    overview = page.get_by_role('tab', name='Overview')
+    transactions = page.get_by_role('tab', name='Transactions')
+    expect(overview).to_have_attribute('aria-selected', 'true')
+    overview.press('ArrowRight')
+    expect(transactions).to_have_attribute('aria-selected', 'true')
+    expect(page.get_by_text('No transactions yet')).to_be_visible()
+    assert 'transactions' not in calls
+    transactions.press('ArrowLeft')
+    expect(overview).to_have_attribute('aria-selected', 'true')
+    page.get_by_role('link', name='Choose your card').click()
+    expect(page).to_have_url(origin + '/dashboard/cards')
     if width < 768:
         expect(page.get_by_role('link',name='Chat with Surf support on Telegram')).to_have_attribute('href','https://t.me/surf_card')
     page.goto(origin + '/dashboard/support')
@@ -985,7 +1040,53 @@ def check(browser, width, height):
         expect(page.get_by_text('Add to Wallet', exact=True)).to_be_visible()
         extra_card = False
     extra_card = True
-    page.goto(origin + '/dashboard/add-money?fund=' + reference + '%2F2')
+    balance.get_by_role('button', name='Activity').click()
+    expect(page).to_have_url(origin + '/dashboard#transactions')
+    expect(transactions).to_have_attribute('aria-selected', 'true')
+    expect(balance).to_have_count(0)
+    panel = page.get_by_role('tabpanel', name='Transactions')
+    expect(panel.get_by_role('listitem')).to_contain_text('Business')
+    expect(panel).to_contain_text('+$12.34')
+    panel.get_by_role('button', name='Older').click()
+    expect(panel.get_by_role('listitem')).to_contain_text('Flex+')
+    expect(panel).to_contain_text('+$25.00')
+    panel.get_by_role('button', name='Newer').click()
+    expect(panel).to_contain_text('+$12.34')
+    assert calls.count('transactions') == 2
+    panel.get_by_label('Filter by card').select_option(label='Flex+')
+    expect(panel).to_contain_text('No transactions yet')
+    panel.get_by_label('Filter by card').select_option(label='Business')
+    expect(panel).to_contain_text('+$12.34')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    overview.click()
+    expect(balance).to_be_visible()
+    page.goto(origin + '/dashboard/add-money')
+    choices = page.get_by_role('list', name='Choose a card to top up')
+    expect(choices.get_by_role('listitem')).to_have_count(2)
+    expect(choices).to_contain_text('3% top-up fee')
+    expect(choices).to_contain_text('3.5% top-up fee')
+    choices.get_by_role('button', name='Rename Flex+').click()
+    expect(choices.get_by_label('Card name')).to_be_focused()
+    choices.get_by_label('Card name').press('Escape')
+    choices.get_by_role('link', name='Flex+').click()
+    amount = page.get_by_label('Amount in USDT')
+    presets = page.get_by_role('group', name='Quick amounts in USDT')
+    preset = presets.get_by_role('button', name='100', exact=True)
+    preset.click()
+    expect(preset).to_have_attribute('aria-pressed', 'true')
+    expect(amount).to_have_value('100')
+    expect(page.get_by_text('3% · $3.00')).to_be_visible()
+    expect(page.get_by_text('$97.00')).to_be_visible()
+    page.get_by_role('link', name='Change card').click()
+    choices.get_by_role('link', name='Business').click()
+    expect(page).to_have_url(origin + '/dashboard/add-money?fund=' + reference + '%2F2')
+    expect(amount).to_have_value('')
+    expect(page.get_by_role('button', name='Confirm simulated top up')).to_be_disabled()
+    preset.click()
+    expect(page.get_by_text('3.5% · $3.50')).to_be_visible()
+    expect(page.get_by_text('$96.50')).to_be_visible()
+    assert 'fund' not in calls
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     selected = page.get_by_role('complementary', name='Selected card')
     expect(selected).to_contain_text('Business')
     art = selected.locator('[data-artwork="wallet"]')
@@ -999,7 +1100,8 @@ def check(browser, width, height):
           label.getBoundingClientRect().left > brand.getBoundingClientRect().right &&
           label.getBoundingClientRect().right <= el.getBoundingClientRect().right
     }''')
-    page.get_by_label('Amount in USDT').fill('1000')
+    amount.fill('1000')
+    expect(preset).to_have_attribute('aria-pressed', 'false')
     expect(page.get_by_text('3.5% · $35.00')).to_be_visible()
     expect(page.get_by_text('$965.00')).to_be_visible()
     extra_card = False

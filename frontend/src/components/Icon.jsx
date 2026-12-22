@@ -1,4 +1,11 @@
 const paths = {
+  calendar: <><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18M7.5 14h1m3 0h1m3 0h1m-9 3.5h1m3 0h1"/></>,
+  gauge: <><path d="M3.3 18a10 10 0 1 1 17.4 0H3.3ZM12 14l4-5M5 13h1m6-7v1m6 6h1"/><circle cx="12" cy="14" r="1"/></>,
+  overview: <><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></>,
+  transactions: <><rect x="2.5" y="4" width="19" height="16" rx="2.5"/><path d="M3 9h18M3 14.5h18M9 9v11"/></>,
+  issueCard: <><path d="M11 19H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v5M2 9h20M6 14h3M18 14v8m-4-4h8"/></>,
+  deposit: <path d="M12 3v12m-5-5 5 5 5-5M3 14v4a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-4"/>,
+  history: <path d="M3 5v5h5M3.2 10a9 9 0 1 1 .7 6M12 7v5l3.5 2"/>,
   settings: <><path d="M4 7h6m4 0h6M4 17h10m4 0h2" /><circle cx="12" cy="7" r="2" /><circle cx="16" cy="17" r="2" /></>,
   deactivate: <><circle cx="12" cy="12" r="8.5" /><path d="m6 6 12 12" /></>,
   freeze: <path d="M12 2v20m-3-18 3 3 3-3m-6 16 3-3 3 3M3.34 7l17.32 10M4 10.6l.95-2.67 3.3-.23m7.5 8.6 3.3-.23.95-2.67M3.34 17 20.66 7M4 13.4l.95 2.67 3.3.23m7.5-8.6 3.3.23.95 2.67" />,

@@ -681,6 +681,9 @@
 .exchange__transaction--notion { top: 180px; right: auto; left: 16px; }
 
 /* Comparison */
+.shortLabel { display: none; }
+.comparison__icon { display: none; }
+
 .comparison {
   width: min(1000px, calc(100% - 48px));
   margin: 0 auto;
@@ -716,6 +719,7 @@
 }
 
 .comparison__table thead th {
+  text-transform: uppercase;
   color: var(--color-muted);
   font-size: 12px;
   font-weight: 600;
@@ -1079,8 +1083,8 @@
   color: #16a34a;
 }
 
-.fees__free {
-  color: #16a34a !important;
+.fees__table tbody td.fees__free {
+  color: #16a34a;
   font-weight: 600;
 }
 
@@ -1665,7 +1669,7 @@
   .hero__primaryButton { min-height: 48px; height: auto; padding: 12px 24px; }
   .hero__promises { justify-content: flex-start; gap: 8px 6px; margin-top: 24px; }
   .hero__promises li { font-size: 12px; }
-  .hero__promises:has(.hero__mobilePromise) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hero__promises:has(li:nth-child(4)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero__promises .hero__mobilePromise { display: inline-flex; }
   .hero__promises .hero__promiseIcon { flex-shrink: 0; }
   .hero__promiseIcon { width: 16px; height: 16px; }
@@ -1696,6 +1700,8 @@
   .flow__benefits li:last-child, .steps__benefits li:last-child {
     grid-column: 1 / -1;
   }
+  .flow__benefits { gap: 12px clamp(8px, 3vw, 16px); }
+  .flow__benefits li { padding-inline: clamp(9px, 3.2vw, 14px); }
   .flow__description, .exchange__description { font-size: 16px; }
     .exchange__currencies { gap: 6px; margin-top: 16px; }
   .exchange__currency { font-size: 12px; padding-inline: 9px; }
@@ -1733,87 +1739,97 @@
   .cta__title { backdrop-filter: blur(1.5px); }
   .cta__actions { gap: 8px; }
   .cta__primaryButton, .cta__plansButton { padding: 0 15px; }
+  .fullLabel { display: none; }
+  .shortLabel { display: inline; }
+
+  .comparison .sectionLabel__dot,
+  .comparison__positive .checkCircle,
+  .comparison__table thead th:first-child {
+    display: none;
+  }
+
   .comparison__tableWrap {
-    border: none;
-    background: transparent;
-    box-shadow: none;
-    overflow: visible;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
   }
 
   .comparison__table,
+  .comparison__table thead,
   .comparison__table tbody {
     display: block;
     width: 100%;
   }
 
-  .comparison__table thead {
-    display: none;
+  .comparison__table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .comparison__table tbody tr {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    margin-bottom: 12px;
-    border: 1px solid #eceef4;
-    border-radius: 16px;
-    background: #ffffff;
-    overflow: hidden;
+  .comparison__table th {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    letter-spacing: -.015em;
+    line-height: 1.35;
+  }
+
+  .comparison__table thead th {
+    padding: 14px 12px;
+    background: var(--color-lavender-soft);
+    font-size: 13px;
+    letter-spacing: -.015em;
+    text-transform: none;
+    text-wrap: balance;
+    color: #62677a;
+  }
+
+  .comparison__table thead th:nth-child(2) {
+    justify-content: center;
+    background: var(--color-lavender-bg);
+    color: #6046d4;
+  }
+
+  .comparison__table thead th:nth-child(2)::before {
+    content: '';
+    flex: 0 0 19px;
+    height: 19px;
+    background: url('/images/surf-card-mark.png') center / contain no-repeat;
   }
 
   .comparison__table tbody th {
     grid-column: 1 / -1;
-    padding: 8px 14px;
-    line-height: 1.375;
-    border-bottom: 1px solid #f0f1f6;
-    font-size: 16px;
-    font-weight: 600;
+    padding: 12px 12px 10px;
+    border: none;
+    font-size: 15px;
     color: var(--color-text-strong);
-    text-align: left;
+  }
+
+  .comparison__icon {
+    display: block;
+    flex: none;
+    width: 27px;
+    height: 27px;
+    padding: 4px;
+    border-radius: 8px;
+    color: #737789;
+    background: #f3f4f8;
   }
 
   .comparison__table tbody td {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 8px 12px;
-    border-bottom: none;
-    font-size: 14px;
+    padding: 0 clamp(6px, 8vw - 20px, 12px) 15px;
+    font-size: clamp(12px, 3.5vw, 14px);
     line-height: 1.4;
-    text-align: left;
+    text-wrap: balance;
+    color: #575d71;
   }
 
-  .comparison__table tbody td:first-of-type {
-    background: #f5f3ff;
-    font-weight: 600;
-    color: var(--color-text-strong);
+  .comparison__table tbody td:nth-child(2) {
+    background: transparent;
+    color: #6046d4;
   }
 
-  .comparison__table tbody td:first-of-type::before {
-    content: 'Surf Card';
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--color-purple);
-  }
-
-  .comparison__table tbody td:last-of-type {
-    background: #ffffff;
-    color: var(--color-text-strong);
-  }
-
-  .comparison__table tbody td:last-of-type::before {
-    content: 'Standard crypto cards';
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--color-text-muted);
-  }
-
-  .comparison__positive svg {
-    display: none;
-  }
-
-
-
-
+  .comparison__table tbody tr:last-child td { border-bottom: none; }
 
   .steps__connector {
     display: none;
@@ -1909,16 +1925,21 @@
     border-bottom: 1px solid var(--color-border-soft);
   }
 
-  .fees__strike { display: block; margin: 0; font-size: 12px; line-height: 16px; }
-  .fees__check { vertical-align: middle; }
+  .fees__strike { display: none; }
+  .fees__check {
+    vertical-align: middle;
+    background: var(--color-lavender-bg);
+    color: #583ed2;
+  }
+  .fees__table tbody td.fees__free { color: var(--color-text-strong); }
 
   .fees__table tbody th {
     grid-column: 1 / -1;
     padding: 14px 12px 6px;
     border-bottom: none;
     font-size: 14px;
-    font-weight: 600;
-    color: var(--color-text-strong);
+    font-weight: 500;
+    color: #646879;
   }
 
   .fees__table tbody td {
@@ -1976,6 +1997,9 @@
 @media (max-width: 767px) {
   .productHero .hero__actions { gap: 10px 16px; }
   .productHero .hero__promises { gap: 8px 12px; }
+  .productHero .hero__promises:has(li:nth-child(4)) {
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  }
   .productHero > .hero__composite { margin-top: clamp(48px, calc(12 * var(--layout-vw, 1vw)), 78px); }
 }
 

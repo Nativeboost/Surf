@@ -8,7 +8,7 @@ const dashboardSteps = [
   ['[data-tour="balance"]', 'Welcome to Surf Card', 'See your total balance across cards here. Each card has its own balance below.'],
   ['[data-tour="actions"] a[href="/dashboard/cards"]', 'Choose a card', 'Compare Flex+ and Business, check fees and choose a card that fits how you pay.'],
   ['[data-tour="actions"] a[href="/dashboard/add-money"]', 'Add money', 'Choose a card and enter an amount to see the fee and how much will reach your card.'],
-  ['[data-tour="actions"] button', 'Track activity', 'See your top-ups here. For one card’s history, expand that card and choose Activity.'],
+  ['[data-tour="actions"] button', 'Track activity', 'Open Transactions to see your top-ups. Filter by card to find a specific payment.'],
   ['nav a[href="/dashboard/settings"], nav button[aria-label="Open menu"]', 'Protect your account', 'Open Settings to enable two-factor authentication. On mobile, find Settings in Menu.'],
 ]
 
