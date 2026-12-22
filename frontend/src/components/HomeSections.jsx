@@ -1,9 +1,11 @@
 import useNearbyArtwork from './useNearbyArtwork.js'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { cardOptions, usd, businessTopUpFee, virtualTopUpFee, physicalTopUpFee } from '../cardPlans.js'
 import { enableMotion } from './homeMotion.js'
 import Icon from './Icon.jsx'
 import styles from './HomeSections.module.css'
+
+const ExchangeArtwork = lazy(() => import('./ExchangeArtwork.jsx'))
 
 function useSectionMotion(effect) {
   const sectionRef = useRef(null)
@@ -233,7 +235,7 @@ function FlowSection() {
           <br />One card. One account. One wallet.
         </p>
         <ul className={styles.flow__benefits} aria-label="Card benefits">
-          <li><Icon name="sparkle" size={15} />No KYC</li>
+          <li><Icon name="sparkle" size={15} />No paperwork</li>
           <li><Icon name="shield" size={15} />No bans</li>
           <li><Icon name="check" size={15} />No monthly fees</li>
         </ul>
@@ -280,10 +282,11 @@ function ExchangeSection() {
             <ellipse cx="474" cy="278" rx="318" ry="158" fill="none" stroke="#9aaef8" strokeWidth="2" opacity=".6" />
             <ellipse cx="474" cy="278" rx="242" ry="117" fill="none" stroke="#ad96f8" opacity=".6" />
           </svg>
-          <img className={styles.exchangeLayers} src={nearby ? '/images/exchange/wallet.svg' : undefined} alt="" />
-          {['ads', 'topup', 'meta', 'notion'].map(name => (
-            <img key={name} className={styles.exchangeLayers} src={nearby ? `/images/exchange/${name}.svg` : undefined} alt="" />
-          ))}
+          {nearby && (
+            <Suspense fallback={null}>
+              <ExchangeArtwork className={styles.exchangeLayers} />
+            </Suspense>
+          )}
         </div>
       </div>
     </section>
@@ -291,11 +294,11 @@ function ExchangeSection() {
 }
 
 const comparisonRows = [
-  ['Identity verification', 'No paperwork', 'Passport and utility bill'],
-  ['Monthly maintenance', '$0 (free)', '$5–$50 monthly'],
-  ['Daily spending limit', 'Up to $50,000', '$1,000 – $5,000'],
-  ['Digital wallets supported', 'Apple Pay & Google Pay', 'Limited geographically'],
-  ['Card issuance', 'Under 2 minutes', '7–14 business days'],
+  ['shield', 'Identity verification', 'No paperwork', 'Passport and utility bill'],
+  ['calendar', 'Monthly maintenance', '$0 (free)', '$5–$50 monthly'],
+  ['gauge', 'Daily spending limit', 'Up to $50,000', '$1,000 – $5,000'],
+  ['wallet', 'Digital wallets supported', 'Apple Pay & Google Pay', 'Limited geographically'],
+  ['issueCard', 'Card issuance', 'Under 2 minutes', '7–14 business days'],
 ]
 
 function ComparisonSection() {
@@ -307,17 +310,20 @@ function ComparisonSection() {
         <table className={styles.comparison__table}>
           <thead>
             <tr>
-              <th scope="col">FEATURE</th>
-              <th scope="col">SURF CARD</th>
-              <th scope="col">STANDARD CRYPTO CARDS</th>
+              <th scope="col">Feature</th>
+              <th scope="col">Surf Card</th>
+              <th scope="col">Standard crypto cards</th>
             </tr>
           </thead>
           <tbody>
-            {comparisonRows.map(([feature, surf, standard]) => (
+            {comparisonRows.map(([icon, feature, surf, standard]) => (
               <tr key={feature}>
-                <th scope="row">{feature}</th>
+                <th scope="row">
+                  <Icon className={styles.comparison__icon} name={icon} size={19} />
+                  {feature}
+                </th>
                 <td><span className={styles.comparison__positive}><CheckMark circle />{surf}</span></td>
-                <td>{standard}</td>
+                <td><TableLabel>{standard}</TableLabel></td>
               </tr>
             ))}
           </tbody>
@@ -390,8 +396,27 @@ function PricingSection({ standalone = false }) {
   )
 }
 
+const compactLabels = {
+  'PHYSICAL CRYPTO CARD': 'PHYSICAL CARD',
+  'Passport and utility bill': 'Passport & utility bill',
+  'One-time issuance fee': 'Issuance fee',
+  'Monthly maintenance fee': 'Monthly fee',
+  'Apple Pay & Google Pay': 'Apple & Google Pay',
+  'Global ATM withdrawals': 'ATM withdrawals',
+  'In-store Tap-to-Pay': 'Tap-to-Pay',
+}
+
+function TableLabel({ children }) {
+  const short = compactLabels[children]
+  if (!short) return children
+  return <>
+    <span className={styles.fullLabel}>{children}</span>
+    <span className={styles.shortLabel}>{short}</span>
+  </>
+}
+
 const feeRows = [
-  ['One-time issuance fee', '$49.00', '$99.00  $59.00', '$450.00'],
+  ['One-time issuance fee', '$49.00', '$59.00', '$450.00'],
   ['Monthly maintenance fee', '$0.00', '$0.00', '$0.00'],
   ['Crypto top-up fee', virtualTopUpFee, businessTopUpFee, physicalTopUpFee],
   ['Online purchases', '$0.00', '$0.00', '$0.00'],
@@ -411,14 +436,14 @@ function FeesSection() {
           <thead>
             <tr>
               <th scope="col">FEATURES</th>
-              {cardOptions.map(card => <th key={card.id} scope="col">{card.title.toUpperCase()}</th>)}
+              {cardOptions.map(card => <th key={card.id} scope="col"><TableLabel>{card.title.toUpperCase()}</TableLabel></th>)}
             </tr>
           </thead>
           <tbody>
             {feeRows.map(([feature, virtual, wallet, physical]) => {
               const isFree = feature === 'Monthly maintenance fee' || feature === 'Online purchases'
               const renderCell = (val, isStrike) => {
-                if (isStrike) return <><del className={styles.fees__strike}>$99.00</del> $59.00</>
+                if (isStrike) return <><del className={styles.fees__strike}>$99.00</del> {val}</>
                 if (val === '✓') {
                   return (
                     <span className={styles.fees__check} aria-label="Included">
@@ -431,7 +456,7 @@ function FeesSection() {
               }
               return (
                 <tr key={feature}>
-                  <th scope="row">{feature}</th>
+                  <th scope="row"><TableLabel>{feature}</TableLabel></th>
                   <td className={isFree ? styles.fees__free : ''}>{renderCell(virtual, false)}</td>
                   <td className={isFree ? styles.fees__free : ''}>{renderCell(wallet, feature === 'One-time issuance fee')}</td>
                   <td className={isFree ? styles.fees__free : ''}>{renderCell(physical, false)}</td>

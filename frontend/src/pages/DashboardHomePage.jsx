@@ -6,6 +6,7 @@ import FirstCardPanel from '../components/FirstCardPanel.jsx'
 import DashboardLayout from '../components/DashboardLayout.jsx'
 import Icon from '../components/Icon.jsx'
 import styles from './DashboardHomePage.module.css'
+import fundingStyles from './AddMoney.module.css'
 import cardStyles from './DashboardCardsPage.module.css'
 import AccountView from './account-view.mjs'
 
@@ -46,7 +47,7 @@ export default function DashboardHomePage({ fundingPreview = false }) {
 
   if (fundingPreview) return (
     <AccountView CardArtwork={CardArtwork} page="add-money" readOnlyFunding React={React} Link={Link} Shell={DashboardLayout}
-      Icon={Icon} H={styles} C={cardStyles} FirstCardPanel={FirstCardPanel}
+      Icon={Icon} H={styles} F={fundingStyles} C={cardStyles} FirstCardPanel={FirstCardPanel}
       useIdentity={previewIdentity} useLocation={useLocation}
       portfolio={{ currentData: { cards: isEmpty ? [] : previewPortfolio } }} />
   )

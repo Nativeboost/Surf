@@ -10,17 +10,18 @@ import Icon from '../components/Icon.jsx'
 import { useCardOffer } from './useCardOffer.js'
 import { useAuth } from '../auth/useAuth.js'
 import { cardOptions } from '../cardPlans.js'
-import CardPlans from './CardPlans.jsx'
+import HomeTabs from '../account/HomeTabs.jsx'
 import Catalog from './DashboardCardsPage.jsx'
 import { networks } from './cardNetworks.js'
 import H from './DashboardHomePage.module.css'
+import F from './AddMoney.module.css'
 import C from './DashboardCardsPage.module.css'
 import AccountView from './account-view.mjs'
 import FundingHistory from '../account/FundingHistory.jsx'
 import { notifyTabs } from '../account/accountEvents.js'
 import { freshSeconds, invalidatePortfolio, portfolioApi } from '../account/portfolioApi.js'
 
-const bindings = { CardArtwork, React, Shell, Icon, H, C, Catalog, CardPlans, cardOptions, FirstCardPanel, Networks: networks, useIdentity: useAuth, useLocation, Link, FundingHistory }
+const bindings = { CardArtwork, React, Shell, Icon, H, F, C, Catalog, HomeTabs, cardOptions, FirstCardPanel, Networks: networks, useIdentity: useAuth, useLocation, Link, FundingHistory }
 
 export default function AccountPage({ page }) {
   const { user } = useAuth()

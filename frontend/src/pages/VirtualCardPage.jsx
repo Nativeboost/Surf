@@ -21,15 +21,15 @@ export default function VirtualCardPage() {
       <main data-closing-wave="virtual">
         <Hero
           product
-          label="VIRTUAL CARDS"
-          title="Flex+ for"
+          label="Crypto cards"
+          title="Virtual card for"
           joiner=""
           accent="online payments"
-          description="Get your Flex+ virtual card in minutes. Top it up with USDT, USDC or BTC and pay online anywhere in the world."
-          primaryText="Get Flex+"
+          description="Get your virtual card in minutes. Top it up with USDT, USDC or BTC and pay online anywhere in the world."
+          primaryText="Get a Card"
           primaryHref="/register"
           secondaryText={null}
-          promises={['Faster payouts', 'Bank-grade security', 'Crypto & Fiat']}
+          promises={['Faster payouts', 'Bank-grade security', 'Crypto & Fiat', 'No monthly fees']}
           toasts={[
             { src: '/images/toast-google-ads.png', alt: 'Google Ads payment -$450.00', slot: 'tl' },
             { src: '/images/toast-top-up.png', alt: 'Top up received +5,000 USDT', slot: 'tr' },
