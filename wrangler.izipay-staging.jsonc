@@ -1,0 +1,30 @@
+{
+  "$schema": "./cloudflare/node_modules/wrangler/config-schema.json",
+  "name": "surf-strapi-izipay-staging",
+  "main": "cloudflare/izipay-staging.ts",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "STAGING_PUBLIC_URL": "https://surf-strapi-izipay-staging.nativeboosting.workers.dev"
+  },
+  "containers": [
+    {
+      "class_name": "SurfIzipayStaging",
+      "image": "./Dockerfile",
+      "image_vars": {
+        "PUBLIC_URL": "https://surf-strapi-izipay-staging.nativeboosting.workers.dev"
+      },
+      "max_instances": 1,
+      "instance_type": "basic"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "IZIPAY_STAGING", "class_name": "SurfIzipayStaging" }
+    ]
+  },
+  "migrations": [
+    { "tag": "izipay-staging-v1", "new_sqlite_classes": ["SurfIzipayStaging"] }
+  ]
+}
