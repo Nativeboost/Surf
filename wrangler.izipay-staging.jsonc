@@ -5,6 +5,10 @@
   "compatibility_date": "2026-12-05",
   "workers_dev": true,
   "preview_urls": false,
+  "observability": {
+    "enabled": true,
+    "logs": { "invocation_logs": false }
+  },
   "vars": {
     "STAGING_PUBLIC_URL": "https://surf-strapi-izipay-staging.nativeboosting.workers.dev"
   },
@@ -15,6 +19,7 @@
       "image_vars": {
         "PUBLIC_URL": "https://surf-strapi-izipay-staging.nativeboosting.workers.dev"
       },
+      "observability": { "enabled": true },
       "max_instances": 1,
       "instance_type": "basic"
     }

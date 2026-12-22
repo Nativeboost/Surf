@@ -98,6 +98,12 @@ export function izipayTestNotice(...args: Delivery): Notice | null {
         : type.startsWith('topup.')
           ? 'funding'
           : 'issuance';
+  // Some sandbox completion notices arrive without a transfer ID. Record the
+  // signed event under its own ID without linking it to a funding operation.
+  const transferId =
+    kind === 'funding' && (type !== 'topup.completed' || data.topup_id !== undefined)
+      ? identifier(data.topup_id)
+      : undefined;
   const details = {
     ...noticeFields(type, data),
     kind,
@@ -106,7 +112,7 @@ export function izipayTestNotice(...args: Delivery): Notice | null {
     ...(kind === 'transaction'
       ? { transactionId: identifier(data.transaction_id) }
       : {}),
-    ...(kind === 'funding' ? { transferId: identifier(data.topup_id) } : {}),
+    ...(transferId === undefined ? {} : { transferId }),
   };
   return { id, type, details };
 }

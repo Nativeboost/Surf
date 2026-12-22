@@ -35,6 +35,25 @@ export class SurfIzipayStaging extends Container<StagingEnv> {
   defaultPort = 1337;
   sleepAfter = '2m';
 
+  async fetch(request: Request): Promise<Response> {
+    if ((await this.getState()).status !== 'healthy') {
+      try {
+        await this.startAndWaitForPorts({
+          ports: this.defaultPort,
+          cancellationOptions: {
+            abort: request.signal,
+            instanceGetTimeoutMS: 60_000,
+            portReadyTimeoutMS: 240_000,
+            waitInterval: 1_000,
+          },
+        });
+      } catch {
+        return new Response(null, { status: 503 });
+      }
+    }
+    return super.fetch(request);
+  }
+
   envVars = {
     NODE_ENV: 'development',
     HOST: '0.0.0.0',

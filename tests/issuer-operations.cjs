@@ -197,6 +197,26 @@ module.exports = async (app, post) => {
       }),
       3,
     );
+    const completion = {
+      ...event,
+      id: 'evt_' + id(),
+      type: 'topup.completed',
+      data: { sandbox: true, card_id: 'card_test_1', amount_usd: 10 },
+    };
+    assert.equal((await webhook(completion)).status, 204);
+    assert.equal((await webhook(completion)).status, 204);
+    const topupNotices = await app.db
+      .query('api::webhook-event.webhook-event')
+      .findMany({ where: { providerEventId: completion.id } });
+    assert.equal(topupNotices.length, 1);
+    assert.equal(topupNotices[0].issuerNotice.cardId, 'card_test_1');
+    assert.equal(topupNotices[0].issuerNotice.transferId, undefined);
+    assert.equal(topupNotices[0].signatureVerified, true);
+    assert.equal(topupNotices[0].processingStatus, 'received');
+    assert.equal(
+      (await webhook({ ...completion, type: 'topup.paid' })).status,
+      401,
+    );
     process.env.SURF_PROVIDER_MODE = 'live';
     assert.equal((await webhook(event)).status, 404);
     await assert.rejects(submitSandbox(app, issue), { status: 403 });
