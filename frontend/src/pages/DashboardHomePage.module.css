@@ -107,38 +107,10 @@
   padding: 10px 24px; border-radius: 999px; color: white; background: var(--color-purple); font-weight: 600;
 }
 .chooseCard:hover { background: #543dd9; }
-.fundingChoices { display: grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr)); gap: 18px; padding: 0; margin: 0; list-style: none; }
-/* The card link covers the row; the pencil and its form have separate tap targets. */
-.namedFundingRow {
-  position:relative; display:grid; grid-template-columns:clamp(68px,9vw,100px) minmax(0,1fr) auto;
-  gap:22px 14px; align-items:center; padding:clamp(16px,2vw,26px);
-  background:linear-gradient(125deg,#fff 40%,#f7f7ff); border:1px solid #e2e5f3;
-  border-radius:22px;color:#151b31; box-shadow:0 5px 16px #22246c06;
-}
-.namedFundingRow:hover,.namedFundingRow:focus-within {border-color:#9c92ff;box-shadow:0 8px 24px #5d55d912}
-.fundingStatus { display:inline-flex; align-items:center; gap:4px; border-radius:12px; padding:2px 6px; font-size:10px; font-weight:600; line-height:1.4; color:#1c6847; background:#e8f6ef; }
-.fundingStatus::before { content:''; width:5px; height:5px; background:currentColor; border-radius:50%; }
-.fundingStatus[data-status="frozen"] { color:#365983; background:#eef3fa; }
-.fundingIdentity { min-width:0; }
-.fundingTitle { display:flex; align-items:center; min-width:0; }
-.fundingChoice { min-width:0; color:inherit; text-decoration:none; font-size:15px; line-height:1.25; font-weight:650; overflow-wrap:anywhere; }
-.fundingChoice::after { content:''; position:absolute; inset:0; border-radius:18px; }
-.fundingChoice:focus-visible::after { outline:2px solid #6147be; }
-.fundingTitle .namePencil { position:relative; flex:none; width:30px; min-height:32px; justify-content:center; }
-.fundingBalance { display:grid; gap:4px; grid-column:1 / 3; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-.namedFundingRow small { font-size:12px; color:#656779; }
-.fundingChevron { display:grid; place-items:center;justify-self:end;width:40px;height:40px;border-radius:50%;color:#5944ec;background:#eceaff;font-size:23px;pointer-events:none }
-.namedFundingRow:hover .fundingChevron {color:white;background:#5944ec}
-.fundingBalance strong {font-size:26px;letter-spacing:-.04em}
-.fundingTitle .fundingChoice {font-size:18px}
-.fundingIdentity small {line-height:1.5}
 .receiptNotice {display:flex;align-items:center;gap:14px;border:1px solid #bdebdc;border-radius:16px;padding:16px 20px;margin-bottom:26px;background:#effcf7;color:#115640;font-size:15px}
 .receiptNotice span {display:grid;place-items:center;flex:none;width:32px;height:32px;background:#087d5a;color:white;border-radius:50%;font-weight:700}
 .receiptNotice p {margin:4px 0 0;font-size:13px;line-height:1.5}
-@media(max-width:480px){.namedFundingRow{gap:16px 9px}.fundingTitle .fundingChoice{font-size:15px}.fundingIdentity small{font-size:11px}}
 
-.namedFundingRow .nameEditor { position:relative; grid-column:1 / -1; padding:4px 0 0; }
-@media(max-width:360px){.namedFundingRow { padding:12px; gap:14px 6px; }.fundingBalance { font-size:14px; }}
 .loadingPanel { max-width: 720px; margin: auto; padding: 24px; background: #f5f5fb; border-radius: 20px; }
 .loadingPanel p { margin: 12px 0 0; color: var(--color-muted); font-size: 14px; }
 .loadingSkeleton { display: block; width: 38%; height: 22px; border-radius: 8px; background: #e5e4ef; }
@@ -660,24 +632,6 @@
 
 .balanceCard__amount, .cardRow__balance, .carouselCard strong { font-variant-numeric: tabular-nums; }
 
-.namePencil { display:inline-flex; align-items:center; gap:5px; min-height:28px; max-width:100%; padding:2px 5px; background:transparent; color:#6147be; font:inherit; font-size:13px; overflow-wrap:anywhere; text-align:left; cursor:pointer; }
-.namePencil svg { flex:none; }
-.nameEditor { display:flex; flex-wrap:wrap; gap:6px; padding:10px; align-items:center; }
-.nameEditor input { flex:1 1 120px; min-width:0; width:100%; padding:9px; border:1px solid #c9c4db; border-radius:8px; font-size:16px; }
-.nameEditor button { padding:9px; border-radius:8px; background:#efebff; color:#4f388e; cursor:pointer; }
-
-.topupPreview { width:100%; max-width:420px; min-width:0; justify-self:center; }
-.topupFace { position:relative; isolation:isolate; container-type:inline-size; aspect-ratio:1.59; overflow:hidden; border-radius:16px; background:#24203e; color:white; }
-.topupFace > :is(img,[data-artwork]) { position:absolute; inset:0; z-index:-1; width:100%; height:100%; }
-.topupProduct { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; }
-.topupAmount { position:absolute; top:40%; inset-inline:6%; display:grid; gap:2px; line-height:1.12; text-shadow:0 1px 3px #16102b70; }
-.topupAmount small { font-size:clamp(11px,3.4cqw,14px); }
-.topupAmount strong { font-size:clamp(18px,8cqw,34px); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-.topupAlias { position:absolute; bottom:4%; left:4%; max-width:65%; }
-.topupAlias .namePencil { display:block; min-width:44px; min-height:44px; padding:6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:white; text-shadow:0 1px 3px #16102b70; }
-.topupAlias svg { display:inline-block; vertical-align:middle; margin-right:4px; }
-.topupAlias button:focus-visible { outline:2px solid white; outline-offset:-3px; border-radius:8px; }
-
 @media (min-width: 768px) and (max-width: 1024px) {
   .balanceCard, .cardsPanel { max-width: 736px; }
 }
@@ -689,18 +643,20 @@
 }
 
 .balanceCard__amount { width:fit-content; margin-inline:auto; }
-.actionCircle { --accent:#5842dc; }
-.actionCircle:nth-child(2) { --accent:#087eb7; }
-.actionCircle:nth-child(3) { --accent:#9741da; }
-@media (hover:hover) and (min-width:768px) {
-  .actionCircle:is(:hover,:focus-visible) { color:var(--accent); }
+@media (min-width:768px) {
+  .actionCircle { min-width:74px; padding:0; }
+  .actionCircle__icon {
+    background:linear-gradient(135deg,#795eff,#5a43e7 50%,#4933c9);
+    background-size:180% 180%;
+    box-shadow:0 3px 7px #5741e51a;
+  }
+  .actionCircle:is(:hover,:focus-visible) { color:#5135ca; }
   .actionCircle:is(:hover,:focus-visible) .actionCircle__icon {
-    background-color:var(--accent);
-    transform:translateY(-3px);
-    box-shadow:0 7px 18px color-mix(in srgb,var(--accent) 30%,transparent);
+    background-position:100% 100%;
+    box-shadow:0 0 0 5px #6750ee14,0 5px 12px #583ad22b;
   }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .actionCircle { transition:color .25s; }
-  .actionCircle__icon { transition:background-color .28s,transform .25s,box-shadow .28s; }
+  .actionCircle { transition:color .2s; }
+  .actionCircle__icon { transition:background-position .24s,box-shadow .24s; }
 }
