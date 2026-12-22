@@ -154,6 +154,7 @@ export function izipay(
     const headers: Record<string, string> = {
       Authorization: 'Bearer ' + token,
     };
+    if (sandbox) headers['User-Agent'] = 'SurfCard-Izipay-Sandbox-Integration/1.0';
     if (raw) headers['Content-Type'] = 'application/json';
     if (key) headers['X-Idempotency-Key'] = key;
     if (secret) {

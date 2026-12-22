@@ -104,6 +104,8 @@ export function izipayTestNotice(...args: Delivery): Notice | null {
     kind === 'funding' && (type !== 'topup.completed' || data.topup_id !== undefined)
       ? identifier(data.topup_id)
       : undefined;
+  const netUsd = data.amount_on_card;
+  const masked = data.card_number_masked;
   const details = {
     ...noticeFields(type, data),
     kind,
@@ -113,6 +115,10 @@ export function izipayTestNotice(...args: Delivery): Notice | null {
       ? { transactionId: identifier(data.transaction_id) }
       : {}),
     ...(transferId === undefined ? {} : { transferId }),
+    ...(type === 'topup.completed' && typeof netUsd === 'number' &&
+      Number.isFinite(netUsd) && netUsd >= 0 ? { netUsd } : {}),
+    ...(type === 'card.issued' && typeof masked === 'string' &&
+      /^\d{0,8}[*X]{4,}\d{4}$/.test(masked) ? { last4: masked.slice(-4) } : {}),
   };
   return { id, type, details };
 }

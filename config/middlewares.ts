@@ -12,6 +12,7 @@ const config: Core.Config.Middlewares = [
   'strapi::query',
   'global::issuer-webhook',
   'strapi::body',
+  'global::izipay-staging-dashboard',
   'global::customer-security',
   'global::customer-email-code',
   'global::card-activation-mail',

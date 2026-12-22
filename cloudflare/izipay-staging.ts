@@ -1,4 +1,5 @@
 import { Container } from '@cloudflare/containers';
+import { stagingDashboard } from './izipay-dashboard';
 
 const webhookPath = '/api/issuer-webhooks/izipay/sandbox';
 const maxBodyBytes = 65_536;
@@ -16,7 +17,15 @@ const secretNames = [
 type StagingEnv = {
   IZIPAY_STAGING: DurableObjectNamespace<SurfIzipayStaging>;
   STAGING_PUBLIC_URL: string;
+  IZIPAY_DASHBOARD_ACCESS_KEY?: string;
+  IZIPAY_SANDBOX_KEY?: string;
+  IZIPAY_SANDBOX_SIGNING_SECRET?: string;
 } & Record<(typeof secretNames)[number], string>;
+
+const canRunDashboard = (env: StagingEnv) =>
+  /^izpk_test_[A-Za-z0-9_-]+$/.test(env.IZIPAY_SANDBOX_KEY ?? '') &&
+  /^izps_[A-Za-z0-9_-]+$/.test(env.IZIPAY_SANDBOX_SIGNING_SECRET ?? '') &&
+  /^[A-Za-z0-9_-]{43,100}$/.test(env.IZIPAY_DASHBOARD_ACCESS_KEY ?? '');
 
 function isStagingDatabase(value: string) {
   try {
@@ -65,13 +74,20 @@ export class SurfIzipayStaging extends Container<StagingEnv> {
     SURF_SEED_PRODUCTS: 'false',
     SURF_PROVIDER: 'izipay',
     SURF_PROVIDER_MODE: 'sandbox',
-    SURF_ISSUER_SANDBOX_COMMANDS: 'false',
+    SURF_ISSUER_SANDBOX_COMMANDS: String(canRunDashboard(this.env)),
+    SURF_SANDBOX_DAILY_LIMIT_CENTS: '10000',
     SURF_IZIPAY_GATEWAY_INBOX: 'false',
     SURF_IZIPAY_GATEWAY_REPORT: 'false',
     AMLBOT_ENABLED: 'false',
     DATABASE_CLIENT: 'postgres',
     DATABASE_SSL: 'true',
     ...Object.fromEntries(secretNames.map(name => [name, this.env[name]])),
+    ...(canRunDashboard(this.env) && {
+      SURF_IZIPAY_DASHBOARD_ENABLED: 'true',
+      IZIPAY_DASHBOARD_ACCESS_KEY: this.env.IZIPAY_DASHBOARD_ACCESS_KEY!,
+      IZIPAY_SANDBOX_KEY: this.env.IZIPAY_SANDBOX_KEY!,
+      IZIPAY_SANDBOX_SIGNING_SECRET: this.env.IZIPAY_SANDBOX_SIGNING_SECRET!,
+    }),
   };
 }
 
@@ -105,7 +121,13 @@ async function boundedBody(request: Request) {
 
 export default {
   async fetch(request: Request, env: StagingEnv): Promise<Response> {
-    if (new URL(request.url).pathname !== webhookPath) return response(404);
+    const path = new URL(request.url).pathname;
+    if (path !== webhookPath) {
+      if (!canRunDashboard(env)) return response(404);
+      if (!secretNames.every(name => env[name]?.trim()) || !isStagingDatabase(env.DATABASE_URL)) return response(503);
+      return stagingDashboard(request, env.STAGING_PUBLIC_URL, env.IZIPAY_DASHBOARD_ACCESS_KEY,
+        forward => env.IZIPAY_STAGING.getByName('izipay-staging').fetch(forward));
+    }
     if (request.method !== 'POST') return response(405);
     if (request.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/json') {
       return response(415);
@@ -136,6 +158,7 @@ export default {
       method: 'POST', headers, body,
     });
     const result = await env.IZIPAY_STAGING.getByName('izipay-staging').fetch(forward);
+    await result.body?.cancel();
     return response(result.status);
   },
 } satisfies ExportedHandler<StagingEnv>;

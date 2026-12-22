@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cards · Surf Card Sandbox</title>
+<style nonce="__NONCE__">
+:root{font:16px/1.5 system-ui,sans-serif;color:#13162a;background:#f6f7fb}
+*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid #e4e6f0}
+nav,main{max-width:980px;margin:auto;padding:18px 24px}nav{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+a{color:#4944bd;text-underline-offset:4px}nav strong{font-size:21px;color:#1b1744}
+main{padding-top:40px}h1{font-size:38px;letter-spacing:-.04em;margin:4px 0 8px}h2{font-size:21px;margin:0 0 16px}
+small,p{color:#545873}.label{margin:0;font-size:13px;font-weight:650;color:#5146b9}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:18px;margin:24px 0}
+section,.panel{background:#fff;border:1px solid #e4e6f0;border-radius:20px;padding:24px}.card{min-height:145px;background:linear-gradient(130deg,#d9e8ff,#efdeff);border-radius:16px;padding:16px;margin-bottom:16px;display:grid;align-content:space-between}
+input,select,button{font:inherit;border:1px solid #b9bbcc;border-radius:9px;padding:8px 11px}input,select{width:100%;margin:5px 0 14px}
+button{color:#fff;background:#4f43c6;border-color:#4f43c6;cursor:pointer;font-weight:600}button[disabled]{opacity:.5;cursor:default}
+.secondary{color:#4f43c6;background:#fff}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+#operations li{padding:10px 0;border-top:1px solid #e4e6f0;display:grid;gap:4px}ul{padding:0;list-style:none}code{overflow-wrap:anywhere}
+[role=alert]{color:#a2263c}.login{max-width:440px;margin:42px auto}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #5c55de;outline-offset:3px}
+</style>
+</head>
+<body>
+<header><nav aria-label="Dashboard"><strong>Surf Card</strong><a href="/dashboard/cards">Cards</a><a href="/dashboard/add-money">Add money</a><button type="button" class="secondary" id="logout" hidden>Sign out</button></nav></header>
+<main>
+<form id="login" class="panel login" hidden>
+  <p class="label">IZIPAY Sandbox</p><h1>Test dashboard</h1>
+  <label for="passcode">Dashboard access code</label>
+  <input id="passcode" type="password" maxlength="100" autocomplete="current-password" required>
+  <button>Sign in</button><p id="login-error" role="alert"></p>
+</form>
+<div id="dashboard" hidden>
+  <p class="label">IZIPAY Sandbox · Test USD</p>
+  <h1 id="page-title">Cards</h1>
+  <div class="grid">
+    <section aria-labelledby="issue-heading">
+      <h2 id="issue-heading">Get a new card</h2>
+      <div class="card"><strong>Surf Card</strong><small>Virtual Mastercard</small></div>
+      <form id="issue"><button>Issue test card</button></form>
+    </section>
+    <section aria-labelledby="fund-heading">
+      <h2 id="fund-heading">Add money</h2>
+      <form id="fund">
+        <label for="card">Test card</label><select required id="card"></select>
+        <label for="amount">Amount in test USD</label><input id="amount" type="number" min="5" max="100" step="0.01" value="10" required>
+        <button id="fund-button" disabled>Top up test card</button>
+      </form>
+    </section>
+  </div>
+  <section aria-labelledby="operations-heading">
+    <div class="row"><h2 id="operations-heading">Operations</h2><button class="secondary" id="refresh" type="button">Refresh</button></div>
+    <p id="status" role="status"></p><p id="error" role="alert"></p><ul id="operations"></ul>
+  </section>
+</div>
+</main>
+<script nonce="__NONCE__">
+const api = '/api/izipay-staging-dashboard';
+const sessionPath = '/dashboard/session';
+const signedIn = __SIGNED_IN__;
+const get = id => document.getElementById(id);
+const cards = get('card');
+const status = get('status');
+const message = get('error');
+let busy = false;
+let refreshing = false;
+let timer;
+let pollingUntil = Date.now() + 120000;
+let retry;
+get('page-title').textContent = location.pathname.endsWith('/add-money') ? 'Add money' : 'Cards';
+get('dashboard').hidden = !signedIn;
+get('login').hidden = signedIn;
+get('logout').hidden = !signedIn;
+async function post(path, value) {
+  return fetch(path, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(value) });
+}
+get('login').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  button.disabled = true;
+  try {
+    const response = await post(sessionPath, {passcode:get('passcode').value});
+    if (response.ok) location.reload();
+    else get('login-error').textContent = 'Check the dashboard access code.';
+  } catch {
+    get('login-error').textContent = 'Unable to reach the test dashboard.';
+  } finally { button.disabled = false; }
+});
+get('logout').addEventListener('click', async () => {
+  if ((await post(sessionPath, {logout:true})).ok) location.reload();
+});
+const money = cents => (cents / 100).toFixed(2) + ' test USD';
+const labels = {issued:'Issued',credited:'Credited',failed:'Failed',pending:'Waiting for webhook',review:'Awaiting issuer confirmation'};
+function render(items) {
+  const selected = cards.value;
+  const eligible = items.filter(item => item.operation === 'issue' && item.status === 'issued');
+  const placeholder = new Option(eligible.length ? 'Select a card' : 'Awaiting card issuance', '');
+  cards.replaceChildren(placeholder);
+  for (const card of eligible) {
+    cards.add(new Option(card.last4 ? 'Mastercard ••••' + card.last4 : 'Test card ' + card.cardId.slice(-6), card.cardId));
+  }
+  if (eligible.some(card => card.cardId === selected)) cards.value = selected;
+  else if (eligible.length === 1) cards.value = eligible[0].cardId;
+  get('fund-button').disabled = !cards.value || busy;
+  const names = new Map(eligible.map(card => [card.cardId, card.last4]));
+  get('operations').replaceChildren(...items.map(item => {
+    const row = document.createElement('li');
+    const text = document.createElement('strong');
+    const card = names.get(item.cardId);
+    text.textContent = (item.operation === 'issue' ? 'Card issuance' : 'Top-up') +
+      (card ? ' · ••••' + card : '') + ' · ' + labels[item.status];
+    row.append(text);
+    if (item.operation === 'fund' && item.grossCents != null) {
+      const amount = document.createElement('small');
+      amount.textContent = money(item.grossCents) + (item.netCents == null ? '' : ' · Credited ' + money(item.netCents));
+      row.append(amount);
+    }
+    if (item.event) {
+      const event = document.createElement('code');
+      event.textContent = item.event + ' · ' + item.eventId;
+      row.append(event);
+    }
+    return row;
+  }));
+}
+async function refresh() {
+  clearTimeout(timer);
+  if (refreshing) return;
+  refreshing = true;
+  let retryStatus;
+  try {
+    const response = await fetch(api, {cache:'no-store'});
+    if (response.status === 401) return location.reload();
+    if (!response.ok) throw new Error('The sandbox is starting or temporarily unavailable.');
+    const {items} = await response.json();
+    render(items);
+    status.textContent = items.length ? '' : 'No sandbox operations yet.';
+    retryStatus = items.some(item => item.status === 'pending' || item.status === 'review');
+  } catch (error) {
+    status.textContent = error.message;
+    retryStatus = true;
+  } finally {
+    refreshing = false;
+    if (retryStatus && !document.hidden && Date.now() < pollingUntil) timer = setTimeout(refresh, 3000);
+  }
+}
+async function submit(command) {
+  if (busy) return;
+  busy = true;
+  get('issue').querySelector('button').disabled = true;
+  get('fund-button').disabled = true;
+  message.textContent = '';
+  status.textContent = 'Submitting to IZIPAY…';
+  const fingerprint = JSON.stringify(command);
+  const operationId = retry?.fingerprint === fingerprint ? retry.operationId : crypto.randomUUID().replaceAll('-', '');
+  retry = {fingerprint, operationId};
+  try {
+    const response = await post(api, {...command, operationId});
+    if (response.status === 401) return location.reload();
+    if (!response.ok) {
+      const {message: text} = await response.json().catch(() => ({}));
+      throw new Error(text || 'Unable to confirm submission. Refresh operations before retrying.');
+    }
+    retry = undefined;
+    status.textContent = 'Waiting for webhook…';
+  } catch (error) { message.textContent = error.message; }
+  finally {
+    busy = false;
+    get('issue').querySelector('button').disabled = false;
+    get('fund-button').disabled = !cards.value;
+    pollingUntil = Date.now() + 120000;
+    await refresh();
+  }
+}
+get('refresh').addEventListener('click', () => { pollingUntil = Date.now() + 120000; void refresh(); });
+cards.addEventListener('change', () => { get('fund-button').disabled = !cards.value || busy; });
+get('issue').addEventListener('submit', event => { event.preventDefault(); void submit({op:'issue', product:'virtual-card'}); });
+get('fund').addEventListener('submit', event => {
+  event.preventDefault();
+  void submit({op:'fund', cardId:cards.value, grossCents:Math.round(Number(get('amount').value) * 100)});
+});
+if (signedIn) void refresh();
+</script>
+</body>
+</html>

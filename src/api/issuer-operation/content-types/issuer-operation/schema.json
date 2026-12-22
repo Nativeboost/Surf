@@ -8,6 +8,8 @@
     "operationKey": {"type":"string","required":true,"unique":true,"column":{"unique":true},"private":true},
     "targetLock": {"type":"string","unique":true,"column":{"unique":true},"private":true},
     "commandKind": {"type":"string","private":true},
+    "dashboard": {"type":"boolean","default":false,"private":true},
+    "dashboardCardLock": {"type":"string","unique":true,"column":{"unique":true},"private":true},
     "transferKey": {"type":"string","unique":true,"column":{"unique":true},"private":true},
     "sourceKey": {"type":"string","unique":true,"column":{"unique":true},"private":true},
     "bindingKey": {"type":"string","unique":true,"column":{"unique":true},"private":true},

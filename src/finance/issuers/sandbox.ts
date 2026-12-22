@@ -8,6 +8,7 @@ import {
   SandboxError,
 } from './journal';
 export { SandboxError } from './journal';
+export const dashboardActor = 'izipay-staging-dashboard';
 import { adapterFor, providerId, registration } from './registry';
 import { identifier, type Command, type Receipt } from './contract';
 import {
@@ -177,6 +178,8 @@ async function submit(
         provider,
         targetLock,
         commandKind: command.op,
+        ...(actor === dashboardActor && { dashboard: true }),
+        ...(actor === dashboardActor && command.op === 'fund' && { dashboardCardLock: targetLock }),
         ...(program && {
           programKey: program.programKey,
           sourceKey: incoming,
@@ -271,6 +274,9 @@ async function submit(
             409,
             'Another operation on this card needs reconciliation',
           );
+        if (actor === dashboardActor && targetLock &&
+          (await store.findOne({ where: { dashboardCardLock: targetLock } })))
+          throw new SandboxError(409, 'Wait for the previous top-up notification');
         throw error;
       }
     }
