@@ -1,0 +1,14 @@
+{
+  "$schema": "./cloudflare/node_modules/wrangler/config-schema.json",
+  "name": "surf-cards-izipay-flex-pilot",
+  "main": "cloudflare/izipay-flex-pilot.ts",
+  "compatibility_date": "2026-12-05",
+  "compatibility_flags": ["nodejs_compat", "fetch_redirect_error"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {"enabled": false},
+  "durable_objects": {
+    "bindings": [{"name": "FLEX_INBOX", "class_name": "FlexPilotInbox"}]
+  },
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["FlexPilotInbox"]}]
+}
