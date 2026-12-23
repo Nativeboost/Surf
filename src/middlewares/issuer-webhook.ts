@@ -1,21 +1,26 @@
 import type { Core } from '@strapi/strapi';
 import { maxNoticeBytes, receiveNotice } from '../finance/issuers/inbox';
-import { sandboxWebhook, gatewayWebhook } from '../finance/issuers/registry';
+import {
+  sandboxWebhook,
+  gatewayWebhook,
+  liveCardWebhook,
+} from '../finance/issuers/registry';
 
-// Both channels are passive. No payouts, balance changes or authorization
-// decisions may be made from an inbox event.
+// Inbox events are passive and never initiate financial operations.
+const channels = {
+  sandbox: sandboxWebhook,
+  gateway: gatewayWebhook,
+  live: liveCardWebhook,
+};
 const middleware: Core.MiddlewareFactory =
   (_config, { strapi }) =>
   async (ctx, next) => {
-    const match = /^\/api\/issuer-webhooks\/([^/]+)\/(sandbox|gateway)$/.exec(
+    const match = /^\/api\/issuer-webhooks\/([^/]+)\/(sandbox|gateway|live)$/.exec(
       ctx.path,
     );
     if (!match) return next();
     ctx.set('Cache-Control', 'no-store');
-    const channel =
-      match[2] === 'gateway'
-        ? gatewayWebhook(match[1])
-        : sandboxWebhook(match[1]);
+    const channel = channels[match[2] as keyof typeof channels](match[1]);
     if (!channel) {
       ctx.status = 404;
       return;

@@ -153,6 +153,7 @@ export function izipay(
     const raw = body === undefined ? undefined : JSON.stringify(body);
     const headers: Record<string, string> = {
       Authorization: 'Bearer ' + token,
+      'User-Agent': 'SurfCards-IZIPAY/1.0',
     };
     if (raw) headers['Content-Type'] = 'application/json';
     if (key) headers['X-Idempotency-Key'] = key;
@@ -171,6 +172,10 @@ export function izipay(
     requireValue(envelope.success === true);
     const data = record(envelope.data);
     requireValue(data.sandbox === undefined || data.sandbox === sandbox);
+    if (resource === 'balance' && data.account_balance != null) {
+      const marker = record(data.account_balance).sandbox;
+      requireValue(marker === undefined || marker === sandbox);
+    }
     return data;
   }
 

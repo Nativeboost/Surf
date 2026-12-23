@@ -57,6 +57,48 @@ The legacy adapter keeps SURF_PROVIDER_TOKEN for widgets and
 SURF_ISSUER_PILOT_TOKEN for details. No cross-provider fallback is permitted.
 The reporting mode does not change existing cardholder access.
 
+## New IZIPAY live account
+
+After IZIPAY approves live access, confirm that the selected account owns any
+existing live IZIPAY cards and pending operations that Surf expects to access.
+If there are records from another account, add account-specific routing before
+switching credentials. Keep the existing sandbox bindings and callback on
+their own deployment.
+
+1. In the approved backend environment, provision `IZIPAY_LIVE_KEY` and
+   `IZIPAY_LIVE_SIGNING_SECRET` from the new IZIPAY account. Use Worker secrets
+   with the Cloudflare Container deployment. Keep the
+   `IZIPAY_CARD_KEY` and `IZIPAY_CARD_SIGNING_SECRET` pair separate for
+   existing cardholder-details access. Use that pair only when it is needed.
+2. With `SURF_PROVIDER_MODE=live`, add `izipay` to
+   `SURF_REPORTING_ISSUERS` to allow a super-admin to read
+   `/surf-finance/v1/issuers/izipay/terms` and
+   `/surf-finance/v1/issuers/izipay/balance`. These only call `GET /balance`.
+   Compare the returned issuance prices, top-up rates and limits with the
+   agreed commercial terms, and confirm the eligible products and regions
+   with IZIPAY. Leave the existing product selectors in place.
+3. If live card events are needed for reconciliation, prepare an exact,
+   public HTTPS callback route for `POST /api/issuer-webhooks/izipay/live`
+   to this backend. Keep the CMS under Access and expose only the exact
+   callback on the intended API host. The route and the IZIPAY subscription
+   must be configured separately during rollout. Confirm the callback can
+   acknowledge a signed delivery within IZIPAY's 15-second timeout.
+4. Subscribe the approved live account to `card.paid`, `card.issued`,
+   `card.failed`, `card.transaction`, `topup.paid`, `topup.completed` and
+   `topup.failed`. Provision the callback's dedicated
+   `IZIPAY_LIVE_CARD_WEBHOOK_SECRET` and enable
+   `SURF_IZIPAY_LIVE_CARD_INBOX=true` only for that backend. The endpoint
+   returns 404 unless opt-in, live mode and the dedicated secret are present.
+   Verify delivery in **Settings → Вебхуки эмитента → Карты · Live**.
+
+The live card inbox stores verified evidence and rejects sandbox events.
+It does not issue cards, activate orders, update balances or move funds.
+SSL, signature and event validation still apply when replaying a delivery.
+To pause reception, turn off `SURF_IZIPAY_LIVE_CARD_INBOX` and disable that
+subscription in IZIPAY. Live issuance and top-ups need a separate rollout
+with asynchronous status handling, idempotency, ledger reconciliation and
+product approval.
+
 ## Test path
 
 1. Run `npm run build`, `node --test tests/finance-check.cjs`,

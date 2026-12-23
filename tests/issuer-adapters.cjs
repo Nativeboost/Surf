@@ -63,6 +63,38 @@ test('product routes and legacy card IDs remain isolated across provider changes
   assert.equal(adapterFor('izipay', 'live').submitTest, undefined);
 });
 
+test('IZIPAY live reporting uses the live credential and refuses a nested sandbox marker', async (t) => {
+  config(t, {
+    IZIPAY_LIVE_KEY: 'izpk_live_fixture',
+    IZIPAY_LIVE_SIGNING_SECRET: 'live-signing-fixture',
+  });
+  let sandbox = true;
+  const request = t.mock.method(global, 'fetch', async (url, opts) => {
+    assert.equal(url, base + 'balance');
+    assert.equal(opts.method, 'GET');
+    assert.equal(opts.headers.Authorization, 'Bearer izpk_live_fixture');
+    assert.equal(opts.headers['User-Agent'], 'SurfCards-IZIPAY/1.0');
+    assert.equal(
+      opts.headers['X-Signature'],
+      createHmac('sha256', 'live-signing-fixture')
+        .update([opts.headers['X-Timestamp'], 'GET', '/api/v1/balance', ''].join('\n'))
+        .digest('hex'),
+    );
+    return ok({
+      account_balance: { balance_usd: 20.25, sandbox },
+      cards_stats: { issued: 0 },
+    });
+  });
+  const adapter = adapterFor('izipay', 'live');
+  await assert.rejects(adapter.balance(), /Invalid issuer response/);
+  sandbox = false;
+  assert.equal((await adapter.balance()).balance, 20.25);
+  assert.equal(adapter.submitTest, undefined);
+  process.env.IZIPAY_LIVE_KEY = 'izpk_test_wrong_environment';
+  await assert.rejects(adapter.balance(), /Missing or mismatched IZIPAY credential/);
+  assert.equal(request.mock.callCount(), 2);
+});
+
 test('IZIPAY reporting signs the actual query, strips secrets and preserves UTC and signed amounts', async (t) => {
   config(t);
   const request = t.mock.method(global, 'fetch', async (url, opts) => {

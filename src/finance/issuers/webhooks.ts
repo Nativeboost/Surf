@@ -3,10 +3,11 @@ import type { Core } from '@strapi/strapi';
 import type { Context } from 'koa';
 import { errors } from '@strapi/utils';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { gatewayWebhook, sandboxWebhook } from './registry';
+import { gatewayWebhook, sandboxWebhook, liveCardWebhook } from './registry';
 import {
   gatewayEvents,
   izipayGatewayNotice,
+  liveCardEvents,
   sandboxEvents,
 } from './izipay-notice';
 import { receiveNotice } from './inbox';
@@ -14,7 +15,12 @@ import { issuerCatalog } from './reports';
 import { gatewayBalance } from './izipay';
 
 const uid = 'api::webhook-event.webhook-event';
-const namespaces = ['izipay-gateway', 'izipay-sandbox', 'izipay-local'];
+const namespaces = [
+  'izipay-gateway',
+  'izipay-sandbox',
+  'izipay-local',
+  'izipay-live-card',
+];
 
 // A Content Manager edit must not create, replace or delete verified evidence.
 export function protectIssuerEvents(app: Core.Strapi) {
@@ -75,7 +81,7 @@ export async function webhookOverview(app: Core.Strapi) {
   } catch {
     /* Invalid report configuration must not prevent inbox inspection. */
   }
-  const [gateway, sandbox, local] = await Promise.all(
+  const [gateway, sandbox, local, live] = await Promise.all(
     namespaces.map((n) => recent(app, n)),
   );
   return {
@@ -88,6 +94,11 @@ export async function webhookOverview(app: Core.Strapi) {
       enabled: !!sandboxWebhook('izipay'),
       events: sandboxEvents,
       rows: sandbox,
+    },
+    live: {
+      enabled: !!liveCardWebhook('izipay'),
+      events: liveCardEvents,
+      rows: live,
     },
     local: { rows: local },
     canReadBalance,

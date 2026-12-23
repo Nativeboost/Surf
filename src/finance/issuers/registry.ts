@@ -1,4 +1,4 @@
-import { izipayGatewayNotice } from './izipay-notice';
+import { izipayGatewayNotice, izipayLiveCardNotice } from './izipay-notice';
 import {
   identifier,
   requireValue,
@@ -113,9 +113,25 @@ export function gatewayWebhook(issuer: string) {
   if (
     issuer !== 'izipay' ||
     process.env.SURF_IZIPAY_GATEWAY_INBOX !== 'true' ||
-    !secret?.trim() ||
-    secret !== secret.trim() ||
-    [
+    !dedicatedWebhookSecret(secret, process.env.IZIPAY_LIVE_CARD_WEBHOOK_SECRET)
+  )
+    return null;
+  return {
+    namespace: 'izipay-gateway',
+    verify: (raw: Buffer, header: (name: string) => string) =>
+      izipayGatewayNotice(raw, header, secret),
+  };
+}
+
+function dedicatedWebhookSecret(
+  secret: string | undefined,
+  otherLiveWebhookSecret: string | undefined,
+): secret is string {
+  return (
+    !!secret?.trim() &&
+    secret === secret.trim() &&
+    ![
+      otherLiveWebhookSecret,
       process.env.IZIPAY_SANDBOX_WEBHOOK_SECRET,
       process.env.IZIPAY_LIVE_SIGNING_SECRET,
       process.env.IZIPAY_SANDBOX_SIGNING_SECRET,
@@ -124,12 +140,22 @@ export function gatewayWebhook(issuer: string) {
       process.env.IZIPAY_CARD_KEY,
       process.env.IZIPAY_SANDBOX_KEY,
     ].includes(secret)
+  );
+}
+
+export function liveCardWebhook(issuer: string) {
+  const secret = process.env.IZIPAY_LIVE_CARD_WEBHOOK_SECRET;
+  if (
+    issuer !== 'izipay' ||
+    process.env.SURF_PROVIDER_MODE !== 'live' ||
+    process.env.SURF_IZIPAY_LIVE_CARD_INBOX !== 'true' ||
+    !dedicatedWebhookSecret(secret, process.env.IZIPAY_GATEWAY_WEBHOOK_SECRET)
   )
     return null;
   return {
-    namespace: 'izipay-gateway',
+    namespace: 'izipay-live-card',
     verify: (raw: Buffer, header: (name: string) => string) =>
-      izipayGatewayNotice(raw, header, secret),
+      izipayLiveCardNotice(raw, header, secret),
   };
 }
 

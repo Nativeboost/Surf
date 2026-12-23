@@ -14,9 +14,7 @@ export const gatewayEvents = [
   'payout.completed',
   'payout.failed',
 ];
-export const sandboxEvents = [
-  'balance.credited',
-  'card.returned',
+export const liveCardEvents = [
   'card.paid',
   'card.issued',
   'card.failed',
@@ -24,6 +22,11 @@ export const sandboxEvents = [
   'topup.completed',
   'topup.paid',
   'topup.failed',
+];
+export const sandboxEvents = [
+  'balance.credited',
+  'card.returned',
+  ...liveCardEvents,
 ];
 
 // The timestamp header alone is untrusted. Compare against the signed created
@@ -81,7 +84,8 @@ export function izipayGatewayNotice(...args: Delivery): Notice | null {
 }
 
 export function izipayTestNotice(...args: Delivery): Notice | null {
-  const { id, type, created, data } = signedEnvelope(...args);
+  const envelope = signedEnvelope(...args);
+  const { id, type, created, data } = envelope;
   requireValue(data.sandbox === true);
   if (!sandboxEvents.includes(type)) return null; // Never persist OTPs.
   if (type === 'balance.credited')
@@ -90,6 +94,24 @@ export function izipayTestNotice(...args: Delivery): Notice | null {
       type,
       details: { kind: 'deposit', created, ...noticeFields(type, data) },
     };
+  return cardNotice(envelope);
+}
+
+export function izipayLiveCardNotice(...args: Delivery): Notice | null {
+  const envelope = signedEnvelope(...args);
+  const { type, data } = envelope;
+  requireValue(data.sandbox === undefined || data.sandbox === false);
+  if (!liveCardEvents.includes(type)) return null;
+  requireValue(!identifier(data.card_id).startsWith('card_test_'));
+  return cardNotice(envelope);
+}
+
+function cardNotice({
+  id,
+  type,
+  created,
+  data,
+}: ReturnType<typeof signedEnvelope>): Notice {
   const kind =
     type === 'card.returned'
       ? 'return'

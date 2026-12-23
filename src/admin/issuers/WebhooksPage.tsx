@@ -74,6 +74,7 @@ const api = '/surf-finance/issuer-webhooks';
 const channels = {
   gateway: 'Платёжный шлюз',
   sandbox: 'Карты · Sandbox',
+  live: 'Карты · Live',
   local: 'Локальный тест',
 };
 const usd = new Intl.NumberFormat('en-US', {
@@ -204,7 +205,7 @@ export default function WebhooksPage() {
         {info && (
           <>
             <div className="wh-channels">
-              {(['gateway', 'sandbox'] as const).map((key) => (
+              {(['gateway', 'sandbox', 'live'] as const).map((key) => (
                 <section className="im-panel" key={key}>
                   <div className="im-row">
                     <h2>{channels[key]}</h2>
@@ -225,11 +226,13 @@ export default function WebhooksPage() {
                       Шлюз доступен только в боевой среде. Настройка на этой
                       странице не создаёт подписку у эмитента.
                     </p>
-                  ) : (
+                  ) : key === 'sandbox' ? (
                     <p>
                       Только события с тестовой меткой. Коды подтверждения не
                       сохраняются.
                     </p>
+                  ) : (
+                    <p>Подписанные события по боевым картам для сверки.</p>
                   )}
                 </section>
               ))}

@@ -4,11 +4,13 @@ const { createHmac, randomBytes } = require('node:crypto');
 module.exports = async ({ app, base, original, post, headers, editor }) => {
   const admin = '/surf-finance/issuer-webhooks';
   const endpoint = '/api/issuer-webhooks/izipay/gateway';
+  const liveEndpoint = '/api/issuer-webhooks/izipay/live';
   const report = '/surf-finance/v1/issuers/izipay/gatewayBalance';
   const read = (path) => original(base + path, { headers });
   const uid = 'api::webhook-event.webhook-event';
   const events = app.db.query(uid);
   const secret = randomBytes(24).toString('hex');
+  const liveSecret = randomBytes(24).toString('hex');
   const setting = {
     SURF_PROVIDER_MODE: 'live',
     SURF_PROVIDER: 'izipay',
@@ -17,6 +19,8 @@ module.exports = async ({ app, base, original, post, headers, editor }) => {
     SURF_IZIPAY_GATEWAY_INBOX: 'false',
     IZIPAY_GATEWAY_WEBHOOK_SECRET: secret,
     IZIPAY_SANDBOX_WEBHOOK_SECRET: 'sandbox-only',
+    SURF_IZIPAY_LIVE_CARD_INBOX: 'false',
+    IZIPAY_LIVE_CARD_WEBHOOK_SECRET: liveSecret,
   };
   const saved = Object.fromEntries(
     Object.keys(setting).map((k) => [k, process.env[k]]),
@@ -64,9 +68,10 @@ module.exports = async ({ app, base, original, post, headers, editor }) => {
       extra = {},
       raw = JSON.stringify(event, null, 2),
       signed = raw,
+      path = endpoint,
     } = {},
   ) =>
-    original(base + endpoint, {
+    original(base + path, {
       method: 'POST',
       body: raw,
       headers: {
@@ -101,6 +106,65 @@ module.exports = async ({ app, base, original, post, headers, editor }) => {
       400,
     );
     assert.equal((await deliver(payment)).status, 404);
+    const issued = {
+      id: 'evt_card_test_receipt',
+      type: 'card.issued',
+      created: payment.created,
+      data: {
+        card_id: 'card_fixture',
+        cardholder_email: 'private@example.test',
+        cvv: 'private',
+        last4: '1234',
+      },
+    };
+    const deliverLive = (event, key = liveSecret) =>
+      deliver(event, { key, path: liveEndpoint });
+    assert.equal((await deliverLive(issued)).status, 404);
+    process.env.SURF_IZIPAY_LIVE_CARD_INBOX = 'true';
+    process.env.SURF_PROVIDER_MODE = 'sandbox';
+    assert.equal((await deliverLive(issued)).status, 404);
+    process.env.SURF_PROVIDER_MODE = 'live';
+    process.env.IZIPAY_LIVE_CARD_WEBHOOK_SECRET = 'sandbox-only';
+    assert.equal((await deliverLive(issued, 'sandbox-only')).status, 404);
+    process.env.IZIPAY_LIVE_CARD_WEBHOOK_SECRET = liveSecret;
+    assert.equal((await deliverLive(issued, secret)).status, 401);
+    assert.equal(
+      (await deliverLive({ ...issued, data: { ...issued.data, sandbox: true } })).status,
+      401,
+    );
+    assert.equal(
+      (await deliverLive({ ...issued, data: { card_id: 'card_test_fixture' } })).status,
+      401,
+    );
+    assert.equal((await deliverLive({ ...issued, type: 'card.otp' })).status, 204);
+    assert.equal((await deliverLive(issued)).status, 204);
+    assert.equal((await deliverLive(issued)).status, 204);
+    assert.equal(
+      (await deliverLive({ ...issued, data: { ...issued.data, last4: '2345' } })).status,
+      409,
+    );
+    for (const [id, type, data] of [
+      ['evt_topup_live', 'topup.completed', { topup_id: 'BAL_fixture', amount_usd: 10 }],
+      ['evt_tx_live', 'card.transaction', { transaction_id: 'tx_fixture', currency: 'USD', amount: 1 }],
+    ]) {
+      assert.equal(
+        (await deliverLive({
+          ...issued,
+          id,
+          type,
+          data: { ...data, card_id: issued.data.card_id },
+        })).status,
+        204,
+      );
+    }
+    const liveOverview = (await (await read(admin)).json()).live;
+    assert.equal(liveOverview.enabled, true);
+    assert.deepEqual(
+      liveOverview.rows.map(row => row.type).sort(),
+      ['card.issued', 'card.transaction', 'topup.completed'],
+    );
+    const liveRows = await events.findMany({ where: { provider: 'izipay-live-card' } });
+    assert(!JSON.stringify(liveRows.map(row => row.issuerNotice)).includes('private'));
     assert.equal((await read(report)).status, 422);
     const simulation = await post(
       admin + '/simulate',
