@@ -77,7 +77,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   function planFor(card) {
     const name = card.productName ?? card.name;
     let slug = card.slug;
-    if (!slug && (name === 'Virtual Card' || name === 'Flex')) slug = 'virtual-card';
+    if (!slug && (name === 'Virtual Card' || name === 'Flex' || name === 'Flex+')) slug = 'virtual-card';
     if (!slug && name === 'Apple & Google Pay') slug = 'apple-google-pay';
     return cardOptions.find(plan => slug ? plan.slug === slug : plan.title === name) ?? {slug, title:name};
   }
@@ -413,6 +413,23 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     return account?.liveCards?.length ? h('section',{className:H.cardsPanel,'aria-label':'My cards'},h('h2',{className:H.cardsPanel__title},'My cards'),
       account.liveCards.map(card=>h(IssuedCard,{key:user.id+'/'+card.reference,React,card,title:planFor(card).title,api,styles:C}))) : null;
   }
+  function flexPilot() {
+    const state = account?.flexPilot?.state;
+    if (!state || state === 'issued') return null;
+    const refresh = onAccountChanged ?? retry;
+    if (state === 'available') return area('Flex+ pilot',
+      h('p',null,'One real Online Card from IZIPAY. Your issuance fee is $0.00.'),
+      act('Issue one Flex+ card',async()=>{
+        await api('flex-pilot-issue',{confirm:true,product:'virtual-card',quantity:1,customerCents:0});
+        refresh();
+        go(shop);
+      },clsBtn));
+    if (state === 'pending') return area('Flex+ pilot',
+      h('p',{role:'status'},'Waiting for IZIPAY to confirm the card.'),
+      act('Refresh card status',async()=>{ await api('flex-pilot-status'); refresh(); }));
+    return area('Flex+ pilot',h('p',{role:'status'},state === 'failed'
+      ? 'IZIPAY reported that issuance failed.' : 'The issuer result needs review.'));
+  }
   function home() {
     const cards=account.cards;
     const balance = currency(account.balanceCents);
@@ -542,6 +559,11 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       header('Choose your card quantity'),
       h('p',{role:'alert'},'Choose a whole number of cards from 1 to 100.'),
       link('Back to card plans',shop+'?step=plans',C.backBtn));
+    if (!invoiceId && buy === 'virtual-card' && account.flexPilot?.state === 'available') {
+      return h(React.Fragment,null,header('Flex+ Online Card'),
+        quantity === 1 ? flexPilot() : h('p',{role:'alert'},'This pilot is available for one card.'),
+        link('Back to cards',shop,C.backBtn));
+    }
     const liveProduct = account.liveTronPilot && Object.hasOwn(account.livePrices ?? {}, buy);
     if (!invoiceId && liveProduct && quantity !== 1) return h(React.Fragment,null,
       header('Order one card at a time'),h('p',null,'Each card has its own payment address.'),
@@ -615,10 +637,14 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   if (page==='cards' && query.get('test')==='nile' && loc.hash) return h(Catalog);
   if (page==='cards' && !funding && !invoiceId && !buy) {
     const owned = account?.cards.length ? cardList(account.cards,true) : null;
-    const catalog = account?.catalog.map(p=>({...p,priceUsd:account.livePrices?.[p.slug] ?? p.priceUsd}));
+    const catalog = account?.catalog.map(p=>
+      p.slug === 'virtual-card' && account.flexPilot?.state === 'available'
+        ? {...p,priceUsd:0,flexPilot:true}
+        : {...p,priceUsd:account.livePrices?.[p.slug] ?? p.priceUsd});
     return h(Catalog,{catalog,accountFooter:h('div',{'data-surf-owned':true},
       error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       fundingNotice,
+      account?.flexPilot?.state !== 'available' && flexPilot(),
       account?.livePurchases?.length > 0 && area('Live payment invoices',account.livePurchases.map(p =>
         h('p',{key:p.reference},link(planFor(p).title+' · '+currency(p.totalCents)+' USDT · '+(['confirmed','received'].includes(p.paymentState)?'Payment received':p.paymentState),
           shop+'?invoice='+encodeURIComponent(p.reference),C.changeMethodBtn)))),

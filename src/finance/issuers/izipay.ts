@@ -9,6 +9,7 @@ import {
   requireValue,
   requisites,
   text,
+  type Binding,
   type IssuerAdapter,
   type IssuerTerms,
   type GatewayBalance,
@@ -117,16 +118,7 @@ function funding(
 
 // Keys, not a base URL override, select the environment. Never forward a bearer
 // token to an alternative host or follow a provider redirect.
-export function izipay(
-  mode: Mode,
-  scope: 'admin' | 'customer' = 'admin',
-): IssuerAdapter {
-  const sandbox = mode === 'sandbox';
-  const prefix = sandbox
-    ? 'IZIPAY_SANDBOX'
-    : scope === 'customer'
-      ? 'IZIPAY_CARD'
-      : 'IZIPAY_LIVE';
+function connection(prefix: string, sandbox: boolean, allowBalanceIssue = false) {
   const credential = () => {
     const token = process.env[prefix + '_KEY'];
     if (
@@ -148,12 +140,14 @@ export function izipay(
   ) {
     const token = apiKey();
     const secret = process.env[prefix + '_SIGNING_SECRET'];
-    if (body && !sandbox) throw new Error('Live commands disabled');
+    if (body && !sandbox && !(allowBalanceIssue && resource === 'cards/issue'))
+      throw new Error('Live commands disabled');
     const path = '/api/v1/' + resource;
     const raw = body === undefined ? undefined : JSON.stringify(body);
     const headers: Record<string, string> = {
       Authorization: 'Bearer ' + token,
     };
+    if (allowBalanceIssue) headers['User-Agent'] = 'SurfCards-IZIPAY/1.0';
     if (raw) headers['Content-Type'] = 'application/json';
     if (key) headers['X-Idempotency-Key'] = key;
     if (secret) {
@@ -173,6 +167,89 @@ export function izipay(
     requireValue(data.sandbox === undefined || data.sandbox === sandbox);
     return data;
   }
+  return { credential, apiKey, call };
+}
+
+function checkedCard(data: Record<string, unknown>, binding: Binding) {
+  requireValue(data.card_id === binding.id && data.client_card_ref === binding.reference &&
+    data.issue_status === 'issued' && data.payment_status === 'paid');
+  const card = record(data.card);
+  requireValue(card.last4 === binding.last4 && card.brand === binding.network &&
+    typeof card.is_frozen === 'boolean');
+  return {
+    status: card.is_frozen ? 'frozen' as const : 'active' as const,
+    async reveal() {
+      requireValue(card.is_frozen === false &&
+        /^(0?[1-9]|1[012])$/.test(String(card.exp_month)) &&
+        /^\d{4}$/.test(String(card.exp_year)));
+      return requisites(binding, card.number, card.cvv, Number(card.exp_month), Number(card.exp_year));
+    },
+  };
+}
+
+export function izipayFlexPilot() {
+  const { credential, call } = connection('IZIPAY_FLEX_PILOT', false, true);
+  return {
+    configured: () => Boolean(credential()),
+    async canIssue(expectedFeeCents: number) {
+      const data = await call('balance');
+      const terms = accountTerms(data);
+      const fee = terms.products.find(row => row.product === 'virtual-card')?.issueCents;
+      return fee === expectedFeeCents && cents(record(data.account_balance).balance_usd) >= fee &&
+        (terms.cardsPerDay === null || terms.cardsPerDay === 0 ||
+          (terms.issuedToday !== null && terms.issuedToday < terms.cardsPerDay));
+    },
+    async issue(email: string, reference: string) {
+      const data = await call('cards/issue', {
+        cardholder_email: email,
+        client_card_ref: identifier(reference),
+        card_type: cardTypes['virtual-card'],
+        pay_currency: 'balance',
+      }, reference);
+      requireValue(data.client_card_ref === reference && data.funded_from === 'balance' &&
+        ['issued', 'paid_pending_issue'].includes(text(data.issue_status)));
+      return { id: identifier(data.card_id), feeCents: cents(data.price_paid_usd) };
+    },
+    async find(reference: string, email: string, id?: string) {
+      let cardId = id;
+      if (!cardId) {
+        const data = await call('cards?limit=100');
+        requireValue(Array.isArray(data.cards) && data.cards.length <= 100);
+        const matches = data.cards.map(record).filter(row => row.client_card_ref === reference);
+        if (!matches.length) return null;
+        requireValue(matches.length === 1 && matches[0].cardholder_email === email);
+        cardId = identifier(matches[0].card_id);
+      }
+      const row = await call('cards/' + identifier(cardId));
+      requireValue(row.card_id === cardId && row.client_card_ref === reference && row.cardholder_email === email);
+      if (row.issue_status === 'failed') return { id: cardId, state: 'failed' as const };
+      if (row.issue_status === 'paid_pending_issue') return { id: cardId, state: 'pending' as const };
+      const card = record(row.card);
+      requireValue(row.issue_status === 'issued' && row.payment_status === 'paid' &&
+        /^\d{4}$/.test(text(card.last4)) && card.brand === 'mastercard' && typeof card.is_frozen === 'boolean');
+      return {
+        id: cardId, state: 'issued' as const, last4: text(card.last4),
+        frozen: card.is_frozen, feeCents: cents(row.price_paid_usd),
+      };
+    },
+    async inspect(binding: Binding) {
+      const data = await call('cards/' + identifier(binding.id));
+      return checkedCard(data, binding);
+    },
+  };
+}
+
+export function izipay(
+  mode: Mode,
+  scope: 'admin' | 'customer' = 'admin',
+): IssuerAdapter {
+  const sandbox = mode === 'sandbox';
+  const prefix = sandbox
+    ? 'IZIPAY_SANDBOX'
+    : scope === 'customer'
+      ? 'IZIPAY_CARD'
+      : 'IZIPAY_LIVE';
+  const { credential, apiKey, call } = connection(prefix, sandbox);
 
   const adapter: IssuerAdapter = {
     id: 'izipay',
@@ -240,35 +317,7 @@ export function izipay(
     async inspect(binding) {
       requireValue(scope === 'customer' && !sandbox);
       const data = await call('cards/' + identifier(binding.id));
-      requireValue(
-        data.card_id === binding.id &&
-          data.client_card_ref === binding.reference &&
-          data.issue_status === 'issued' &&
-          data.payment_status === 'paid',
-      );
-      const card = record(data.card);
-      requireValue(
-        card.last4 === binding.last4 &&
-          card.brand === binding.network &&
-          typeof card.is_frozen === 'boolean',
-      );
-      return {
-        status: card.is_frozen ? 'frozen' : 'active',
-        async reveal() {
-          requireValue(
-            card.is_frozen === false &&
-              /^(0?[1-9]|1[012])$/.test(String(card.exp_month)) &&
-              /^\d{4}$/.test(String(card.exp_year)),
-          );
-          return requisites(
-            binding,
-            card.number,
-            card.cvv,
-            Number(card.exp_month),
-            Number(card.exp_year),
-          );
-        },
-      };
+      return checkedCard(data, binding);
     },
     async fundingStatus(cardId, transferId) {
       const data = await call('topups/' + identifier(transferId));

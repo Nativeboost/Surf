@@ -46,6 +46,8 @@ export const portfolioApi = createApi({
           balanceCents, lastFundingReference,
           ...(Array.isArray(data.liveCards) ? {liveCards:data.liveCards.map(({reference,productName,last4,network,status,providerMode,origin,cardId}) => ({reference,productName,last4,network,status,providerMode,origin,cardId}))} : {}),
           ...(data.liveTronPilot === true ? { liveTronPilot:true, livePrices:data.livePrices || {}} : {}),
+          ...(['available', 'pending', 'issued', 'failed', 'review'].includes(data.flexPilot?.state)
+            ? { flexPilot: { state: data.flexPilot.state } } : {}),
           ...(Array.isArray(data.livePurchases) ? {livePurchases:(data.livePurchases || []).map(({reference, productName, totalCents, paymentState}) =>
               ({reference, productName, totalCents, paymentState})) } : {}),
         } }
