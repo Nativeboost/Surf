@@ -118,6 +118,12 @@ export class SurfStrapi extends Container {
     ...(env.IZIPAY_LIVE_SIGNING_SECRET ? { IZIPAY_LIVE_SIGNING_SECRET: env.IZIPAY_LIVE_SIGNING_SECRET } : {}),
     ...(env.IZIPAY_CARD_KEY ? { IZIPAY_CARD_KEY: env.IZIPAY_CARD_KEY } : {}),
     ...(env.IZIPAY_CARD_SIGNING_SECRET ? { IZIPAY_CARD_SIGNING_SECRET: env.IZIPAY_CARD_SIGNING_SECRET } : {}),
+    ...(env.IZIPAY_FLEX_PILOT_KEY ? {
+      IZIPAY_FLEX_PILOT_KEY: env.IZIPAY_FLEX_PILOT_KEY,
+      IZIPAY_FLEX_PILOT_SIGNING_SECRET: env.IZIPAY_FLEX_PILOT_SIGNING_SECRET ?? '',
+      SURF_FLEX_PILOT_EMAIL: env.SURF_FLEX_PILOT_EMAIL ?? '',
+      SURF_FLEX_PILOT_OPEN: env.SURF_FLEX_PILOT_OPEN ?? '',
+    } : {}),
     SURF_PROVIDER_MODE: env.SURF_PROVIDER_MODE || "demo",
     ...(env.SURF_PROVIDER_TOKEN ? { SURF_PROVIDER_TOKEN: env.SURF_PROVIDER_TOKEN } : {}),
     ...(env.TATUM_TESTNET_API_KEY ? { TATUM_TESTNET_API_KEY: env.TATUM_TESTNET_API_KEY } : {}),
@@ -253,13 +259,14 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
 async function accountInvoiceApi(request:Request, env:SurfEnv, action:string) {
   const headers={'Cache-Control':'private, no-store','Content-Type':'application/json'};
   const fail=(status:number)=>Response.json({status},{status,headers});
-  if (!['list','view','create','live-tron','activate','test-card-details','nile','simulate','portfolio','fund','card-name','card-status','card-code','card-details'].includes(action)) return fail(404);
+  const flexPilotAction = action === 'flex-pilot-issue' || action === 'flex-pilot-status';
+  if (!flexPilotAction && !['list','view','create','live-tron','activate','test-card-details','nile','simulate','portfolio','fund','card-name','card-status','card-code','card-details'].includes(action)) return fail(404);
   if (request.method!=='POST') return fail(405);
   if (request.headers.get('Origin')!=='https://surf.cards') return fail(403);
   if (request.headers.get('Content-Type')?.split(';')[0]!=='application/json') return fail(415);
   const authorization=request.headers.get('Authorization') || '';
   if (!/^Bearer [A-Za-z0-9_.-]{16,4096}$/.test(authorization)) return fail(401);
-  const limiter=['create','live-tron','activate','test-card-details','nile','simulate','fund','card-name','card-status','card-code','card-details'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
+  const limiter=flexPilotAction || ['create','live-tron','activate','test-card-details','nile','simulate','fund','card-name','card-status','card-code','card-details'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
   const ip=request.headers.get('CF-Connecting-IP');
   if (!ip || !(await limiter.limit({key:'account-invoice:'+ip})).success) return fail(429);
   const body=await boundedText(request,1024);
