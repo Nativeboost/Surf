@@ -88,9 +88,9 @@ In Продажи карт select **TRON Nile · тестовый USDT чере�
 
 Open the customer link and use only faucet USDT on TRON Nile. The faucet lists the test token at https://nileex.io/join/getJoinPage. A Cloudflare Cron Trigger runs every two minutes. A Durable Object wakes Strapi when there are pending invoices. PostgreSQL retains the next block to scan across restarts. The monitor compares the token, destination, exact amount and inclusion time and validates the finalized receipt. A valid receipt sets the test card to Active once. A failed RPC request preserves the cursor for retry. Scanning continues after the displayed deadline until all blocks in the payment window have finalized.
 
-## Mainnet card purchases and test activation
+## Paid Flex+ card issuance
 
-Surf accepts a real USDT payment in TRON mainnet. Each signed-in buyer receives a different address for each card order. There is no individual pilot enrolment. Orders use the live price in **Card Product → Pilot Price USD** (initially 1.00 for Virtual Card and Apple & Google Pay). Existing invoices retain their quoted amount.
+New paid Flex+ orders use the regular card catalog price and one dedicated TRON mainnet USDT address per order. The order stores the authenticated buyer, quoted price, issuer fee cap, receiving account and treasury. Only one order per buyer can remain open at a time. Older purchases and issued cards remain available in the account history.
 
 ### Configure the receiving wallet in Strapi
 
@@ -100,16 +100,15 @@ Surf accepts a real USDT payment in TRON mainnet. Each signed-in buyer receives 
 4. Set the protected Worker secret `SURF_TRONGRID_KEY` for chain reads. The worker deploy requires the CMS container and frontend. The receiving wallet is shared by the storefront. Each purchase gets a unique BIP44 external child on TRON. The extended public key and treasury address stay server-side.
 5. The offline alternative uses `node scripts/tron-receiving-account.cjs create /offline/receiving.json` and `verify` on the encrypted backup. Set `SURF_TRON_ACCOUNT_XPUB` and `SURF_TRON_TREASURY_ADDRESS` for an externally managed receiving account. For server-side collection of account zero, configure `SURF_TRON_RECEIVING_KEYSTORE` (base64 of this keystore), `SURF_TRON_KEYSTORE_PASSWORD`, and `SURF_TRON_FEE_LIMIT_SUN`. All secret inputs belong in protected configuration.
 
-### Verify the 1 USDT purchase
+### Confirm payment and issue the card
 
-Choose one card and pay the displayed amount to the address on the invoice. The worker checks the successful solid receipt, official USDT contract, exact amount, receiver and payment window. Strapi records the incoming transaction and shows **Получено на адрес заказа**. For automatic collection Surf must activate the child TRON address and cover the transaction with TRX or sufficient delegated resources. The admin view identifies addresses waiting for gas. The service signs only the order amount to its registered treasury, commits the transaction hash before broadcasting and reuses the same signed bytes on retry. Operators using external collection transfer the exact received token amount from that child to the saved treasury. Keep the invoice index for wallet recovery.
+1. Tatum supplies the finalized mainnet receipts. Strapi verifies a successful transfer of the exact official USDT amount to the order address within the payment window. The order stores the transaction hash and transfer index, then requires a clear AML result bound to that exact receipt.
+2. Automatic collection sends the verified amount to the saved treasury after AML clears. The job saves the transaction hash before broadcasting and retries with the same signed bytes. For external collection, Strapi verifies the finalized transfer from the exact order address to the saved treasury before moving on.
+3. PostgreSQL gives each transfer event one owner across deposits, treasury transfers and refunds. The issuer job acquires a reservation, checks the account balance and fee cap, and creates the `mastercard_online` card against the Surf issuer balance. The saved order reference is also the IZIPAY idempotency key.
+4. A timeout triggers a lookup by order reference and cardholder. The job can retry within a bounded window using the same key. An unresolved order moves to review with read-only reconciliation. Signed `card.issued` and `card.failed` webhooks wake reconciliation. Strapi verifies the final state through IZIPAY before showing the card as active.
 
-Strapi marks the order paid after validating a second solid on-chain transfer from the order address to the treasury. **Продажи карт → Поступления USDT** shows both transaction links, payment state, and confirmed revenue. Incorrect amounts or multiple observed transfers go to review. An ambiguous or expired broadcast remains subject to reconciliation. Incoming funds at an order address alone are excluded from treasury revenue.
+The paid flow is off by default. Configuration requires `SURF_PAID_IZIPAY_ENABLED`, the dedicated live issue credentials `IZIPAY_FLEX_ISSUE_KEY` and `IZIPAY_FLEX_ISSUE_SIGNING_SECRET`, the webhook secret `IZIPAY_FLEX_WEBHOOK_SECRET`, `TATUM_API_KEY` and valid AML credentials. The per-card cap `SURF_IZIPAY_MAX_ISSUE_CENTS` and daily budget `SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS` are integer USD cents. The Worker accepts callbacks at `/dashboard/issuer-webhooks/izipay` on the customer hostname.
 
-### Activate or gift a test card
+Late, partial, excessive and multiple payments appear in the Strapi review queue. Orders with a confirmed issuer failure remain visible as refundable until a finance administrator records a verified treasury refund. The recorded refund must be a finalized USDT transfer to the original payer for the exact order amount. The admin action records evidence for a transfer performed separately.
 
-After settlement the customer or an authorized Strapi administrator can press **Activate**. Both use the same idempotent operation. This creates a clearly marked test card with its own ID and demo requisites bound to the customer. Activation sends no request to the card provider.
-
-In Strapi **Подарочная карта**, an administrator selects a product and the recipient's Surf Customer ID. The gift has its own reference and records the administrator, recipient, product and activation time. It creates no payment or revenue. A future provider adapter can process either a paid order or an authorized gift. Test cards cannot be used for spending.
-
-The separate-address design is described in the [BTCPay FAQ](https://docs.btcpayserver.org/FAQ/General/#how-does-btcpay-create-a-new-address-for-each-invoice). Receipt verification follows the [TRON confirmation guide](https://developers.tron.network/docs/confirmation-semantics).
+References for [TRON finality](https://developers.tron.network/docs/confirmation-semantics) and the [IZIPAY Business API](https://izipay.me/api-docs/).

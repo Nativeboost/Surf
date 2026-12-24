@@ -98,6 +98,7 @@ export type Notice = {
         kind: string;
         cardId: string;
         created: number;
+        reference?: string;
         transactionId?: string;
         transferId?: string;
       }

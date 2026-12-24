@@ -46,7 +46,6 @@ export function registerTopUpTariffs(strapi: Core.Strapi) {
           : null;
       const product = { ...old, ...data };
       if (data && Object.hasOwn(data, 'priceUsd')) purchaseCents(product.priceUsd);
-      if (data && Object.hasOwn(data, 'pilotPriceUsd') && product.pilotPriceUsd != null) purchaseCents(product.pilotPriceUsd);
       const tariff = Object.values(tariffs).find((t) => t.product === product.issuanceType);
       if (ctx.action === 'create' && data.topUpFeePercent == null)
         data.topUpFeePercent = tariff ? tariff.retailBps / 100 : product.issuanceType === 'physical' ? physicalFee : 3;

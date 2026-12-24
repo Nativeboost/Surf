@@ -3,24 +3,55 @@ import { randomUUID } from 'node:crypto';
 
 export const events='api::payment-event.payment-event';
 const deposits='api::live-deposit.live-deposit';
+export const transferClaims = 'api::live-transfer-claim.live-transfer-claim';
+export const txHash = /^[a-f0-9]{64}$/;
+
+type TransferClaim = { reference: string; kind: 'deposit' | 'treasury' | 'refund'; id: string; index: number };
+export class TransferAlreadyAllocated extends Error {}
+
+export function transferKey(id: string, index: number) {
+  if (!txHash.test(id) || !Number.isSafeInteger(index) || index < 0)
+    throw new Error('Invalid TRON receipt identity');
+  return `tron-mainnet:${id}:${index}`;
+}
+
+async function allocateTransfer(app: Core.Strapi, claim: TransferClaim) {
+  const key = transferKey(claim.id, claim.index);
+  const orderSlot = claim.reference + ':' + claim.kind;
+  const store = app.db.query(transferClaims);
+  const previous = await store.findOne({ where: { $or: [{ transferKey: key }, { orderSlot }] } });
+  if (previous) {
+    if (previous.transferKey === key && previous.orderSlot === orderSlot) return;
+    throw new TransferAlreadyAllocated('TRON receipt is already allocated');
+  }
+  await store.create({ data: { transferKey: key, orderSlot, orderReference: claim.reference } });
+}
 
 export async function recordEvent(app:Core.Strapi,id:number,eventKind:string,extra:Record<string,unknown>={}) {
   const row=await app.db.query(deposits).findOne({where:{id}});
   if (!row) throw new Error('Missing deposit for payment event');
   const {reference,paymentState,sweepState,totalCents,receivedUnits,txId,transferIndex,
-    sweepTxId,treasuryTxId,treasuryTransferIndex,receivedAt,paidAt,overpayment}=row;
+    sweepTxId,treasuryTxId,treasuryTransferIndex,receivedAt,paidAt,overpayment,
+    issuerState,issuerFeeCents,issuerReviewReason,refundTxId,refundedAt}=row;
   await app.db.query(events).create({data:{documentId:randomUUID().replaceAll('-',''),reference,eventKind,
     details:{paymentState,sweepState,totalCents,receivedUnits,txId,transferIndex,sweepTxId,
       treasuryTxId,treasuryTransferIndex,receivedAt,paidAt,creditUnits:overpayment?.creditUnits,
-      reviewer:overpayment?.actor,reviewedAt:overpayment?.at,...extra}}});
+      reviewer:overpayment?.actor,reviewedAt:overpayment?.at,issuerState,issuerFeeCents,
+      issuerReviewReason,refundTxId,refundedAt,...extra}}});
 }
 
 // Keep RPC outside the transaction. A lost conditional update cannot produce an event.
 export async function transition(app:Core.Strapi,id:number,kind:string,
-  change:{where:Record<string,unknown>;data:Record<string,unknown>},extra:Record<string,unknown>={}) {
-  return app.db.transaction(async()=>{
+  change:{where:Record<string,unknown>;data:Record<string,unknown>},extra:Record<string,unknown>={},
+  receipt?: TransferClaim) {
+  return app.db.transaction(async({trx})=>{
+    if (receipt && app.db.dialect.client === 'postgres')
+      await trx.raw('SELECT pg_advisory_xact_lock(1735082348, hashtext(?))',[transferKey(receipt.id,receipt.index)]);
     const result=await app.db.query(deposits).updateMany(change);
-    if (result.count) await recordEvent(app,id,kind,extra);
+    if (result.count) {
+      if (receipt) await allocateTransfer(app,receipt);
+      await recordEvent(app,id,kind,extra);
+    }
     return result;
   });
 }

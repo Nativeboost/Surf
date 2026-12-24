@@ -8,6 +8,7 @@ import { CardholderEmailRequired, normalizeCardholderEmail, openTestSale } from 
 const middleware: Core.MiddlewareFactory = (_config, { strapi }) => async (ctx, next) => {
   if (ctx.path !== '/surf-nile-guest-invoice') return next();
   ctx.set('Cache-Control', 'private, no-store');
+  if (process.env.SURF_PROVIDER_MODE !== 'sandbox') { ctx.status = 404; return; }
   if (ctx.method !== 'POST') { ctx.status = 405; return; }
   const { slug, quantity, nonce, cardholderEmail } = ctx.request.body ?? {};
   if (!['virtual-card', 'apple-google-pay'].includes(slug) || !Number.isInteger(quantity) ||
