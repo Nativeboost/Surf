@@ -21,11 +21,11 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
     const product = catalog?.find(item => item.slug === card.slug)
     const price = Number(product?.priceUsd)
     const topUpFee = Number.isInteger(product?.retailBps) ? `${product.retailBps / 100}%` : card.topUpFee
-    if (card.slug === 'virtual-card' && product?.flexPilot === true && price === 0)
-      return { ...card, topUpFee, priceUsd: 0, flexPilot: true }
-    return { ...card, topUpFee, priceUsd: Number.isFinite(price) && price > 0 ? price : null }
+    return { ...card, topUpFee, singleCardOrder: product?.singleCardOrder === true,
+      priceUsd: Number.isFinite(price) && price > 0 ? price : null }
   })
   const available = card => card.id !== 'physical' && card.priceUsd !== null
+  const quantity = card => card.singleCardOrder ? 1 : quantities[card.id]
   const selected = plans.find(card => card.id === selectedId && available(card)) || plans.find(available)
   const updateQty = (id, delta) => {
     setQuantities((prev) => ({ ...prev, [id]: Math.max(1, Math.min(100, prev[id] + delta)) }))
@@ -35,7 +35,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
     const plan = plans.find(card => card.id === id)
     if (!plan || !available(plan)) return
     if (onPreviewBuy) return onPreviewBuy(plan, quantities[id])
-    navigate('/dashboard/cards?' + new URLSearchParams({ buy: plan.slug, quantity: plan.flexPilot ? '1' : String(quantities[id]) }))
+    navigate('/dashboard/cards?' + new URLSearchParams({ buy: plan.slug, quantity: String(quantity(plan)) }))
   }
 
   return (
@@ -62,10 +62,10 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
           <p>{selected.id === 'wallet' ? 'No monthly fee · Apple Pay & Google Pay' : 'No monthly fees · Online payments'}</p>
           <p>{selected.topUpFee} crypto top-up fee</p>
           <div className={styles.selectionTotal}>
-            {selected.flexPilot ? <span>Quantity · 1</span> : <label>Quantity <select value={quantities[selected.id]} onChange={event => setQuantities({...quantities, [selected.id]: Number(event.target.value)})}>
+            {selected.singleCardOrder ? <span>Quantity · 1</span> : <label>Quantity <select value={quantity(selected)} onChange={event => setQuantities({...quantities, [selected.id]: Number(event.target.value)})}>
               {Array.from({length: 100}, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
             </select></label>}
-            <strong>{usd.format(selected.priceUsd * quantities[selected.id])}</strong>
+            <strong>{usd.format(selected.priceUsd * quantity(selected))}</strong>
           </div>
         </div>}
         <button disabled={!selected} className={styles.continuePlan} type="button" onClick={() => buy(selected.id)}>Continue →</button>
@@ -97,11 +97,9 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
               <div className={styles.cardOption__qtyRow}>
                 <span>Quantity</span>
                 <div className={styles.qtyControl}>
-                  {card.flexPilot ? <span>1</span> : <>
-                    <button type="button" onClick={() => updateQty(card.id, -1)} aria-label="Decrease quantity">−</button>
-                    <span>{quantities[card.id]}</span>
-                    <button type="button" onClick={() => updateQty(card.id, 1)} aria-label="Increase quantity">+</button>
-                  </>}
+                  {!card.singleCardOrder && <button type="button" onClick={() => updateQty(card.id, -1)} aria-label="Decrease quantity">−</button>}
+                  <span>{quantity(card)}</span>
+                  {!card.singleCardOrder && <button type="button" onClick={() => updateQty(card.id, 1)} aria-label="Increase quantity">+</button>}
                 </div>
               </div>
               <button

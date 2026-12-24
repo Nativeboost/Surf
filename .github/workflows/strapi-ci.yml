@@ -124,6 +124,7 @@ jobs:
               -e DATABASE_SSL=false -e APP_KEYS=ci-one,ci-two -e ADMIN_JWT_SECRET=ci-admin \
               -e JWT_SECRET=ci-user -e API_TOKEN_SALT=ci-api -e ENCRYPTION_KEY=ci-encryption \
               -e TRANSFER_TOKEN_SALT=ci-transfer -e SURF_ENVIRONMENT=staging \
+              -e SURF_PROVIDER_MODE=sandbox \
               -e SURF_SEED_PRODUCTS="$1" surf-cms-ci
             for i in {1..90}; do
               if curl -fsSL http://localhost:1337/admin -o /dev/null; then return; fi

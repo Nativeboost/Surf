@@ -2,6 +2,7 @@ import { scheduleLiveDeposits } from './finance/deposit-scheduler';
 import { scheduleWelcomeDelivery } from './customer/welcome';
 import { upgradeVirtualTopUpFees } from './finance/top-up-settings';
 import { registerFinance } from './finance/routes';
+import { protectPaidOrderStates } from './finance/paid-card-policy';
 import type { Core } from '@strapi/strapi';
 
 const demoProducts = [
@@ -38,17 +39,10 @@ export default {
   register({ strapi }: { strapi: Core.Strapi }) { registerFinance(strapi); },
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
+    await protectPaidOrderStates(strapi);
     await upgradeVirtualTopUpFees(strapi);
     scheduleWelcomeDelivery(strapi);
     scheduleLiveDeposits(strapi);
-    const settings = strapi.store({type:'core',name:'surf-receiving'});
-    if (!await settings.get({key:'pilot-price-initialized-v1'})) {
-      await strapi.db.query('api::card-product.card-product').updateMany({
-        where:{slug:{$in:['virtual-card','apple-google-pay']},pilotPriceUsd:{$null:true}},
-        data:{pilotPriceUsd:1},
-      });
-      await settings.set({key:'pilot-price-initialized-v1',value:true});
-    }
     // Explicitly opt in to *catalog only* initialization on staging.
     // This never creates financial transactions, customers, keys, or wallets.
     if (

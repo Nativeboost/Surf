@@ -1,0 +1,45 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_live_transfer_claims",
+  "info": {
+    "singularName": "live-transfer-claim",
+    "pluralName": "live-transfer-claims",
+    "displayName": "Live TRON transfer claims"
+  },
+  "options": {
+    "draftAndPublish": false
+  },
+  "pluginOptions": {
+    "content-manager": {
+      "visible": false
+    },
+    "content-type-builder": {
+      "visible": false
+    }
+  },
+  "attributes": {
+    "transferKey": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "private": true
+    },
+    "orderSlot": {
+      "type": "string",
+      "required": true,
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "private": true
+    },
+    "orderReference": {
+      "type": "string",
+      "required": true,
+      "private": true
+    }
+  }
+}

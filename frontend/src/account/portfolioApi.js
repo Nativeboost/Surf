@@ -45,11 +45,10 @@ export const portfolioApi = createApi({
           catalog: catalog.map(({slug, name, priceUsd, retailBps}) => ({slug, name, priceUsd, retailBps})),
           balanceCents, lastFundingReference,
           ...(Array.isArray(data.liveCards) ? {liveCards:data.liveCards.map(({reference,productName,last4,network,status,providerMode,origin,cardId}) => ({reference,productName,last4,network,status,providerMode,origin,cardId}))} : {}),
-          ...(data.liveTronPilot === true ? { liveTronPilot:true, livePrices:data.livePrices || {}} : {}),
-          ...(['available', 'pending', 'issued', 'failed', 'review'].includes(data.flexPilot?.state)
-            ? { flexPilot: { state: data.flexPilot.state } } : {}),
-          ...(Array.isArray(data.livePurchases) ? {livePurchases:(data.livePurchases || []).map(({reference, productName, totalCents, paymentState}) =>
-              ({reference, productName, totalCents, paymentState})) } : {}),
+          paidFlexPriceUsd: data.paidFlexPriceUsd ?? null,
+          sandboxFlexCheckout: data.sandboxFlexCheckout === true,
+          ...(Array.isArray(data.livePurchases) ? {livePurchases:data.livePurchases.map(({reference, productName, totalCents, state}) =>
+              ({reference, productName, totalCents, state})) } : {}),
         } }
       }
       return { data }

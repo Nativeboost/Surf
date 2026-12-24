@@ -60,6 +60,17 @@ function signedEnvelope(
 
 type Delivery = Parameters<typeof signedEnvelope>;
 
+export function izipayPaidIssueNotice(...args: Delivery): Notice | null {
+  const { id, type, created, data } = signedEnvelope(...args);
+  if (type !== 'card.issued' && type !== 'card.failed') return null;
+  requireValue(data.sandbox === undefined || data.sandbox === false);
+  const cardId = identifier(data.card_id);
+  requireValue(!cardId.startsWith('card_test_'));
+  const reference = typeof data.client_card_ref === 'string' &&
+    /^live-[0-9a-f]{32}$/.test(data.client_card_ref) ? data.client_card_ref : undefined;
+  return { id, type, details: { kind: 'issuance', created, cardId, reference } };
+}
+
 // The gateway is live-only. It has its own signing secret and namespace.
 // Discard destinations, transaction hashes and raw payloads.
 export function izipayGatewayNotice(...args: Delivery): Notice | null {

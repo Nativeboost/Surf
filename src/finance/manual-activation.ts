@@ -1,7 +1,6 @@
 import { amlCleared, type ScreenedPayment } from './amlbot';
 import { events, recordEvent } from './payment-events';
 import { allocated } from './overpayment';
-import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import type { Buyer } from '../customer/invoice';
@@ -9,7 +8,6 @@ import type { Buyer } from '../customer/invoice';
 export const activationUid = 'api::card-activation.card-activation';
 const depositUid = 'api::live-deposit.live-deposit';
 const purchaseRef = /^live-[a-f0-9]{32}$/;
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 type Activation = {reference:string;cardRef:string;productName:string;origin:string;activatedAt:string};
 function present(row: Activation) {
@@ -32,10 +30,6 @@ export async function testCardDetails(app:Core.Strapi,buyer:Buyer,reference:unkn
     expYear:activated.getUTCFullYear()+3,providerMode:'simulation'};
 }
 
-type Source = {kind:'purchase';reference:string;owner?:string} |
-  {kind:'gift';nonce:string;customerRef:string;slug:string};
-
-// Internal callers provide the authenticated actor. Customer endpoints can only pass a purchase + owner.
 export function acceptedReceipt(app:Core.Strapi,row:Parameters<typeof allocated>[1] & ScreenedPayment & {
   paymentState:string; receivedAt?:unknown; paidAt?:unknown; treasuryTxId?:string; sweepState?:string
 }) {
@@ -46,7 +40,7 @@ export function acceptedReceipt(app:Core.Strapi,row:Parameters<typeof allocated>
 }
 
 async function receiptTotals(app:Core.Strapi) {
-  let after=0, paidCount=0, paidCents=0, received=0n, collected=0n, owed=0n;
+  let after=0, paidCount=0, paidCents=0, received=0n, collected=0n, owed=0n, refunded=0n;
   for (;;) {
     const batch=await app.db.query(depositUid).findMany({
       where:{id:{$gt:after},paymentState:{$in:['received','confirmed','review']}},
@@ -58,59 +52,27 @@ async function receiptTotals(app:Core.Strapi) {
       const disputed=amlCleared(row) && row.sweepState==='review' && ['received','review'].includes(row.paymentState) &&
         row.txId && row.receivedAt && allocated(app,row);
       if (!disputed && !acceptedReceipt(app,row)) continue;
-      paidCount++;
-      paidCents+=row.totalCents;
+      if (row.checkoutKind !== 'paid_izipay' || row.issuerState === 'issued') {
+        paidCount++;
+        paidCents+=row.totalCents;
+      }
       received+=BigInt(row.receivedUnits);
       owed+=BigInt(row.overpayment?.creditUnits ?? 0);
+      if (row.checkoutKind === 'paid_izipay' && row.issuerState === 'issuer_failed') {
+        if (row.refundedAt) refunded+=BigInt(row.receivedUnits);
+        else owed+=BigInt(row.receivedUnits);
+      }
       if (row.paymentState==='confirmed') collected+=BigInt(row.receivedUnits);
     }
     if (batch.length<250) break;
   }
   return {paidCount,paidCents,receivedUnits:String(received),collectedUnits:String(collected),
-    pendingUnits:String(received-collected),owedUnits:String(owed)};
+    pendingUnits:String(received-collected),owedUnits:String(owed),refundedUnits:String(refunded)};
 }
 const receiptFields=['amlStatus','amlDetails','reference','customerRef','address','receivedUnits','totalCents','paymentState','paidAt',
-  'txId','treasuryTxId','sweepState','overpayment','receivedAt','transferIndex','treasuryAddress'];
-
-export async function activateTestCard(app:Core.Strapi,source:Source,actor:string) {
-  if (source.kind === 'purchase' ? typeof source.reference !== 'string' || !purchaseRef.test(source.reference) :
-    !uuid.test(source.nonce) || !/^surf-account-[1-9]\d{0,14}$/.test(source.customerRef) ||
-    !['virtual-card','apple-google-pay'].includes(source.slug) || !/^admin:[1-9]\d*$/.test(actor))
-    throw new errors.ValidationError('Проверьте заказ, продукт и ID получателя.');
-  const reference = source.kind === 'purchase' ? source.reference : 'gift-'+source.nonce;
-  return app.db.transaction(async ({trx})=>{
-    if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082345, hashtext(?))',[reference]);
-    const store = app.db.query(activationUid);
-    let depositId:number|undefined;
-    let customerRef:string, productSlug:string, productName:string;
-    if (source.kind === 'purchase') {
-      const row = await app.db.query(depositUid).findOne({where:{reference,...(source.owner ? {customerRef:source.owner} : {})}});
-      if (!row) return null;
-      if (!acceptedReceipt(app,row) || !['not_requested','issuer_pending'].includes(row.issuerState))
-        throw new errors.ValidationError('Активация доступна после подтверждения платежа по этому заказу.');
-      depositId=row.id;
-      ({customerRef,productSlug,productName}=row);
-    } else {
-      customerRef = source.customerRef; productSlug = source.slug;
-      const recipient = await app.db.query('plugin::users-permissions.user').findOne({
-        where:{id:Number(customerRef.slice('surf-account-'.length)),confirmed:true,blocked:false},select:['id']});
-      if (!recipient) throw new errors.ValidationError('Активный получатель с таким Customer ID не найден.');
-      const product = await app.db.query('api::card-product.card-product').findOne({where:{slug:productSlug}});
-      if (!product) throw new errors.ValidationError('Продукт не найден.');
-      productName = product.name;
-    }
-    const existing = await store.findOne({where:{reference}});
-    if (existing) {
-      if (existing.customerRef!==customerRef || existing.productSlug!==productSlug)
-        throw new errors.ValidationError('Запрос уже обработан для другого получателя или продукта.');
-      return present(existing);
-    }
-    const row = await store.create({data:{documentId:randomUUID().replaceAll('-',''),reference,customerRef,productSlug,productName,
-      origin:source.kind,providerMode:'simulation',cardRef:'test-'+randomUUID(),activatedAt:new Date(),activatedBy:actor}});
-    if (depositId) await recordEvent(app,depositId,'test_activation',{actor});
-    return present(row);
-  });
-}
+  'txId','treasuryTxId','sweepState','overpayment','receivedAt','transferIndex','treasuryAddress',
+  'checkoutKind','issuerState','paymentReviewReason','issuerReviewReason','issuerFeeCents','refundedAt','refundTxId',
+  'additionalPaymentReview'];
 
 export async function flagPayment(app:Core.Strapi,reference:string,action:unknown,actor:string) {
   if (!purchaseRef.test(reference) || (action!=='take' && action!=='release') || !/^admin:[1-9]\d*$/.test(actor))
@@ -128,10 +90,13 @@ export async function flagPayment(app:Core.Strapi,reference:string,action:unknow
 }
 
 export async function liveSales(app:Core.Strapi,page:number,queue='all',search='',actor='') {
-  const review={$or:[{paymentState:'review'},{sweepState:'review'}]};
-  const debt={overpayment:{$notNull:true}};
+  const review={$or:[{paymentState:'review'},{sweepState:'review'},{issuerState:'issuer_review'},
+    {issuerReviewReason:'missing_payment_evidence'},{additionalPaymentReview:true}]};
+  const debt={$or:[{overpayment:{$notNull:true}},{issuerState:'issuer_failed',refundedAt:{$null:true}}]};
   const filters:Record<string,Record<string,unknown>>={
-    all:{},open:{$or:[review,{paymentState:'received'},debt]},review,debt,
+    all:{},open:{$or:[review,{paymentState:'received'},debt,{
+      checkoutKind:'paid_izipay',paymentState:'confirmed',issuerState:{$in:['not_requested','issuing','issuer_pending']},
+    }]},review,debt,
     gas:{sweepState:'waiting_gas'},pending:{paymentState:'received'},collected:{paymentState:'confirmed'}
   };
   if (!Object.hasOwn(filters,queue) || search.length>128) throw new errors.ValidationError('Проверьте фильтр.');
@@ -139,11 +104,10 @@ export async function liveSales(app:Core.Strapi,page:number,queue='all',search='
     .map(field=>({[field]:{$containsi:search}}))}]}:filters[queue];
   const payments = app.db.query(depositUid);
   const grants = app.db.query(activationUid);
-  const [rows,count,totals,gifts] = await Promise.all([
+  const [rows,count,totals] = await Promise.all([
     payments.findMany({where,orderBy:{id:'desc'},limit:20,offset:(page-1)*20,
-      select:[...receiptFields,'sweepTxId','openedAt','productName','customerEmail','issuerState']}),
+      select:[...receiptFields,'sweepTxId','openedAt','productName','customerEmail']}),
     payments.count({where}),receiptTotals(app),
-    grants.findMany({where:{origin:'gift'},orderBy:{id:'desc'},limit:10,select:['reference','customerRef','productName','activatedAt','activatedBy']})
   ]);
   const active = rows.length ? await grants.findMany({where:{reference:{$in:rows.map(r=>r.reference)}},select:['reference']}) : [];
   const history=rows.length ? await app.db.query(events).findMany({
@@ -155,7 +119,6 @@ export async function liveSales(app:Core.Strapi,page:number,queue='all',search='
     if (e.eventKind==='release') owners.delete(e.reference);
   }
   const refs = new Set(active.map(r=>r.reference));
-  return {rows:rows.map(({issuerState,overpayment,transferIndex,treasuryAddress,...r})=>({...r,owner:owners.get(r.reference),mine:!!actor && owners.get(r.reference)===actor,history:history.filter(e=>e.reference===r.reference),creditUnits:overpayment?.creditUnits,reviewedBy:overpayment?.actor,reviewedAt:overpayment?.at,activated:refs.has(r.reference),
-    canActivate:acceptedReceipt(app,{...r,overpayment,transferIndex,treasuryAddress}) && ['not_requested','issuer_pending'].includes(issuerState) && !refs.has(r.reference)})),
-    count,...totals,gifts};
+  return {rows:rows.map(({overpayment,transferIndex,treasuryAddress,...r})=>({...r,owner:owners.get(r.reference),mine:!!actor && owners.get(r.reference)===actor,history:history.filter(e=>e.reference===r.reference),creditUnits:overpayment?.creditUnits,reviewedBy:overpayment?.actor,reviewedAt:overpayment?.at,activated:refs.has(r.reference)})),
+    count,...totals};
 }
