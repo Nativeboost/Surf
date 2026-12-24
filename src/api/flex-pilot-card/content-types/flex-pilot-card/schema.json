@@ -1,0 +1,24 @@
+{
+  "kind": "collectionType",
+  "collectionName": "surf_flex_pilot_cards",
+  "info": {
+    "singularName": "flex-pilot-card",
+    "pluralName": "flex-pilot-cards",
+    "displayName": "Flex+ live pilot cards"
+  },
+  "options": { "draftAndPublish": false },
+  "pluginOptions": {
+    "content-manager": { "visible": false },
+    "content-type-builder": { "visible": false }
+  },
+  "attributes": {
+    "slot": { "type": "string", "required": true, "unique": true, "column": { "unique": true }, "private": true },
+    "reference": { "type": "string", "required": true, "unique": true, "private": true },
+    "ownerSubject": { "type": "string", "required": true, "private": true },
+    "state": { "type": "enumeration", "enum": ["pending", "issued", "failed", "review"], "required": true, "private": true },
+    "cardId": { "type": "string", "unique": true, "private": true },
+    "issuerFeeCents": { "type": "integer", "min": 0, "private": true },
+    "last4": { "type": "string", "private": true },
+    "frozen": { "type": "boolean", "private": true }
+  }
+}
