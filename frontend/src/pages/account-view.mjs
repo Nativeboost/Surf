@@ -416,16 +416,17 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   function flexPilot() {
     const state = account?.flexPilot?.state;
     if (!state || state === 'issued') return null;
+    const refresh = onAccountChanged ?? retry;
     if (state === 'available') return area('Flex+ pilot',
       h('p',null,'One real Online Card from IZIPAY. Your issuance fee is $0.00.'),
       act('Issue one Flex+ card',async()=>{
         await api('flex-pilot-issue',{confirm:true,product:'virtual-card',quantity:1,customerCents:0});
-        retry();
+        refresh();
         go(shop);
       },clsBtn));
     if (state === 'pending') return area('Flex+ pilot',
       h('p',{role:'status'},'Waiting for IZIPAY to confirm the card.'),
-      act('Refresh card status',async()=>{ await api('flex-pilot-status'); retry(); }));
+      act('Refresh card status',async()=>{ await api('flex-pilot-status'); refresh(); }));
     return area('Flex+ pilot',h('p',{role:'status'},state === 'failed'
       ? 'IZIPAY reported that issuance failed.' : 'The issuer result needs review.'));
   }

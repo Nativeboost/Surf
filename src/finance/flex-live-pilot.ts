@@ -11,7 +11,7 @@ const uid = 'api::flex-pilot-card.flex-pilot-card';
 const productSlug = 'virtual-card';
 const slot = 'first-live-flex-card';
 const issuerFeeCents = 300;
-const referencePattern = /^surf-flex-[a-f0-9]{32}$/;
+const referencePattern = /^surf-flex-pilot-[a-f0-9]{32}$/;
 
 function pilotAccount(buyer: Buyer) {
   const email = process.env.SURF_FLEX_PILOT_EMAIL;
@@ -78,7 +78,7 @@ export async function issueFlexPilot(app: Core.Strapi, buyer: Buyer, input: Reco
     if (saved) return { row: saved, submit: false };
     const row: PilotRow = await store.create({ data: {
       slot,
-      reference: 'surf-flex-' + randomUUID().replaceAll('-', ''),
+      reference: 'surf-flex-pilot-' + randomUUID().replaceAll('-', ''),
       ownerSubject: buyer.subject,
       state: 'pending',
     } });

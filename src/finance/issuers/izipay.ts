@@ -147,6 +147,7 @@ function connection(prefix: string, sandbox: boolean, allowBalanceIssue = false)
     const headers: Record<string, string> = {
       Authorization: 'Bearer ' + token,
     };
+    if (allowBalanceIssue) headers['User-Agent'] = 'SurfCards-IZIPAY/1.0';
     if (raw) headers['Content-Type'] = 'application/json';
     if (key) headers['X-Idempotency-Key'] = key;
     if (secret) {

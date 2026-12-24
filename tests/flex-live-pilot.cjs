@@ -42,7 +42,7 @@ module.exports = async function checkFlexLivePilot(app) {
         reference = body.client_card_ref;
         const reservation = await app.db.query('api::flex-pilot-card.flex-pilot-card').findOne({ where: { reference } });
         assert.equal(reservation.ownerSubject, buyer.subject);
-        assert.match(reference, /^surf-flex-[a-f0-9]{32}$/);
+        assert.match(reference, /^surf-flex-pilot-[a-f0-9]{32}$/);
         assert.equal(options.headers['X-Idempotency-Key'], reference);
         assert.deepEqual(body, {
           cardholder_email: buyer.email, client_card_ref: reference,
