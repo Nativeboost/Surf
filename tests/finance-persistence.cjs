@@ -25,9 +25,11 @@ async function main() {
   assert.equal(snapshot.reservedCents, 0);
   assert.equal(snapshot.availableCents, snapshot.limitCents);
   assert.deepEqual(snapshot.pending, []);
-  assert.equal((await fetch(base + '/surf-finance/issuer/journal/1/reconcile', {
+  const missingTransfer = await fetch(base + '/surf-finance/issuer/journal/1/reconcile', {
     method: 'POST', headers, body: '{}',
-  })).status, 403);
+  });
+  assert.equal(missingTransfer.status, 409);
+  assert.equal((await missingTransfer.json()).error.message, 'No transfer to reconcile');
   const create = async (name, data) => {
     const response = await fetch(base + '/content-manager/collection-types/api::' + name + '.' + name, {
       method: 'POST',
