@@ -256,6 +256,7 @@ async function scanNative(strapi: Core.Strapi, sale: any, head: SolidHead, cache
       payment = {
         paidAt: new Date(receipt.blockTimeStamp).toISOString(),
         receiptRef: 'NILE-' + receipt.id + '-' + index,
+        ...(/^surf-account-[1-9]\d*$/.test(sale.accountSubject ?? '') ? { activationNotifyAt: new Date() } : {}),
         sweepState:'queued', sweepNextAt:new Date().toISOString(),
       };
       break;
@@ -351,6 +352,7 @@ async function scanOne(strapi: Core.Strapi, sale: any, head: SolidHead, cache: R
     Object.assign(update, {
       paidAt: new Date(receipt.blockTimeStamp).toISOString(),
       receiptRef: 'NILE-' + hash + '-' + index,
+      ...(/^surf-account-[1-9]\d*$/.test(sale.accountSubject ?? '') ? { activationNotifyAt: new Date() } : {}),
       sweepState:'queued', sweepNextAt:new Date().toISOString(),
       scanFinished: true,
     });

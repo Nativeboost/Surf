@@ -1,3 +1,4 @@
+import { relayLiveNotices } from './activation-receipt';
 import { providerForProduct } from './issuers/registry';
 import { amlConfig, amlQueue, requiresAml, screenDeposit } from './amlbot';
 import { events, recordEvent, transition } from './payment-events';
@@ -147,5 +148,6 @@ export async function reconcileLiveDeposits(app: Core.Strapi) {
       }
     }
     for (const row of due) await checkLiveDeposit(app,row).catch(()=>app.log.warn('Mainnet payment verification deferred.'));
+    await relayLiveNotices(app).catch(()=>app.log.warn('Card payment email relay deferred.'));
   }
 }

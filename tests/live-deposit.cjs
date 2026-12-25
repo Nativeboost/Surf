@@ -14,8 +14,15 @@ const topic='ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 const nonce=()=>randomUUID().replaceAll('-','');
 
 module.exports=async function testIntake(app) {
-  const owner={subject:'surf-account-164',email:'pilot@example.test'};
   const users=app.db.query('plugin::users-permissions.user');
+  const payer=await users.create({data:{documentId:nonce(),username:'paying-fixture',email:'pilot@example.test',confirmed:true,blocked:false}});
+  const owner={subject:'surf-account-'+payer.id,email:payer.email};
+  const {relayLiveNotices,inspectActivationReceipt}=require('../dist/src/finance/activation-receipt');
+  const {acceptActivation,deliverActivationMails}=require('../dist/src/customer/activation-mail');
+  const messages=[], proofs=[];
+  const emailService=app.plugin('email').service('email');
+  const send=emailService.send;
+  emailService.send=async data=>messages.push(data);
   const recipient=await users.create({data:{documentId:nonce(),username:'gift-fixture',email:'other@example.test',confirmed:true,blocked:false}});
   const other={subject:'surf-account-'+recipient.id,email:recipient.email};
   const store=app.db.query('api::live-deposit.live-deposit');
@@ -60,6 +67,15 @@ module.exports=async function testIntake(app) {
     let gas=true;
     let paidChecks=0, polls=0;
     global.fetch=async(url,init)=>{
+      if (url==='https://api.surf.cards/api/card-activations/receive') {
+        const proof=init.headers.Authorization.slice(7);
+        proofs.push(proof);
+        return new Response(null,{status:await acceptActivation(app,proof)});
+      }
+      if (url==='https://surf.cards/dashboard/payment-lab/activation-receipt') {
+        const receipt=await inspectActivationReceipt(app,init.headers.Authorization.slice(7));
+        return Response.json(receipt,{status:receipt?200:404});
+      }
       if (new URL(url).origin==='https://extrnlapiendpoint.silencatech.com') {
         const recheck=new URL(url).pathname==='/recheck/';
         if (recheck) polls++; else paidChecks++;
@@ -161,6 +177,8 @@ module.exports=async function testIntake(app) {
     };
     row=await tick();
     assert.equal(row.amlStatus,'pending');
+    assert.equal(proofs.length,0);
+    assert.equal(row.activationNotifyAt,null);
     assert.equal(row.amlDetails.uid,'12345');
     const pending=await accountInvoices(app,owner,'view',order);
     assert.equal(pending.state,'received');
@@ -170,6 +188,15 @@ module.exports=async function testIntake(app) {
     assert.equal(broadcasts,0);
     row=await tick();
     assert.equal(row.amlStatus,'clear');
+    assert.equal(proofs.length,1);
+    assert.equal(await acceptActivation(app,proofs[0]),202);
+    await deliverActivationMails({strapi:app});
+    assert.equal(messages.length,1);
+    assert.equal(messages[0].to,owner.email);
+    assert.equal(messages[0].subject,'Surf Card · Payment confirmed');
+    assert.ok(messages[0].html.includes(order.reference));
+    assert.match(messages[0].html,/flex-plus-v2.png/);
+    assert.doesNotMatch(messages[0].html,/is active|Apple Pay|Google Pay|simulated|{{/i);
     app.cron.remove('surfLiveDeposits');
     delete process.env.SURF_LIVE_SCHEDULER;
     delete process.env.AMLBOT_ENABLED;
@@ -194,6 +221,15 @@ module.exports=async function testIntake(app) {
     assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].cardId,again.cardId);
     assert.equal(await accountInvoices(app,other,'test-card-details',order),null);
     assert.match((await accountInvoices(app,owner,'test-card-details',order)).pan,/^0{12}\d{4}$/);
+    assert.equal(await inspectActivationReceipt(app,proofs[0]),null);
+    assert.equal(await relayLiveNotices(app),false);
+    assert.equal(await relayLiveNotices(app),false);
+    assert.equal(await acceptActivation(app,proofs[1]),202);
+    await Promise.all([deliverActivationMails({strapi:app}),deliverActivationMails({strapi:app})]);
+    assert.equal(messages.length,2);
+    assert.match(messages[1].text,/Your test card is active/);
+    assert.doesNotMatch(messages[1].text,/No funds were moved/);
+    assert.equal(messages[1].to,owner.email);
     const gift={kind:'gift',nonce:randomUUID(),customerRef:other.subject,slug:'apple-google-pay'};
     const result=await activateTestCard(app,gift,'admin:7');
     assert.deepEqual(await activateTestCard(app,gift,'admin:7'),result);
@@ -211,6 +247,7 @@ module.exports=async function testIntake(app) {
     row=await store.findOne({where:otherOrder});assert.equal(row.address,(await derive(cfg.xpub,2)).address);
     inboxId='c'.repeat(64);showOutgoing=false;signed=undefined;
     amount=2600000;await checkLiveDeposit(app,row);assert.equal((await store.findOne({where:otherOrder})).paymentState,'review');
+    assert.equal((await store.findOne({where:otherOrder})).activationNotifyAt,null);
     const {approveOverpayment,allocated}=require('../dist/src/finance/overpayment');
     const approve=(receivedUnits='2600000')=>approveOverpayment(app,otherOrder.reference,
       {receivedUnits,totalCents:100,txId:inboxId},'admin:7');
@@ -237,6 +274,12 @@ module.exports=async function testIntake(app) {
     assert.equal(before.pendingUnits,'2600000');assert.equal(before.owedUnits,'1600000');
     assert.equal((await accountInvoices(app,other,'activate',otherOrder)).state,'simulated_active');
     const card=await activateTestCard(app,{kind:'purchase',...otherOrder},'admin:7');
+    // Activation before the relay replaces the pending payment notice.
+    assert.equal(await relayLiveNotices(app),false);
+    await deliverActivationMails({strapi:app});
+    assert.equal(messages.length,3);
+    assert.equal(messages[2].to,other.email);
+    assert.match(messages[2].text,/Your test card is active/);
     gas=true;await sweepOther();showOutgoing=true;await sweepOther();
     const reviewed=await liveSales(app,1);
     assert.equal(reviewed.paidCents,200);
@@ -276,6 +319,9 @@ module.exports=async function testIntake(app) {
     for (const key of ['ENABLED','ACCESS_ID','ACCESS_KEY','REVIEW_PERCENT']) delete process.env['AMLBOT_'+key];
     global.fetch=original;delete process.env.TATUM_API_KEY;
     await storeSettings.delete({key:'wallet-v1'});
+    emailService.send=send;
+    await app.db.query('api::card-activation-mail.card-activation-mail').deleteMany({where:{customer:{$in:[payer.id,recipient.id]}}});
+    await users.delete({where:{id:payer.id}});
     await users.delete({where:{id:recipient.id}});
     await app.db.query('api::card-activation.card-activation').deleteMany({where:{customerRef:{$in:[owner.subject,other.subject]}}});
     const fixtures=await store.findMany({where:{customerRef:{$in:[owner.subject,other.subject]}}});

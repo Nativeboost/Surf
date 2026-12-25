@@ -127,8 +127,8 @@ export function scheduleWelcomeDelivery(strapi: Core.Strapi) {
     customerActivationDelivery: { task: () => deliverActivationMails({ strapi }), options: { rule: '* * * * *' } },
     customerWelcomeDelivery: { task: deliverPendingWelcomes, options: { rule: '* * * * *' } },
   });
-  strapi.log.info('Surf email scheduler registered: welcome and test card activation.');
-  void retryPilotActivation(strapi).then(() => deliverActivationMails({ strapi })).catch(() => strapi.log.error('Test card activation email queue is unavailable.'));
+  strapi.log.info('Surf email scheduler registered: welcome, card payment and activation.');
+  void retryPilotActivation(strapi).then(() => deliverActivationMails({ strapi })).catch(() => strapi.log.error('Card notification queue is unavailable.'));
   if (process.env.SURF_WELCOME_PREVIEW_TO)
     void deliverConfiguredPreview(strapi, true).catch(() => strapi.log.error('Welcome email preview could not read its delivery queue.'));
 }

@@ -39,7 +39,8 @@ const middleware: Core.MiddlewareFactory =
       const incoming=await scanNile(strapi).catch(()=>{scanFailed=true;return {pending:true};});
       const outgoing=await processNileSweeps(strapi);
       if(scanFailed) ctx.status=503;
-      ctx.body={pending:incoming.pending || outgoing};
+      const mailPending = await relayPaidActivations(strapi);
+      ctx.body={pending:incoming.pending || outgoing || mailPending};
       return;
     }
     if (ctx.path !== '/sandbox-invoice-view') return next();

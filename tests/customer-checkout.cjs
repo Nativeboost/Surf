@@ -67,15 +67,15 @@ async function main() {
         if(fundingMail.length===2) throw new Error('Mail unavailable');
         return;
       }
-      if (['Your Surf Card is active', 'Welcome to Surf Card'].includes(data.subject)) {
+      if (data.subject === 'Welcome to Surf Card') {
         assert.match(data.html, /Payment successful/);
         assert.doesNotMatch(data.html, /Spotify|24\.90/i);
       }
       if (data.subject === 'Surf Card security code') { mail.set(data.to,data.text.slice(0,6)); return; }
-      if (data.subject === 'Your Surf Card is active') {
+      if (data.subject === 'Your Surf Card is active · Test card') {
         activations.push(data);
       } else if (data.subject === 'Welcome to Surf Card') {
-        assert.ok(data.html.includes('https://api.surf.cards/email/welcome/surf-card.png'));
+        assert.ok(data.html.includes('https://api.surf.cards/email/business-v2.png'));
         assert.ok(data.html.includes('href="https://surf.cards/dashboard/cards"'));
         assert.match(data.html, /Customer ID: surf-account-[1-9][0-9]*/);
         assert.ok(data.text.includes('https://surf.cards/dashboard/cards'));
@@ -333,8 +333,10 @@ async function main() {
         await deliverActivationMails({ strapi: app });
         assert.equal(activations.length, 1);
         assert.equal(activations[0].to, alice);
-        assert.ok(activations[0].html.includes('Virtual Card'));
-        assert.ok(activations[0].html.includes('services-arc.png'));
+        assert.match(activations[0].html,/Flex\+/);
+        assert.match(activations[0].html,/flex-plus-v2.png/);
+        assert.match(activations[0].html,/No funds were moved/);
+        assert.doesNotMatch(activations[0].html,/Apple Pay|Google Pay|Spotify|{{/);
         assert.ok(activations[0].html.includes(first.reference));
         assert.equal(await sales.count({ where: { activationNotifyAt: { $notNull: true } } }), 0);
       } finally { global.fetch = upstreamFetch; }
