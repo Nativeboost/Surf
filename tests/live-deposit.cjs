@@ -195,7 +195,7 @@ module.exports=async function testIntake(app) {
     assert.equal(messages[0].to,owner.email);
     assert.equal(messages[0].subject,'Surf Card · Payment confirmed');
     assert.ok(messages[0].html.includes(order.reference));
-    assert.match(messages[0].html,/flex-plus-v2.png/);
+    assert.match(messages[0].html,/flex-plus-v3.png/);
     assert.doesNotMatch(messages[0].html,/is active|Apple Pay|Google Pay|simulated|{{/i);
     app.cron.remove('surfLiveDeposits');
     delete process.env.SURF_LIVE_SCHEDULER;

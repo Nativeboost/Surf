@@ -88,7 +88,7 @@ async function main() {
       if (data.subject === 'Your Surf Card is active · Test card') {
         activations.push(data);
       } else if (data.subject === 'Welcome to Surf Card') {
-        assert.ok(data.html.includes('https://api.surf.cards/email/business-v2.png'));
+        assert.ok(data.html.includes('https://api.surf.cards/email/business-v3.png'));
         assert.ok(data.html.includes('href="https://surf.cards/dashboard/cards"'));
         assert.match(data.html, /Customer ID: surf-account-[1-9][0-9]*/);
         assert.ok(data.text.includes('https://surf.cards/dashboard/cards'));
@@ -347,7 +347,7 @@ async function main() {
         assert.equal(activations.length, 1);
         assert.equal(activations[0].to, alice);
         assert.match(activations[0].html,/Flex\+/);
-        assert.match(activations[0].html,/flex-plus-v2.png/);
+        assert.match(activations[0].html,/flex-plus-v3.png/);
         assert.match(activations[0].html,/No funds were moved/);
         assert.doesNotMatch(activations[0].html,/Apple Pay|Google Pay|Spotify|{{/);
         assert.ok(activations[0].html.includes(first.reference));
