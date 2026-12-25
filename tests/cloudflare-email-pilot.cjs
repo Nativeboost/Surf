@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { sendLifecycleMail, UnknownDelivery } = require('../dist/src/customer/lifecycle-mail');
+const { cardNotice } = require('../dist/src/customer/activation-template');
 const originalFetch = global.fetch;
 const local = [], remote = [], logs = [];
 const app = {
@@ -25,8 +26,26 @@ Object.assign(process.env, {
   await sendLifecycleMail(app, message);
   await sendLifecycleMail(app, { ...message, to: 'customer@example.test' }, 'sign-in');
   await sendLifecycleMail(app, { ...message, to: 'receipt@example.test' }, 'funding');
+  const invoice = 'live-' + 'a'.repeat(32);
+  const business = await cardNotice('public', 'apple-google-pay', 'active', invoice);
+  assert.match(business.html, /business-v2.png/);
+  assert.match(business.html, /Active · Ready for Apple Pay &amp; Google Pay/);
+  assert.match(business.html, /href="https:\/\/surf.cards\/dashboard\/cards"/);
+  assert.doesNotMatch(business.html, /{{|test card|simulat|flex-plus/i);
+  for (const product of ['Flex','Virtual Card','virtual-card','Flex+']) {
+    const flex = await cardNotice('public', product, 'active', invoice);
+    assert.match(flex.html, /flex-plus-v2.png/);
+    assert.doesNotMatch(flex.html + flex.text, /Apple Pay|Google Pay|business-v2/);
+  }
+  const testnet = await cardNotice('public', 'Apple & Google Pay', 'tron_nile', require('node:crypto').randomUUID());
+  assert.match(testnet.text,/TRON Nile/);
+  assert.match(testnet.html,/business-v2.png/);
+  assert.doesNotMatch(testnet.html,/Ready for Apple Pay/);
+  await assert.rejects(cardNotice('public', 'unlisted', 'active', invoice));
+  await assert.rejects(cardNotice('public', 'Business', 'active', '<script>'));
+  await sendLifecycleMail(app, { ...business, to: 'active@example.test' }, 'activation');
   assert.deepEqual(local, ['other@example.test']);
-  assert.deepEqual(remote, [to, 'customer@example.test', 'receipt@example.test']);
+  assert.deepEqual(remote, [to, 'customer@example.test', 'receipt@example.test', 'active@example.test']);
   assert.match(logs[0], /delivered/);
   global.fetch = async () => Response.json({ success: true, result: { message_id: 'test', suppressed_recipients: [to] } });
   await assert.rejects(sendLifecycleMail(app, message), /did not accept/);

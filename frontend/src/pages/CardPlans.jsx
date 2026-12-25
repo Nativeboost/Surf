@@ -1,4 +1,5 @@
 import CardArtwork from '../components/CardArtwork.jsx'
+import PlanBadge from '../components/PlanBadge.jsx'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { highlightPlan } from '../components/planHighlight.js'
@@ -7,7 +8,7 @@ import styles from './DashboardCardsPage.module.css'
 
 const planCopy = {
   virtual: { subtitle: 'For online purchases', features: ['No monthly fee', 'Instant activation', 'Lifetime validity'] },
-  wallet: { subtitle: 'For online and in-store payments', features: ['No monthly fee', 'Apple Pay & Google Pay', 'Contactless payments'] },
+  wallet: { features: ['No monthly fee', 'Online purchases', 'Contactless payments'] },
   physical: { subtitle: 'Metal card for everyday use', features: ['Worldwide delivery', 'ATM withdrawals', 'Premium support'] },
 }
 
@@ -45,31 +46,30 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
           <legend className={styles.srOnly}>Choose a card</legend>
           {plans.map(card => (
             <label key={card.id} className={styles.planChoice}>
-              <CardArtwork variant={card.id} />
-              <span>
-                <strong>{card.title}</strong>
-                <small>{card.subtitle}</small>
-                <span className={styles.choicePrice}>{card.priceUsd === null ? '—' : usd.format(card.priceUsd)} <small>{card.priceNote}</small></span>
-              </span>
               <input type="radio" name="card-plan" checked={selected?.id === card.id}
                 disabled={!available(card)} onChange={() => setSelectedId(card.id)} />
+              <span>{card.id === 'physical' ? <>Physical<span className={styles.srOnly}> Crypto Card</span></> : card.title}</span>
+              <small>{card.priceUsd === null ? '—' : usd.format(card.priceUsd)}{card.id === 'physical' && ' · Soon'}</small>
             </label>
           ))}
         </fieldset>
         {!selected && <p role="status">{catalog ? 'No cards are available for purchase.' : 'Loading card prices…'}</p>}
-        {selected && <div className={styles.selectionSummary}>
-          <strong>{selected.title}</strong>
-          <p>{selected.id === 'wallet' ? 'No monthly fee · Apple Pay & Google Pay' : 'No monthly fees · Online payments'}</p>
-          <p>{selected.topUpFee} crypto top-up fee</p>
+        {selected && <>
+          <div className={styles.cardPreview} key={selected.id}>
+            <CardArtwork variant={selected.id} preview />
+          </div>
+          <div className={styles.selectionSummary} aria-live="polite">
+            <strong>{selected.id === 'wallet' ? selected.subtitle : 'Online payments'}</strong>
+            <p>{selected.topUpFee} top-up fee · No monthly fee</p>
+          </div>
           <div className={styles.selectionTotal}>
             {selected.flexPilot ? <span>Quantity · 1</span> : <label>Quantity <select value={quantities[selected.id]} onChange={event => setQuantities({...quantities, [selected.id]: Number(event.target.value)})}>
               {Array.from({length: 100}, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
             </select></label>}
-            <strong>{usd.format(selected.priceUsd * quantities[selected.id])}</strong>
+            <span>One-time fee <strong>{usd.format(selected.priceUsd * quantities[selected.id])}</strong></span>
           </div>
-        </div>}
+        </>}
         <button disabled={!selected} className={styles.continuePlan} type="button" onClick={() => buy(selected.id)}>Continue →</button>
-        <small>Physical cards are coming soon.</small>
       </div>
       <div className={styles.cardsGrid}>
           {plans.map((card) => (
@@ -79,14 +79,16 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
               className={`${styles.cardOption} ${card.variant === 'purple' ? styles['cardOption--featured'] : ''}`}
             >
               <div className={styles.cardPreview}>
-                <CardArtwork variant={card.id} />
+                <CardArtwork variant={card.id} preview />
               </div>
-              <h2 className={styles.cardOption__title}>{card.title}</h2>
+              <div className={styles.planHeading}>
+                <h2 className={styles.cardOption__title}>{card.title}</h2>
+                {card.badge && <PlanBadge className={styles.cardOption__badge}>{card.badge}</PlanBadge>}
+              </div>
               <p className={styles.cardOption__sub}>{card.subtitle}</p>
-              {card.badge ? <span className={styles.cardOption__badge}>{card.badge}</span> : <span className={styles.cardOption__badgeSpacer} />}
               <div className={styles.cardOption__priceRow}>
                 <strong>{card.priceUsd === null ? '—' : usd.format(card.priceUsd)}</strong>
-                <span>{card.priceNote}</span>
+                <span>{card.id === 'physical' ? 'Coming soon' : 'one-time'}</span>
               </div>
               <ul className={styles.cardOption__features}>
                 {card.topUpFee && <li>{card.topUpFee} top-up fee</li>}
@@ -95,14 +97,16 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
                 ))}
               </ul>
               <div className={styles.cardOption__qtyRow}>
-                <span>Quantity</span>
-                <div className={styles.qtyControl}>
-                  {card.flexPilot ? <span>1</span> : <>
-                    <button type="button" onClick={() => updateQty(card.id, -1)} aria-label="Decrease quantity">−</button>
-                    <span>{quantities[card.id]}</span>
-                    <button type="button" onClick={() => updateQty(card.id, 1)} aria-label="Increase quantity">+</button>
-                  </>}
-                </div>
+                {available(card) && <>
+                  <span>Quantity</span>
+                  <div className={styles.qtyControl}>
+                    {card.flexPilot ? <span>1</span> : <>
+                      <button type="button" onClick={() => updateQty(card.id, -1)} aria-label="Decrease quantity">−</button>
+                      <span>{quantities[card.id]}</span>
+                      <button type="button" onClick={() => updateQty(card.id, 1)} aria-label="Increase quantity">+</button>
+                    </>}
+                  </div>
+                </>}
               </div>
               <button
                 type="button"

@@ -10,7 +10,7 @@ const middleware: Core.MiddlewareFactory = (_config, { strapi }) => async (ctx, 
   const proof = auth.slice(7);
   ctx.status = await acceptActivation(strapi, proof);
   if (ctx.status === 202) {
-    void deliverActivationMails({ strapi }, proof.split('.')[0]).catch(() => strapi.log.error('Test card activation email queue is unavailable.'));
+    void deliverActivationMails({ strapi }, proof.split('.')[0]).catch(() => strapi.log.error('Card notification queue is unavailable.'));
   }
 };
 export default middleware;

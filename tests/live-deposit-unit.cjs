@@ -50,11 +50,14 @@ for (const scenario of cases) {
     assert.equal(lookup.mock.callCount(), scenario.claimed === false ? 0 : 1);
     assert.deepEqual(writes.slice(1).map(write => write.paymentState), scenario.expected ? [scenario.expected] : []);
     if (scenario.expected === 'received') {
+      assert.match(writes[1].activationNoticeId, /^[0-9a-f-]{36}$/);
+      assert.ok(writes[1].activationNotifyAt instanceof Date);
       assert.equal(writes[1].sweepState, 'waiting');
       assert.equal(writes[1].receivedUnits, '1000000');
       assert.equal(writes[1].txId, transfer.id);
     }
     if (scenario.expected === 'review') {
+      assert.equal(writes[1].activationNotifyAt, undefined);
       assert.equal(writes[1].sweepState, null);
       assert.equal(writes[1].issuerState, 'not_requested');
     }

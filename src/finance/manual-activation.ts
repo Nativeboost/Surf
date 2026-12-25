@@ -1,5 +1,5 @@
 import { amlCleared, type ScreenedPayment } from './amlbot';
-import { events, recordEvent } from './payment-events';
+import { events, newCardNotice, recordEvent } from './payment-events';
 import { allocated } from './overpayment';
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
@@ -107,7 +107,10 @@ export async function activateTestCard(app:Core.Strapi,source:Source,actor:strin
     }
     const row = await store.create({data:{documentId:randomUUID().replaceAll('-',''),reference,customerRef,productSlug,productName,
       origin:source.kind,providerMode:'simulation',cardRef:'test-'+randomUUID(),activatedAt:new Date(),activatedBy:actor}});
-    if (depositId) await recordEvent(app,depositId,'test_activation',{actor});
+    if (depositId) {
+      await app.db.query(depositUid).updateMany({ where: { id: depositId }, data: newCardNotice() });
+      await recordEvent(app,depositId,'test_activation',{actor});
+    }
     return present(row);
   });
 }

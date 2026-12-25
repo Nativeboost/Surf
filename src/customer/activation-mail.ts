@@ -1,12 +1,10 @@
 import { sendLifecycleMail, UnknownDelivery } from './lifecycle-mail';
 import { mailFailure } from './mail-error';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cardNotice, planName, validInvoice, validKind } from './activation-template';
 import type { Core } from '@strapi/strapi';
 
 const uid = 'api::card-activation-mail.card-activation-mail';
 const receiptUrl = 'https://surf.cards/dashboard/payment-lab/activation-receipt';
-const products = new Set(['Virtual Card', 'Apple & Google Pay']);
 const proofPattern = /^([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})\.[A-Za-z0-9_-]{43}$/;
 let verifying = 0;
 
@@ -22,14 +20,19 @@ export async function acceptActivation(app: Core.Strapi, proof: string) {
       headers: { Authorization: 'Bearer ' + proof }, redirect: 'error', signal: AbortSignal.timeout(12000),
     });
     if (!receipt.ok) return receipt.status === 404 ? 404 : 503;
-    const data = await receipt.json() as { reference?: string; customer?: number; product?: string };
+    const data = await receipt.json() as { reference?: string; customer?: number; product?: string; kind?: string; invoice?: string };
+    const product = planName(data.product);
+    // Receipts from an older transaction service were always simulated.
+    const kind = data.kind ?? 'simulation';
+    const invoice = data.invoice ?? data.reference;
     if (data.reference !== match[1] || !Number.isSafeInteger(data.customer) || data.customer! < 1 ||
-        typeof data.product !== 'string' || !products.has(data.product)) return 404;
+        !product || !validKind(kind) || !validInvoice(invoice, kind) ||
+        ((kind === 'simulation' || kind === 'tron_nile') && invoice !== data.reference)) return 404;
     const store = app.db.query(uid);
     const where = { reference: data.reference };
     if (!(await store.findOne({ where, select: ['id'] }))) {
       try {
-        await store.create({ data: { ...where, customer: data.customer, product: data.product, state: 'pending', attempts: 0, retryAt: new Date().toISOString() } });
+        await store.create({ data: { ...where, customer: data.customer, product, kind, invoice, state: 'pending', attempts: 0, retryAt: new Date().toISOString() } });
       } catch (error) {
         if (!(await store.findOne({ where, select: ['id'] }))) throw error;
       }
@@ -72,25 +75,18 @@ export async function deliverActivationMails({ strapi }: { strapi: Core.Strapi }
     });
     if (!claimed.count) continue;
     if (!account) {
-      strapi.log.error('Test card activation email requires a verified account for SC-' + row.reference);
+      strapi.log.error('Card notification requires a verified account for SC-' + row.reference);
       continue;
     }
     try {
-      const template = await readFile(join(strapi.dirs.static.public, 'email', 'activation.html'), 'utf8');
-      // Only catalog names from the fixed allowlist and validated UUIDs can enter this template.
-      const html = template.replace(/<!--product-->[\s\S]*?<!--\/product-->/, row.product)
-        .replace('<!--order-->', '<br>Invoice: SC-' + row.reference);
-      await sendLifecycleMail(strapi, {
-        to: account.email, subject: 'Your Surf Card is active', html,
-        text: row.product + ' is active in the Surf Card emulator. Your simulated USDT payment is confirmed.\nInvoice: SC-' +
-          row.reference + '\nNo funds were moved.\n\nOpen My Account: https://surf.cards/dashboard/email-code?next=dashboard',
-      });
+      const message = await cardNotice(strapi.dirs.static.public, row.product, row.kind ?? 'simulation', row.invoice ?? row.reference);
+      await sendLifecycleMail(strapi, { to: account.email, ...message }, 'activation');
     } catch (error) {
-      strapi.log.error('Test card activation email failed for SC-' + row.reference + ' (' + mailFailure(error) + ')');
+      strapi.log.error('Card notification failed for SC-' + row.reference + ' (' + mailFailure(error) + ')');
       await store.update({ where: { id: row.id }, data: { state: attempts < 5 && !(error instanceof UnknownDelivery) ? 'pending' : 'review', retryAt: new Date(Date.now() + attempts * 300000).toISOString() } });
       continue;
     }
     await store.update({ where: { id: row.id }, data: { state: 'sent', sentAt: new Date().toISOString() } });
-    strapi.log.info('Test card activation email accepted for invoice SC-' + row.reference);
+    strapi.log.info('Card notification accepted for notice ' + row.reference);
   }
 }
