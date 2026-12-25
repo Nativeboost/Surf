@@ -453,6 +453,7 @@
   margin: 18px 0 12px;
 }
 .cardOption__priceRow strong { font-size: 21px; line-height: 1.25; letter-spacing: -.035em; }
+.cardOption__priceRow del { color: var(--color-muted); font-size: 12px; }
 .cardOption__priceRow span { color: var(--color-muted); font-size: 12px; white-space: nowrap; }
 .cardOption__features {
   display: flex;

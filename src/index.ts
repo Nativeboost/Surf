@@ -1,5 +1,6 @@
 import { scheduleLiveDeposits } from './finance/deposit-scheduler';
 import { scheduleWelcomeDelivery } from './customer/welcome';
+import { flexRetailPrice, upgradeFlexRetailPrice } from './finance/product-price';
 import { upgradeVirtualTopUpFees } from './finance/top-up-settings';
 import { registerFinance } from './finance/routes';
 import type { Core } from '@strapi/strapi';
@@ -8,7 +9,7 @@ const demoProducts = [
   {
     name: 'Virtual Card',
     slug: 'virtual-card',
-    priceUsd: '49.00',
+    priceUsd: flexRetailPrice,
     issuanceType: 'virtual',
     availability: 'available',
     description: 'Surf Card virtual card — issuance fee',
@@ -39,6 +40,7 @@ export default {
 
   async bootstrap({ strapi }: { strapi: Core.Strapi }) {
     await upgradeVirtualTopUpFees(strapi);
+    await upgradeFlexRetailPrice(strapi);
     scheduleWelcomeDelivery(strapi);
     scheduleLiveDeposits(strapi);
     const settings = strapi.store({type:'core',name:'surf-receiving'});

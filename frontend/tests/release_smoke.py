@@ -13,10 +13,10 @@ reference = '56dccb55-93c0-4013-b944-38c259866270'
 challenge = 'c' * 48
 email = 'release@example.invalid'
 # Keep the original API labels for previously issued cards and invoices.
-product = dict(name='Virtual Card', slug='virtual-card', priceUsd=49)
+product = dict(name='Virtual Card', slug='virtual-card', priceUsd=49.90)
 card = dict(productName='Virtual Card', saleReference=reference, cardNumber=1, status='active',
             balanceCents=0, retailBps=300, activeSince='2026-12-01T10:00:00Z')
-invoice = dict(reference=reference, productName='Virtual Card', quantity=1, totalCents=4900,
+invoice = dict(reference=reference, productName='Virtual Card', quantity=1, totalCents=4990,
                mode='simulation', address='SIM-56dccb55', qr='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
                expiresAt='2099-12-01T10:00:00Z')
 
@@ -265,7 +265,7 @@ def check_responsive_storefront(page):
         expect(page.locator('#fees del:visible')).to_have_count(0 if mobile else 1)
         if mobile:
             expect(page.locator('#fees tbody tr').first.locator('td')).to_have_text(
-                ['$49.00', '$59.00', '$450.00'], use_inner_text=True)
+                ['$49.90', '$59.00', '$450.00'], use_inner_text=True)
         benefits = page.locator('section[aria-labelledby="flow-title"] ul')
         expect(benefits.locator('li').first).to_have_text('No paperwork')
         assert benefits.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
@@ -1026,7 +1026,7 @@ def check(browser, width, height):
         expect(page.get_by_role('region', name='Choose payment method')).to_have_count(0)
     page.get_by_role('link', name='Back to card plans').click()
     summary = page.get_by_role('complementary').filter(has_text='Issuance fee')
-    for query, label, price in [('', '1 card', '$49.00'), ('&quantity=100', '100 cards', '$4,900.00')]:
+    for query, label, price in [('', '1 card', '$49.90'), ('&quantity=100', '100 cards', '$4,990.00')]:
         page.goto(origin + '/dashboard/cards?buy=virtual-card' + query)
         expect(summary.get_by_role('heading')).to_have_text('Flex+')
         expect(summary).to_contain_text(label)
@@ -1069,6 +1069,7 @@ def check(browser, width, height):
         expect(badge.locator('svg path')).to_have_count(2)
         expect(business.locator('p').first).to_have_text('Apple Pay & Google Pay')
         expect(business.locator('strong')).to_have_text('$1.00')  # Account price overrides public pricing.
+        expect(business.locator('del')).to_have_count(0)  # No retail discount claim for a pilot price.
         expect(business).to_contain_text('Tap-to-Pay in stores')
         expect(page.locator('article[data-plan="virtual"]')).to_contain_text('Works online worldwide')
         expect(page.locator('article[data-plan="physical"]')).to_contain_text('Worldwide delivery included')

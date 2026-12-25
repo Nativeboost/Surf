@@ -15,7 +15,7 @@ export const cardOptions = [
     topUpFee: virtualTopUpFee,
     priceNote: '/ one-time',
     variant: 'light',
-    priceUsd: 49,
+    priceUsd: 49.90,
     features: [
       'No monthly fees',
       'Accept local payments',

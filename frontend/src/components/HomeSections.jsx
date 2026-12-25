@@ -409,7 +409,7 @@ function TableLabel({ children }) {
 }
 
 const feeRows = [
-  ['One-time issuance fee', '$49.00', '$59.00', '$450.00'],
+  ['One-time issuance fee', ...cardOptions.map(card => usd.format(card.priceUsd))],
   ['Monthly maintenance fee', '$0.00', '$0.00', '$0.00'],
   ['Crypto top-up fee', virtualTopUpFee, businessTopUpFee, physicalTopUpFee],
   ['Online purchases', '$0.00', '$0.00', '$0.00'],
@@ -433,10 +433,10 @@ function FeesSection() {
             </tr>
           </thead>
           <tbody>
-            {feeRows.map(([feature, virtual, wallet, physical]) => {
+            {feeRows.map(([feature, ...values]) => {
               const isFree = feature === 'Monthly maintenance fee' || feature === 'Online purchases'
-              const renderCell = (val, isStrike) => {
-                if (isStrike) return <><del className={styles.fees__strike}>$99.00</del> {val}</>
+              const renderCell = (val, comparePrice) => {
+                if (comparePrice) return <><del className={styles.fees__strike}>{usd.format(comparePrice)}</del> {val}</>
                 if (val === '✓') {
                   return (
                     <span className={styles.fees__check} aria-label="Included">
@@ -450,9 +450,11 @@ function FeesSection() {
               return (
                 <tr key={feature}>
                   <th scope="row"><TableLabel>{feature}</TableLabel></th>
-                  <td className={isFree ? styles.fees__free : ''}>{renderCell(virtual, false)}</td>
-                  <td className={isFree ? styles.fees__free : ''}>{renderCell(wallet, feature === 'One-time issuance fee')}</td>
-                  <td className={isFree ? styles.fees__free : ''}>{renderCell(physical, false)}</td>
+                  {cardOptions.map((card, index) => (
+                    <td key={card.id} className={isFree ? styles.fees__free : ''}>
+                      {renderCell(values[index], feature === 'One-time issuance fee' && card.compareUsd)}
+                    </td>
+                  ))}
                 </tr>
               )
             })}
