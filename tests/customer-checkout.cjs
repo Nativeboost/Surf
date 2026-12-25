@@ -44,6 +44,19 @@ async function main() {
     welcomes = new Map(), activations = [];
   try {
     const catalogQuery = app.db.query('api::card-product.card-product');
+    const { upgradeFlexRetailPrice } = require('../dist/src/finance/product-price');
+    const retailPrices = async () => (await catalogQuery.findMany({ orderBy: { sortOrder: 'asc' } }))
+      .map(product => Number(product.priceUsd));
+    const flex = { slug: 'virtual-card' };
+    assert.deepEqual(await retailPrices(), [49.90, 59, 450]);
+    await catalogQuery.updateMany({ where: flex, data: { priceUsd: 49 } });
+    await app.store({ type: 'core', name: 'surf-receiving' }).set({ key: 'catalog-flex-retail-4990-v1', value: false });
+    await upgradeFlexRetailPrice(app);
+    assert.deepEqual(await retailPrices(), [49.90, 59, 450]);
+    await catalogQuery.updateMany({ where: flex, data: { priceUsd: 49 } });
+    await upgradeFlexRetailPrice(app);
+    assert.deepEqual(await retailPrices(), [49, 59, 450]); // Subsequent admin price edits survive restarts.
+    await catalogQuery.updateMany({ where: flex, data: { priceUsd: 49.90 } });
     const rates = async () => (await catalogQuery.findMany({orderBy:{sortOrder:'asc'}}))
       .map(p=>Number(p.topUpFeePercent));
     assert.deepEqual(await rates(),[3,3.5,3.5]);
@@ -205,7 +218,7 @@ async function main() {
         };
       const first = await receipt(a, 'create', input),
         second = await receipt(b, 'create', input);
-      assert.equal(first.totalCents, 4900);
+      assert.equal(first.totalCents, 4990);
       assert.equal(first.state, 'awaiting');
       assert.equal(first.receipt, undefined);
       assert.match(first.qr, /^data:image\/svg\+xml/);
@@ -226,7 +239,7 @@ async function main() {
       const paid = await receipt(a, 'simulate', { reference: first.reference });
       assert.equal(paid.state, 'paid');
       assert.equal(paid.receipt.reference, 'SIM-' + first.reference);
-      assert.equal(paid.receipt.amountCents, 4900);
+      assert.equal(paid.receipt.amountCents, 4990);
       assert.ok(Number.isFinite(Date.parse(paid.receipt.receivedAt)));
       for (const action of ['simulate', 'view']) {
         assert.deepEqual((await receipt(a, action, { reference: first.reference })).receipt, paid.receipt);
@@ -235,7 +248,7 @@ async function main() {
       const before = await wallet(a);
       assert.equal(before.balanceCents,0);
       assert.deepEqual(before.fundingHistory,[]);
-      assert.equal(before.issuanceRevenueCents,4900);
+      assert.equal(before.issuanceRevenueCents,4990);
       assert.equal(before.cards.length,1);
       assert.equal(before.cards[0].retailBps,300);
       for (const slug of ['virtual-card','apple-google-pay'])
@@ -272,8 +285,8 @@ async function main() {
       assert.equal(funded.surfRevenueCents,undefined);
       const { salesOverview } = require('../dist/src/finance/sales');
       const overview = await salesOverview(app);
-      assert.equal(overview.simulatedTotals.issuance,4900);
-      assert.deepEqual(overview.simulatedTotals,{issuance:4900,gross:100000,credited:97000,surf:1500,issuer:98500});
+      assert.equal(overview.simulatedTotals.issuance,4990);
+      assert.deepEqual(overview.simulatedTotals,{issuance:4990,gross:100000,credited:97000,surf:1500,issuer:98500});
       assert.equal((await receipt(a,'fund',topUp)).reference,funded.reference);
       assert.equal((await api(a,'fund',{...topUp,grossCents:120000})).status,422);
       assert.equal(fundingMail.length,1);
@@ -298,7 +311,7 @@ async function main() {
       assert.deepEqual(await receipt(b,'portfolio',{view:'history',saleReference:first.reference,cardNumber:1}),{items:[],nextBefore:null});
       assert.equal((await receipt(a,'portfolio',{view:'fund-status',nonce:topUp.nonce})).receipt.reference,funded.reference);
       assert.equal((await receipt(b,'portfolio',{view:'fund-status',nonce:topUp.nonce})).receipt,null);
-      assert.equal(after.issuanceRevenueCents,4900);
+      assert.equal(after.issuanceRevenueCents,4990);
       assert.equal((await wallet(b)).balanceCents,0);
       const { relayPaidActivations, inspectActivationReceipt } = require('../dist/src/finance/activation-receipt');
       const { acceptActivation, deliverActivationMails } = require('../dist/src/customer/activation-mail');

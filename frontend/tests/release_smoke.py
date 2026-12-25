@@ -13,10 +13,10 @@ reference = '56dccb55-93c0-4013-b944-38c259866270'
 challenge = 'c' * 48
 email = 'release@example.invalid'
 # Keep the original API labels for previously issued cards and invoices.
-product = dict(name='Virtual Card', slug='virtual-card', priceUsd=49)
-card = dict(productName='Virtual Card', saleReference=reference, cardNumber=1,
+product = dict(name='Virtual Card', slug='virtual-card', priceUsd=49.90)
+card = dict(productName='Virtual Card', saleReference=reference, cardNumber=1, status='active',
             balanceCents=0, retailBps=300, activeSince='2026-12-01T10:00:00Z')
-invoice = dict(reference=reference, productName='Virtual Card', quantity=1, totalCents=4900,
+invoice = dict(reference=reference, productName='Virtual Card', quantity=1, totalCents=4990,
                mode='simulation', address='SIM-56dccb55', qr='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
                expiresAt='2099-12-01T10:00:00Z')
 
@@ -52,10 +52,16 @@ def check_card_symbols(art, *, mastercard=True):
         await document.fonts.ready
         const face = el.getBoundingClientRect()
         const brand = el.firstElementChild, label = el.lastElementChild
+        const words = brand.querySelector('span'), mark = brand.querySelector('img')
+        const wordStyle = getComputedStyle(words)
+        const center = node => (node.getBoundingClientRect().top + node.getBoundingClientRect().bottom) / 2
+        if (!wordStyle.fontFamily.startsWith('Montserrat') || wordStyle.fontWeight !== '500' ||
+            getComputedStyle(words.querySelector('b')).fontWeight !== '700' ||
+            Math.abs(center(mark) - center(words)) > 1) return false
         const typeSize = parseFloat(getComputedStyle(label).fontSize)
         const [chip, tap] = [...el.querySelectorAll('svg:not([data-network])')].map(e => e.getBoundingClientRect())
         const logo = el.querySelector('[data-network]')?.getBoundingClientRect()
-        return brand.querySelector('span').getBoundingClientRect().width > 0 &&
+        return words.getBoundingClientRect().width > 0 &&
             brand.getBoundingClientRect().right < label.getBoundingClientRect().left &&
             label.getBoundingClientRect().right <= face.right &&
             typeSize >= Math.min(14, face.width * .043) && typeSize <= face.width * .08 &&
@@ -259,7 +265,7 @@ def check_responsive_storefront(page):
         expect(page.locator('#fees del:visible')).to_have_count(0 if mobile else 1)
         if mobile:
             expect(page.locator('#fees tbody tr').first.locator('td')).to_have_text(
-                ['$49.00', '$59.00', '$450.00'], use_inner_text=True)
+                ['$49.90', '$59.00', '$450.00'], use_inner_text=True)
         benefits = page.locator('section[aria-labelledby="flow-title"] ul')
         expect(benefits.locator('li').first).to_have_text('No paperwork')
         assert benefits.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
@@ -1020,7 +1026,7 @@ def check(browser, width, height):
         expect(page.get_by_role('region', name='Choose payment method')).to_have_count(0)
     page.get_by_role('link', name='Back to card plans').click()
     summary = page.get_by_role('complementary').filter(has_text='Issuance fee')
-    for query, label, price in [('', '1 card', '$49.00'), ('&quantity=100', '100 cards', '$4,900.00')]:
+    for query, label, price in [('', '1 card', '$49.90'), ('&quantity=100', '100 cards', '$4,990.00')]:
         page.goto(origin + '/dashboard/cards?buy=virtual-card' + query)
         expect(summary.get_by_role('heading')).to_have_text('Flex+')
         expect(summary).to_contain_text(label)
@@ -1035,7 +1041,7 @@ def check(browser, width, height):
         expect(page.get_by_role('radio', name='Business', exact=False)).to_be_checked()
         expect(page.get_by_role('radio', name='Business', exact=False)).to_have_accessible_name(re.compile(r'\$1\.00'))
         preview = page.locator('[data-artwork="wallet"]:visible')
-        expect(preview).to_contain_text('•••• •••• •••• 2026')
+        expect(preview).to_contain_text('•••• •••• •••• 2027')
         expect(preview.locator('[data-network="mastercard"]')).to_be_visible()
         check_card_waves(preview)
         fees = page.locator('summary').filter(has_text='3.5% top-up fee')
@@ -1044,7 +1050,7 @@ def check(browser, width, height):
         page.get_by_role('radio', name='Flex+', exact=False).check()
         expect(page.locator('details[open]')).to_have_count(0)
         expect(preview).to_have_count(0)
-        expect(page.locator('[data-artwork="virtual"]:visible')).to_contain_text('2026')
+        expect(page.locator('[data-artwork="virtual"]:visible')).to_contain_text('2027')
         proceed = page.get_by_role('button', name='Continue →')
         if width == 390 and height == 844:
             box = proceed.bounding_box()
@@ -1063,12 +1069,19 @@ def check(browser, width, height):
         expect(badge.locator('svg path')).to_have_count(2)
         expect(business.locator('p').first).to_have_text('Apple Pay & Google Pay')
         expect(business.locator('strong')).to_have_text('$1.00')  # Account price overrides public pricing.
+        expect(business.locator('del')).to_have_count(0)  # No retail discount claim for a pilot price.
         expect(business).to_contain_text('Tap-to-Pay in stores')
         expect(page.locator('article[data-plan="virtual"]')).to_contain_text('Works online worldwide')
         expect(page.locator('article[data-plan="physical"]')).to_contain_text('Worldwide delivery included')
         page.mouse.move(0, 0)
         for plan in page.locator('article[data-plan]').all():
+            preview = plan.locator('[data-artwork]')
+            expect(preview).to_contain_text('•••• •••• •••• 2027')
+            check_card_symbols(preview)
+            label = '/ Coming soon' if plan.get_attribute('data-plan') == 'physical' else '/ one-time'
+            expect(plan.get_by_text(label, exact=True)).to_be_visible()
             expect(plan.locator('li')).to_have_count(7)
+            expect(plan.locator('li > svg')).to_have_count(7)
             expect(plan).to_have_css('border-top-color', 'rgb(229, 232, 237)')
         business.hover()
         expect(business).to_have_css('border-top-color', 'rgb(199, 192, 245)')
@@ -1256,7 +1269,14 @@ def check(browser, width, height):
     for variant, title in [('virtual', 'Flex+'), ('wallet', 'Business')]:
         art = choices.locator(f'[data-artwork="{variant}"]')
         expect(art.get_by_text(title, exact=True)).to_be_visible()
+        choice = choices.get_by_role('listitem').filter(has=page.locator(f'[data-artwork="{variant}"]'))
+        expect(choice.locator('[data-status] + span')).to_have_text(title)
+        expect(choice.locator('[data-status] + span')).to_be_visible()
         check_card_symbols(art)
+        if width >= 768:
+            choice.get_by_role('link').hover()
+            art.evaluate('el => Promise.all(el.getAnimations().map(animation => animation.finished))')
+            check_card_symbols(art)
         expect(choices.get_by_role('link', name='Virtual · ' + title, exact=True)).to_be_visible()
     choices.get_by_role('button', name='Rename Flex+').click()
     expect(choices.get_by_label('Card name')).to_be_focused()

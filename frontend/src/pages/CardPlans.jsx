@@ -1,4 +1,5 @@
 import CardArtwork from '../components/CardArtwork.jsx'
+import Icon from '../components/Icon.jsx'
 import PlanBadge from '../components/PlanBadge.jsx'
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -10,11 +11,13 @@ function PlanBenefits({ card, compact = false }) {
   // The heading and price already describe the wallet and the issuance fee.
   const benefits = card.features.filter(item =>
     item !== card.subtitle && item !== 'One-time issuance fee' && !(compact && item === 'No monthly fees'))
+  if (!compact) benefits.unshift(card.topUpFee + ' crypto top-up fee')
+  if (card.id === 'wallet') benefits.push('Online purchases')
   return (
     <ul className={styles.cardOption__features}>
-      {!compact && <li>{card.topUpFee} crypto top-up fee</li>}
-      {benefits.map(item => <li key={item}>{item}</li>)}
-      {card.id === 'wallet' && <li>Online purchases</li>}
+      {benefits.map(item => (
+        <li key={item}><Icon name="check" size={16} strokeWidth={2.4} />{item}</li>
+      ))}
     </ul>
   )
 }
@@ -102,7 +105,9 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
               <p className={styles.cardOption__sub}>{card.id === 'physical' ? 'Metal card for everyday use' : card.subtitle}</p>
               <div className={styles.cardOption__priceRow}>
                 <strong>{usd.format(card.priceUsd ?? card.listPriceUsd)}</strong>
-                <span>{card.id === 'physical' ? 'Coming soon' : card.priceUsd === null ? 'List price' : 'one-time'}</span>
+                {card.compareUsd > card.priceUsd && card.priceUsd === card.listPriceUsd &&
+                  <del>{usd.format(card.compareUsd)}</del>}
+                <span>/ {card.id === 'physical' ? 'Coming soon' : card.priceUsd === null ? 'List price' : 'one-time'}</span>
               </div>
               <PlanBenefits card={card} />
               <div className={styles.cardOption__qtyRow}>

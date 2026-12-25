@@ -63,7 +63,8 @@
   overflow-wrap: anywhere;
 }
 .meta {
-  gap: 4px 7px;
+  container: card-meta / inline-size;
+  gap: 2px 4px;
   flex-wrap: wrap;
   font-size: 12px;
   line-height: 1.4;
@@ -73,7 +74,11 @@
 .status::before { content: ''; width: 6px; height: 6px; background: #1cbb86; border-radius: 50%; }
 .status[data-status="frozen"] { color: #4057a8; }
 .status[data-status="frozen"]::before { background: #7592ec; }
-.meta > span + span::before { content: '·'; margin-right: 7px; }
+.meta > span + span::before { content: '·'; margin-right: 4px; }
+@container card-meta (max-width: 219px) {
+  .meta > span:nth-child(3) { flex-basis: 100%; }
+  .meta > span:nth-child(3)::before { content: none; }
+}
 /* Stretch the link across the card, leaving rename controls above its hit area. */
 .choice::after { content: ''; position: absolute; inset: 0; border-radius: 22px; }
 .choice:focus-visible { outline: none; }
@@ -241,7 +246,7 @@
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .face > [data-artwork] { transition: transform .26s ease; }
-  .card:has(.choice:hover) .face > [data-artwork] { transform: translateY(-2px) rotate(-2deg); }
+  .card:has(.choice:hover) .face > [data-artwork] { transform: translateY(-2px); }
 }
 @container funding (max-width: 780px) {
   .choices { grid-template-columns: 1fr; gap: 12px; }
@@ -274,8 +279,6 @@
     padding: 16px;
   }
   .arrow { top: 12px; right: 10px; width: 26px; height: 26px; }
-  .meta { gap: 2px 5px; }
-  .meta > span + span::before { margin-right: 5px; }
   .breakdown { margin-block: 18px; }
   .breakdown div:last-child { padding-top: 12px; margin-top: 12px; }
   .field { padding: 13px; }

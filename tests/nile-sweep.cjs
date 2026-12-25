@@ -45,7 +45,7 @@ module.exports = async function checkNileSweeps(app) {
           return { balance: balances.get(input.address) || 0 };
         case 'walletsolidity/triggerconstantcontract':
           return {
-            constant_result: [(49000000).toString(16).padStart(64, '0')],
+            constant_result: [(49900000).toString(16).padStart(64, '0')],
           };
         case 'wallet/broadcasttransaction':
           broadcast.push(input);
@@ -132,7 +132,7 @@ module.exports = async function checkNileSweeps(app) {
       tx.raw_data.contract[0].parameter.value.owner_address,
       '41' + nile.addressHex(address),
     );
-    const amount = (49000000).toString(16).padStart(64, '0'),
+    const amount = (49900000).toString(16).padStart(64, '0'),
       recipient = nile.addressHex(common).padStart(64, '0');
     assert.equal(
       tx.raw_data.contract[0].parameter.value.data,
