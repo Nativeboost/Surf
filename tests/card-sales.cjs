@@ -78,7 +78,7 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
       const sale = await r.json();
       orders.push(sale);
       assert.equal(sale.paymentStatus, 'unpaid');
-      assert.equal(sale.totalCents, 9800);
+      assert.equal(sale.totalCents, 2 * 4990);
       assert.ok(sale.testDestination.startsWith('TEST-' + network + '-'));
       const retry = await (await post('/test', input)).json();
       assert.equal(retry.testDestination, sale.testDestination);
@@ -195,7 +195,9 @@ module.exports = async function checkCardSales({ base, headers, mode, create }) 
   assert.deepEqual(product.test, { buyers: 2, purchases: 3 });
   assert.deepEqual(product.live, { buyers: 1, purchases: 2 });
   assert.equal(snapshot.sales.filter(s => s.cardholderEmail === 'guest@example.test').length,2);
-  assert.equal(snapshot.sales.filter(s => s.cardholderEmail === 'legacy@example.test').length,1);
+  const legacySales = snapshot.sales.filter(s => s.cardholderEmail === 'legacy@example.test');
+  assert.equal(legacySales.length, 1);
+  assert.equal(legacySales[0].totalCents, 9800);
   assert.equal(snapshot.sales.filter((s) => s.paymentStatus === 'unpaid').length, 6);
   assert.equal(report.sales.filter((s) => s.badge === 'Active').length, 3);
 };
