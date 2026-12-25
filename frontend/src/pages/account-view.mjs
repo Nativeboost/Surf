@@ -525,7 +525,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           !editing && nameButton(card)),
         h('strong',{className:F.balance},h('span',{className:F.srOnly},'Card balance '),
           hiddenAmounts ? '••••••' : '$'+currency(card.balanceCents)),
-        h('div',{className:F.meta},status,card.nickname && h('span',null,plan),
+        h('div',{className:F.meta},status,h('span',null,plan),
           !selected && h('span',null,detail))),
       selected
         ? routeLink(canSwitch ? addMoney : shop+'#owned-cards',F.change,

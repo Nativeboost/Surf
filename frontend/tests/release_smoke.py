@@ -14,7 +14,7 @@ challenge = 'c' * 48
 email = 'release@example.invalid'
 # Keep the original API labels for previously issued cards and invoices.
 product = dict(name='Virtual Card', slug='virtual-card', priceUsd=49)
-card = dict(productName='Virtual Card', saleReference=reference, cardNumber=1,
+card = dict(productName='Virtual Card', saleReference=reference, cardNumber=1, status='active',
             balanceCents=0, retailBps=300, activeSince='2026-12-01T10:00:00Z')
 invoice = dict(reference=reference, productName='Virtual Card', quantity=1, totalCents=4900,
                mode='simulation', address='SIM-56dccb55', qr='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
@@ -1259,6 +1259,9 @@ def check(browser, width, height):
     for variant, title in [('virtual', 'Flex+'), ('wallet', 'Business')]:
         art = choices.locator(f'[data-artwork="{variant}"]')
         expect(art.get_by_text(title, exact=True)).to_be_visible()
+        choice = choices.get_by_role('listitem').filter(has=page.locator(f'[data-artwork="{variant}"]'))
+        expect(choice.locator('[data-status] + span')).to_have_text(title)
+        expect(choice.locator('[data-status] + span')).to_be_visible()
         check_card_symbols(art)
         expect(choices.get_by_role('link', name='Virtual · ' + title, exact=True)).to_be_visible()
     choices.get_by_role('button', name='Rename Flex+').click()
