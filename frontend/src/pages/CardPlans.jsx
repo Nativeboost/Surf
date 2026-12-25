@@ -102,7 +102,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
               <p className={styles.cardOption__sub}>{card.id === 'physical' ? 'Metal card for everyday use' : card.subtitle}</p>
               <div className={styles.cardOption__priceRow}>
                 <strong>{usd.format(card.priceUsd ?? card.listPriceUsd)}</strong>
-                <span>{card.id === 'physical' ? 'Coming soon' : card.priceUsd === null ? 'List price' : 'one-time'}</span>
+                <span>/ {card.id === 'physical' ? 'Coming soon' : card.priceUsd === null ? 'List price' : 'one-time'}</span>
               </div>
               <PlanBenefits card={card} />
               <div className={styles.cardOption__qtyRow}>

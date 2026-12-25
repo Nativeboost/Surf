@@ -1,8 +1,10 @@
 /*
   X-Surf-UI: source-v1
 
+# During a rollout the SPA fallback can serve HTML for a missing chunk.
+# Revalidate it instead of caching a broken import for a year.
 /assets/*
-  Cache-Control: public, max-age=31536000, immutable
+  Cache-Control: public, max-age=0, must-revalidate
 
 /images/how-it-works/*
   Cache-Control: public, max-age=3600, no-transform

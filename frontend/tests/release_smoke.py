@@ -1035,7 +1035,7 @@ def check(browser, width, height):
         expect(page.get_by_role('radio', name='Business', exact=False)).to_be_checked()
         expect(page.get_by_role('radio', name='Business', exact=False)).to_have_accessible_name(re.compile(r'\$1\.00'))
         preview = page.locator('[data-artwork="wallet"]:visible')
-        expect(preview).to_contain_text('•••• •••• •••• 2026')
+        expect(preview).to_contain_text('•••• •••• •••• 2027')
         expect(preview.locator('[data-network="mastercard"]')).to_be_visible()
         check_card_waves(preview)
         fees = page.locator('summary').filter(has_text='3.5% top-up fee')
@@ -1044,7 +1044,7 @@ def check(browser, width, height):
         page.get_by_role('radio', name='Flex+', exact=False).check()
         expect(page.locator('details[open]')).to_have_count(0)
         expect(preview).to_have_count(0)
-        expect(page.locator('[data-artwork="virtual"]:visible')).to_contain_text('2026')
+        expect(page.locator('[data-artwork="virtual"]:visible')).to_contain_text('2027')
         proceed = page.get_by_role('button', name='Continue →')
         if width == 390 and height == 844:
             box = proceed.bounding_box()
@@ -1068,6 +1068,9 @@ def check(browser, width, height):
         expect(page.locator('article[data-plan="physical"]')).to_contain_text('Worldwide delivery included')
         page.mouse.move(0, 0)
         for plan in page.locator('article[data-plan]').all():
+            expect(plan.locator('[data-artwork]')).to_contain_text('•••• •••• •••• 2027')
+            label = '/ Coming soon' if plan.get_attribute('data-plan') == 'physical' else '/ one-time'
+            expect(plan.get_by_text(label, exact=True)).to_be_visible()
             expect(plan.locator('li')).to_have_count(7)
             expect(plan).to_have_css('border-top-color', 'rgb(229, 232, 237)')
         business.hover()

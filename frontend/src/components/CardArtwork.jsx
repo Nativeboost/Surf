@@ -4,7 +4,7 @@ const labels = { virtual: 'Flex+', wallet: 'Business', physical: 'Physical' }
 
 // The adjacent plan or account label already announces the card.
 export default function CardArtwork({ variant, className = '', last4, network, preview = false, fanPosition }) {
-  const digits = preview ? '2026' : /^[0-9]{4}$/.test(last4) ? last4 : '••••'
+  const digits = preview ? '2027' : /^[0-9]{4}$/.test(last4) ? last4 : '••••'
   const mastercard = preview || String(network).toLowerCase() === 'mastercard'
   return (
     <span className={styles.face + ' ' + className} data-artwork={variant} data-fan={fanPosition} aria-hidden="true">
