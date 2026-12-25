@@ -21,7 +21,7 @@
   cursor: not-allowed;
 }
 
-:is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):has(:focus-visible) {
+#pricing article[class*="_pricingCard_"]:has(:focus-visible) {
   border-color: #416df5;
   box-shadow: 0 3px 15px rgb(76 146 240 / 16%);
 }
@@ -35,8 +35,8 @@
 
 @media (hover: hover) and (pointer: fine) {
   :is(#pricing article[class*="_pricingCard_"], article[class*="_cardOption_"]):hover {
-    border-color: #416df5;
-    box-shadow: 0 4px 16px rgb(76 146 240 / 16%), 0 1px 4px rgb(76 146 240 / 6%);
+    border-color: var(--plan-hover-border, #416df5);
+    box-shadow: var(--plan-hover-shadow, 0 4px 16px rgb(76 146 240 / 16%), 0 1px 4px rgb(76 146 240 / 6%));
   }
   :is(#pricing a[class*="pricingCard__button"]:not([aria-disabled="true"]), article[class*="_cardOption_"] button[class*="cardOption__btn"]:enabled):hover {
     background: #111114;
@@ -61,7 +61,7 @@
     pointer-events: none;
     opacity: 0;
     transition: opacity 160ms ease-out;
-    background: radial-gradient(170px circle at var(--surf-light-x, 50%) var(--surf-light-y, 35%), #78a8ff, transparent 85%);
+    background: radial-gradient(170px circle at var(--surf-light-x, 50%) var(--surf-light-y, 35%), var(--plan-hover-glint, #78a8ff), transparent 85%);
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
@@ -111,11 +111,8 @@
 [data-surf-account] [class*="networkBtn_"]:disabled { color: inherit; opacity: .55; cursor: default; }
 [data-surf-account] [class*="qrPreview"] img { width: 112px; max-width: 100%; height: auto; }
 
-/* The recommended dashboard plan retains its accent outside interaction. */
-#root article[class*="cardOption--featured"]:not(:hover):not(:focus-within) {
-  border-color: #6c53f5;
-}
-#root article[class*="cardOption--featured"] button[class*="cardOption__btn"]:enabled:not(:hover) {
+/* Only the recommended plan's action keeps its accent at rest. */
+#root article[data-plan="wallet"] button[class*="cardOption__btn"]:enabled:not(:hover) {
   background: #6546ec;
   border-color: #6546ec;
   color: white;

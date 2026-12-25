@@ -282,6 +282,15 @@
   .input { min-height: 32px; font-size: 28px; }
   .confirm { min-height: 48px; }
 }
+@media (max-height: 700px) {
+  @container funding (max-width: 780px) {
+    /* Leave room for the fixed navigation on short phones. */
+    .panel { padding-block: 10px; }
+    .field { padding-block: 9px; row-gap: 4px; }
+    .breakdown { margin-block: 12px; }
+    .breakdown div:last-child { padding-top: 9px; margin-top: 9px; }
+  }
+}
 @container funding (max-width: 334px) {
   .card, .transfer .card { padding: 10px; gap: 6px 10px; grid-template-columns: 40% minmax(0, 1fr); }
   .title { font-size: 14px; padding-right: 16px; }

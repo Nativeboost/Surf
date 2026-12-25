@@ -382,6 +382,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     }
     function renderCard(card, index) {
       const key = cardKey(card);
+      const identifier = [card.status === 'frozen' && 'Frozen', card.nickname].filter(Boolean).join(' · ');
       const flipped = shownCard === key && currentKey === key;
       const descriptionId = 'card-back-' + index;
       const detail = (title, value) => h('span',{className:H.flipField},
@@ -403,8 +404,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
               h('span',{className:H.flipBrand},h('img',{src:'/images/surf-card-mark.png',alt:''}), h('span',null,h('b',null,'Surf'),' Card')),
               h('span',{className:H.carouselName},planFor(card).title)),
             h('strong',{className:H.flipBalance},hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),
-            h('span',{className:H.flipIdentifier},card.status==='frozen' && 'Frozen · ',
-              card.nickname || 'Card '+card.cardNumber)),
+            identifier && h('span',{className:H.flipIdentifier},identifier)),
           h('span',{className:H.flipBack,'aria-hidden':!flipped,id:descriptionId},
             flipped && h(React.Fragment,null,
               detail('Card number','0000 0000 0000 '+cardSuffix(card,'0000')),

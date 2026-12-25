@@ -1,23 +1,31 @@
 import CardArtwork from '../components/CardArtwork.jsx'
 import PlanBadge from '../components/PlanBadge.jsx'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { highlightPlan } from '../components/planHighlight.js'
 import { cardOptions, usd } from '../cardPlans.js'
 import styles from './DashboardCardsPage.module.css'
 
-const planCopy = {
-  virtual: { subtitle: 'For online purchases', features: ['No monthly fee', 'Instant activation', 'Lifetime validity'] },
-  wallet: { features: ['No monthly fee', 'Online purchases', 'Contactless payments'] },
-  physical: { subtitle: 'Metal card for everyday use', features: ['Worldwide delivery', 'ATM withdrawals', 'Premium support'] },
+function PlanBenefits({ card, compact = false }) {
+  // The heading and price already describe the wallet and the issuance fee.
+  const benefits = card.features.filter(item =>
+    item !== card.subtitle && item !== 'One-time issuance fee' && !(compact && item === 'No monthly fees'))
+  return (
+    <ul className={styles.cardOption__features}>
+      {!compact && <li>{card.topUpFee} crypto top-up fee</li>}
+      {benefits.map(item => <li key={item}>{item}</li>)}
+      {card.id === 'wallet' && <li>Online purchases</li>}
+    </ul>
+  )
 }
 
 export default function CardPlans({ onPreviewBuy, catalog }) {
   const navigate = useNavigate()
+  const mobilePlan = useRef(null)
   const [quantities, setQuantities] = useState({ virtual: 1, wallet: 1, physical: 1 })
   const [selectedId, setSelectedId] = useState('wallet')
   const plans = cardOptions.map(option => {
-    const card = { ...option, ...planCopy[option.id] }
+    const card = { ...option, listPriceUsd: option.priceUsd }
     if (onPreviewBuy || card.id === 'physical') return card
     const product = catalog?.find(item => item.slug === card.slug)
     const price = Number(product?.priceUsd)
@@ -41,7 +49,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
 
   return (
     <>
-      <div className={styles.mobilePlans}>
+      <div ref={mobilePlan} className={styles.mobilePlans}>
         <fieldset className={styles.planPicker}>
           <legend className={styles.srOnly}>Choose a card</legend>
           {plans.map(card => (
@@ -49,7 +57,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
               <input type="radio" name="card-plan" checked={selected?.id === card.id}
                 disabled={!available(card)} onChange={() => setSelectedId(card.id)} />
               <span>{card.id === 'physical' ? <>Physical<span className={styles.srOnly}> Crypto Card</span></> : card.title}</span>
-              <small>{card.priceUsd === null ? '—' : usd.format(card.priceUsd)}{card.id === 'physical' && ' · Soon'}</small>
+              <small>{card.priceUsd === null && 'List '}{usd.format(card.priceUsd ?? card.listPriceUsd)}{card.id === 'physical' && ' · Soon'}</small>
             </label>
           ))}
         </fieldset>
@@ -58,9 +66,14 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
           <div className={styles.cardPreview} key={selected.id}>
             <CardArtwork variant={selected.id} preview />
           </div>
-          <div className={styles.selectionSummary} aria-live="polite">
-            <strong>{selected.id === 'wallet' ? selected.subtitle : 'Online payments'}</strong>
-            <p>{selected.topUpFee} top-up fee · No monthly fee</p>
+          <div className={styles.selectionSummary}>
+            <strong aria-live="polite">{selected.id === 'wallet' ? selected.subtitle : 'Online payments'}</strong>
+            <details key={selected.id} onToggle={event => {
+              if (event.currentTarget.open) mobilePlan.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+            }}>
+              <summary>{selected.topUpFee} top-up fee · No monthly fee</summary>
+              <PlanBenefits card={selected} compact />
+            </details>
           </div>
           <div className={styles.selectionTotal}>
             {selected.flexPilot ? <span>Quantity · 1</span> : <label>Quantity <select value={quantities[selected.id]} onChange={event => setQuantities({...quantities, [selected.id]: Number(event.target.value)})}>
@@ -76,7 +89,8 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
             <article
               onPointerMove={highlightPlan}
               key={card.id}
-              className={`${styles.cardOption} ${card.variant === 'purple' ? styles['cardOption--featured'] : ''}`}
+              className={styles.cardOption}
+              data-plan={card.id}
             >
               <div className={styles.cardPreview}>
                 <CardArtwork variant={card.id} preview />
@@ -85,17 +99,12 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
                 <h2 className={styles.cardOption__title}>{card.title}</h2>
                 {card.badge && <PlanBadge className={styles.cardOption__badge}>{card.badge}</PlanBadge>}
               </div>
-              <p className={styles.cardOption__sub}>{card.subtitle}</p>
+              <p className={styles.cardOption__sub}>{card.id === 'physical' ? 'Metal card for everyday use' : card.subtitle}</p>
               <div className={styles.cardOption__priceRow}>
-                <strong>{card.priceUsd === null ? '—' : usd.format(card.priceUsd)}</strong>
-                <span>{card.id === 'physical' ? 'Coming soon' : 'one-time'}</span>
+                <strong>{usd.format(card.priceUsd ?? card.listPriceUsd)}</strong>
+                <span>{card.id === 'physical' ? 'Coming soon' : card.priceUsd === null ? 'List price' : 'one-time'}</span>
               </div>
-              <ul className={styles.cardOption__features}>
-                {card.topUpFee && <li>{card.topUpFee} top-up fee</li>}
-                {card.features.map((f) => (
-                  <li key={f}>{f}</li>
-                ))}
-              </ul>
+              <PlanBenefits card={card} />
               <div className={styles.cardOption__qtyRow}>
                 {available(card) && <>
                   <span>Quantity</span>
