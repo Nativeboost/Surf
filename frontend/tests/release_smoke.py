@@ -19,16 +19,27 @@ invoice = dict(reference=reference, productName='Virtual Card', quantity=1, tota
                mode='simulation', address='SIM-56dccb55', qr='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
                expiresAt='2099-12-01T10:00:00Z')
 
-def check_card_symbols(art):
-    assert art.evaluate('''el => {
+def check_card_symbols(art, *, mastercard=True):
+    expect(art.locator('img')).to_be_visible()
+    expect(art.locator('[data-network="mastercard"]')).to_have_count(int(mastercard))
+    assert art.evaluate('''async el => {
+        await document.fonts.ready
         const face = el.getBoundingClientRect()
-        const [chip, tap, logo] = [...el.querySelectorAll('svg')].map(e => e.getBoundingClientRect())
-        return chip && tap && logo && chip.width > 0 && tap.width > 0 &&
-            chip.right < face.left + face.width / 2 && tap.left > face.left + face.width / 2 &&
+        const brand = el.firstElementChild, label = el.lastElementChild
+        const typeSize = parseFloat(getComputedStyle(label).fontSize)
+        const [chip, tap] = [...el.querySelectorAll('svg:not([data-network])')].map(e => e.getBoundingClientRect())
+        const logo = el.querySelector('[data-network]')?.getBoundingClientRect()
+        return brand.querySelector('span').getBoundingClientRect().width > 0 &&
+            brand.getBoundingClientRect().right < label.getBoundingClientRect().left &&
+            label.getBoundingClientRect().right <= face.right &&
+            typeSize >= Math.min(14, face.width * .043) && typeSize <= face.width * .08 &&
+            chip && tap && chip.width > 0 && tap.width > 0 &&
+            chip.left >= face.left && chip.right < face.left + face.width / 2 &&
+            tap.left > face.left + face.width / 2 && tap.right <= face.right &&
             Math.abs(chip.top - tap.top) < 1 &&
-            logo.left > face.left + face.width * .7 && logo.top > tap.bottom &&
-            logo.right <= face.right && logo.bottom <= face.bottom
-    }''')
+            (!logo || (logo.left > face.left + face.width * .7 && logo.top > tap.bottom &&
+                logo.right <= face.right && logo.bottom <= face.bottom))
+    }'''), 'Card artwork is incomplete, misaligned or out of scale'
 
 
 def check_card_plans(page):
@@ -987,13 +998,15 @@ def check(browser, width, height):
         expect(plans.last).to_be_disabled()
         expect(page.locator('article h2')).to_have_text(['Flex+', 'Business', 'Physical Crypto Card'])
         business = page.locator('article').filter(has=page.get_by_role('heading', name='Business', exact=True))
+        assert page.locator('article h2').evaluate_all(
+            'titles => titles.every(el => parseFloat(getComputedStyle(el).fontSize) <= 17)')
         badge = business.get_by_text('Most popular', exact=True)
         expect(badge.locator('svg path')).to_have_count(2)
         expect(business.locator('p').first).to_have_text('Apple Pay & Google Pay')
         assert badge.evaluate('''el => {
             const title = el.parentElement.querySelector('h2').getBoundingClientRect()
             const badge = el.getBoundingClientRect()
-            return badge.left > title.right && Math.abs(badge.y + badge.height/2 - title.y - title.height/2) < 2
+            return parseFloat(getComputedStyle(el).fontSize) <= 11 && badge.left > title.right && Math.abs(badge.y + badge.height/2 - title.y - title.height/2) < 2
         }''')
         proceed = plans.first
     expect(flex_label).to_be_visible()
@@ -1101,10 +1114,17 @@ def check(browser, width, height):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
     overview.click()
     expect(balance).to_be_visible()
+    for variant in ('virtual', 'wallet'):
+        check_card_symbols(page.locator(f'#owned-cards [data-artwork="{variant}"]'))
     page.goto(origin + '/dashboard/cards')
     owned = page.locator('#owned-cards')
+    heading_size = '19px' if width < 768 else '20px'
+    for title in ('Active cards', 'Get a new card'):
+        expect(page.get_by_role('heading', name=title, exact=True)).to_have_css('font-size', heading_size)
     for variant, title in [('virtual', 'Flex+'), ('wallet', 'Business')]:
-        expect(owned.locator(f'[data-artwork="{variant}"]').get_by_text(title, exact=True)).to_be_visible()
+        art = owned.locator(f'[data-artwork="{variant}"]')
+        expect(art.get_by_text(title, exact=True)).to_be_visible()
+        check_card_symbols(art)
         expect(owned.get_by_role('button', name='Virtual · ' + title, exact=True)).to_be_visible()
     page.goto(origin + '/dashboard/add-money')
     choices = page.get_by_role('list', name='Choose a card to top up')
@@ -1114,7 +1134,9 @@ def check(browser, width, height):
     assert choices.bounding_box()['height'] < 300, 'Top-up picker must remain compact'
     expect(choices.locator('[data-network="mastercard"]')).to_have_count(2)
     for variant, title in [('virtual', 'Flex+'), ('wallet', 'Business')]:
-        expect(choices.locator(f'[data-artwork="{variant}"]').get_by_text(title, exact=True)).to_be_visible()
+        art = choices.locator(f'[data-artwork="{variant}"]')
+        expect(art.get_by_text(title, exact=True)).to_be_visible()
+        check_card_symbols(art)
         expect(choices.get_by_role('link', name='Virtual · ' + title, exact=True)).to_be_visible()
     choices.get_by_role('button', name='Rename Flex+').click()
     expect(choices.get_by_label('Card name')).to_be_focused()
@@ -1147,10 +1169,7 @@ def check(browser, width, height):
     assert art.evaluate('''el => {
         const brand = el.firstElementChild, label = el.lastElementChild
         return getComputedStyle(brand).fontFamily.includes('Montserrat') &&
-          getComputedStyle(label).fontFamily.includes('Inter') &&
-          parseFloat(getComputedStyle(label).fontSize) >= 14 &&
-          label.getBoundingClientRect().left > brand.getBoundingClientRect().right &&
-          label.getBoundingClientRect().right <= el.getBoundingClientRect().right
+          getComputedStyle(label).fontFamily.includes('Inter')
     }''')
     amount.fill('1000')
     expect(preset).to_have_attribute('aria-pressed', 'false')
@@ -1187,7 +1206,7 @@ def check(browser, width, height):
     expect(live.get_by_role('heading', name='Flex+')).to_be_visible()
     issued_art = live.locator('[data-artwork="virtual"]')
     expect(issued_art).to_contain_text('•••• •••• •••• 0042')
-    expect(issued_art.locator('[data-network="mastercard"]')).to_have_count(0)  # VISA fixture
+    check_card_symbols(issued_art, mastercard=False)  # VISA fixture
     live.get_by_role('button', name='Show card details').click()
     live.get_by_label('Code sent to your email').fill('123456')
     live.get_by_role('button', name='Verify and show details').click()

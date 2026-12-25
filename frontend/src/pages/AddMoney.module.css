@@ -42,7 +42,7 @@
   min-width: 0;
   min-height: 32px;
   padding-right: 26px;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -.02em;
   line-height: 1.2;
@@ -57,7 +57,7 @@
 .balance {
   display: block;
   margin: 0 0 6px;
-  font-size: clamp(20px, 2.7cqi, 25px);
+  font-size: clamp(18px, 2.4cqi, 21px);
   letter-spacing: -.045em;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
@@ -145,7 +145,7 @@
 }
 .transfer .title { padding: 0; }
 .transfer .face { grid-column: 1 / -1; }
-.transfer .balance { font-size: 24px; }
+.transfer .balance { font-size: 21px; }
 .field {
   display: grid;
   container-type: inline-size;
@@ -250,7 +250,7 @@
   .transfer .caption { align-self: end; }
   .transfer .meta { display: none; }
   .transfer .card:has([data-status="frozen"]) .meta { display: flex; }
-  .transfer .balance { margin: 0; font-size: 22px; }
+  .transfer .balance { margin: 0; font-size: 19px; }
   .change {
     justify-self: start;
     align-self: start;
@@ -275,7 +275,7 @@
 @container funding (max-width: 334px) {
   .card, .transfer .card { padding: 10px; gap: 6px 10px; grid-template-columns: 40% minmax(0, 1fr); }
   .title { font-size: 14px; padding-right: 16px; }
-  .balance, .transfer .balance { font-size: 19px; }
+  .balance, .transfer .balance { font-size: 17px; }
   .meta { font-size: 11px; }
   .arrow { width: 20px; height: 20px; top: 16px; right: 8px; }
   .token { font-size: 13px; gap: 4px; }
