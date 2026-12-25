@@ -52,10 +52,16 @@ def check_card_symbols(art, *, mastercard=True):
         await document.fonts.ready
         const face = el.getBoundingClientRect()
         const brand = el.firstElementChild, label = el.lastElementChild
+        const words = brand.querySelector('span'), mark = brand.querySelector('img')
+        const wordStyle = getComputedStyle(words)
+        const center = node => (node.getBoundingClientRect().top + node.getBoundingClientRect().bottom) / 2
+        if (!wordStyle.fontFamily.startsWith('Montserrat') || wordStyle.fontWeight !== '500' ||
+            getComputedStyle(words.querySelector('b')).fontWeight !== '700' ||
+            Math.abs(center(mark) - center(words)) > 1) return false
         const typeSize = parseFloat(getComputedStyle(label).fontSize)
         const [chip, tap] = [...el.querySelectorAll('svg:not([data-network])')].map(e => e.getBoundingClientRect())
         const logo = el.querySelector('[data-network]')?.getBoundingClientRect()
-        return brand.querySelector('span').getBoundingClientRect().width > 0 &&
+        return words.getBoundingClientRect().width > 0 &&
             brand.getBoundingClientRect().right < label.getBoundingClientRect().left &&
             label.getBoundingClientRect().right <= face.right &&
             typeSize >= Math.min(14, face.width * .043) && typeSize <= face.width * .08 &&
@@ -1068,10 +1074,13 @@ def check(browser, width, height):
         expect(page.locator('article[data-plan="physical"]')).to_contain_text('Worldwide delivery included')
         page.mouse.move(0, 0)
         for plan in page.locator('article[data-plan]').all():
-            expect(plan.locator('[data-artwork]')).to_contain_text('•••• •••• •••• 2027')
+            preview = plan.locator('[data-artwork]')
+            expect(preview).to_contain_text('•••• •••• •••• 2027')
+            check_card_symbols(preview)
             label = '/ Coming soon' if plan.get_attribute('data-plan') == 'physical' else '/ one-time'
             expect(plan.get_by_text(label, exact=True)).to_be_visible()
             expect(plan.locator('li')).to_have_count(7)
+            expect(plan.locator('li > svg')).to_have_count(7)
             expect(plan).to_have_css('border-top-color', 'rgb(229, 232, 237)')
         business.hover()
         expect(business).to_have_css('border-top-color', 'rgb(199, 192, 245)')
@@ -1263,6 +1272,10 @@ def check(browser, width, height):
         expect(choice.locator('[data-status] + span')).to_have_text(title)
         expect(choice.locator('[data-status] + span')).to_be_visible()
         check_card_symbols(art)
+        if width >= 768:
+            choice.get_by_role('link').hover()
+            art.evaluate('el => Promise.all(el.getAnimations().map(animation => animation.finished))')
+            check_card_symbols(art)
         expect(choices.get_by_role('link', name='Virtual · ' + title, exact=True)).to_be_visible()
     choices.get_by_role('button', name='Rename Flex+').click()
     expect(choices.get_by_label('Card name')).to_be_focused()

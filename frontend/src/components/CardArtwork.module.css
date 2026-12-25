@@ -51,11 +51,27 @@
   height: 8cqi;
 }
 .brand {
+  /* Surf Card logo in Figma: 19.2 mark, 10.542 type, 2.88 gap. */
+  --mark-size: 7.742cqi;
   left: 7.5%;
-  gap: 1.45cqi;
-  font: 500 clamp(5px, 3.7cqi + 2.4px, 19px)/1 var(--font-brand);
+  gap: calc(var(--mark-size) * .15);
+  font: var(--font-weight-medium) calc(var(--mark-size) * .5491)/1 var(--font-brand);
+  font-synthesis: none;
+  text-rendering: geometricPrecision;
 }
-.brand img { width: 8cqi; height: 8cqi; }
+.brand img { width: var(--mark-size); height: var(--mark-size); }
+.brand > span {
+  display: block;
+  text-box: trim-both cap alphabetic;
+}
+.brand b {
+  display: inline-block;
+  width: 2.352em;
+  font-weight: var(--font-weight-bold);
+}
+@supports not (text-box: trim-both cap alphabetic) {
+  .brand > span { position: relative; top: .06em; }
+}
 .face[data-artwork="virtual"] .brand img { filter: brightness(0) invert(1); }
 .type {
   right: 7.5%;
@@ -100,13 +116,12 @@
 /* Scale the entire face together, including the wordmark on owned cards. */
 @container (max-width: 180px) {
   .brand, .type { height: 10cqi; }
-  .brand img { width: 10cqi; height: 10cqi; }
+  .brand { --mark-size: 10cqi; }
   .number { font-size: 5.1cqi; }
   .chip { width: 14%; box-shadow: inset 0 0 0 .35cqi #0f172b45; }
   .contactless { width: 9%; }
 }
 @container (max-width: 105px) {
-  .brand { font-size: 6.1cqi; gap: 1cqi; }
   .type { font-size: 7.2cqi; }
   .chip { width: 15.5%; }
   .contactless { width: 10%; }
@@ -115,5 +130,3 @@
 
 /* The fan only exposes the outer part of each rear card. */
 .face[data-fan] .type { font-size: min(7cqi, 12px); }
-.face[data-fan="left"] .brand { font-size: min(5.25cqi, 10px); }
-.face[data-fan="front"] .brand { font-size: min(6cqi, 10px); }

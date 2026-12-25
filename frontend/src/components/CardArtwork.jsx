@@ -10,7 +10,7 @@ export default function CardArtwork({ variant, className = '', last4, network, p
     <span className={styles.face + ' ' + className} data-artwork={variant} data-fan={fanPosition} aria-hidden="true">
       <span className={styles.brand}>
         <img src="/images/surf-card-mark.png" width="24" height="24" alt="" />
-        <span><b>Surf</b> Card</span>
+        <span><b>Surf </b>Card</span>
       </span>
       <svg className={styles.chip} viewBox="0 0 48 36" fill="none" focusable="false">
         <path d="M0 11h15l4-4V0m10 0v7l4 4h15M0 24h15l4 4v8m10 0v-8l4-4h15M15 11v13m18-13v13M0 17.5h15m18 0h15" />
