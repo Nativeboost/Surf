@@ -1,6 +1,6 @@
 import { amlCleared, type ScreenedPayment } from './amlbot';
 import { recordEvent, transition, transferClaims, transferKey, TransferAlreadyAllocated } from './payment-events';
-import { paidCheckout } from './paid-card-policy';
+import { hasManagedIntake } from './paid-card-policy';
 import { allocated } from './overpayment';
 import { collectionSigner } from './receiving-wallet';
 import type { Core } from '@strapi/strapi';
@@ -60,7 +60,7 @@ async function signTransfer(order:Collection,signer:{feeLimit:number;backup:Buff
 export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
   if (!amlCleared(row) || row.paymentState!=='received' || !row.treasuryAddress || row.address===row.treasuryAddress ||
       !row.receivedAt || !allocated(app,row)) return;
-  const paid = row.checkoutKind === paidCheckout;
+  const paid = hasManagedIntake(row.checkoutKind);
   if (paid && (row.amlStatus !== 'clear' || !row.txId || row.transferIndex == null ||
       row.receivedUnits !== String(BigInt(row.totalCents)*10000n) ||
       !await app.db.query(transferClaims).findOne({where:{

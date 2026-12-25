@@ -52,7 +52,7 @@ async function receiptTotals(app:Core.Strapi) {
       const disputed=amlCleared(row) && row.sweepState==='review' && ['received','review'].includes(row.paymentState) &&
         row.txId && row.receivedAt && allocated(app,row);
       if (!disputed && !acceptedReceipt(app,row)) continue;
-      if (row.checkoutKind !== 'paid_izipay' || row.issuerState === 'issued') {
+      if (row.checkoutKind !== 'izipay_topup' && (row.checkoutKind !== 'paid_izipay' || row.issuerState === 'issued')) {
         paidCount++;
         paidCents+=row.totalCents;
       }
@@ -72,7 +72,7 @@ async function receiptTotals(app:Core.Strapi) {
 const receiptFields=['amlStatus','amlDetails','reference','customerRef','address','receivedUnits','totalCents','paymentState','paidAt',
   'txId','treasuryTxId','sweepState','overpayment','receivedAt','transferIndex','treasuryAddress',
   'checkoutKind','issuerState','paymentReviewReason','issuerReviewReason','issuerFeeCents','refundedAt','refundTxId',
-  'additionalPaymentReview'];
+  'additionalPaymentReview','topupReceiptId','topupCreditCents','topupObservedCents'];
 
 export async function flagPayment(app:Core.Strapi,reference:string,action:unknown,actor:string) {
   if (!purchaseRef.test(reference) || (action!=='take' && action!=='release') || !/^admin:[1-9]\d*$/.test(actor))
@@ -91,11 +91,11 @@ export async function flagPayment(app:Core.Strapi,reference:string,action:unknow
 
 export async function liveSales(app:Core.Strapi,page:number,queue='all',search='',actor='') {
   const review={$or:[{paymentState:'review'},{sweepState:'review'},{issuerState:'issuer_review'},
-    {issuerReviewReason:'missing_payment_evidence'},{additionalPaymentReview:true}]};
+    {issuerReviewReason:{$in:['missing_payment_evidence','topup_terms_or_liquidity']}},{additionalPaymentReview:true}]};
   const debt={$or:[{overpayment:{$notNull:true}},{issuerState:'issuer_failed',refundedAt:{$null:true}}]};
   const filters:Record<string,Record<string,unknown>>={
     all:{},open:{$or:[review,{paymentState:'received'},debt,{
-      checkoutKind:'paid_izipay',paymentState:'confirmed',issuerState:{$in:['not_requested','issuing','issuer_pending']},
+      checkoutKind:{$in:['paid_izipay','izipay_topup']},paymentState:'confirmed',issuerState:{$in:['not_requested','issuing','issuer_pending']},
     }]},review,debt,
     gas:{sweepState:'waiting_gas'},pending:{paymentState:'received'},collected:{paymentState:'confirmed'}
   };

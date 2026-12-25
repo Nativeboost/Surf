@@ -1,3 +1,4 @@
+import { hasManagedIntake } from './paid-card-policy';
 import { amlQueue } from './amlbot';
 import { transition } from './payment-events';
 import type { Core } from '@strapi/strapi';
@@ -30,7 +31,7 @@ export async function approveOverpayment(app:Core.Strapi,reference:string,input:
   const store=app.db.query(uid);
   const row=await store.findOne({where:{reference}});
   const reject=()=>new errors.ValidationError('Сверьте сумму, срок и транзакцию заказа.');
-  if (!row || row.checkoutKind==='paid_izipay' || row.paymentState!=='review' || row.amlStatus==='review' || row.sweepState || row.paidAt || row.treasuryTxId ||
+  if (!row || hasManagedIntake(row.checkoutKind) || row.paymentState!=='review' || row.amlStatus==='review' || row.sweepState || row.paidAt || row.treasuryTxId ||
       row.sweepTxId || row.signedSweep || row.overpayment || row.issuerState!=='not_requested' ||
       !row.txId || input.txId!==row.txId || input.receivedUnits!==row.receivedUnits ||
       input.totalCents!==row.totalCents || !row.treasuryAddress || !row.customerRef ||

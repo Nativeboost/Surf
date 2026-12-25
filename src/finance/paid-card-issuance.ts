@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
-import { flexProduct, issuanceConfig, liveOrders, paidCheckout, releasablePayment } from './paid-card-policy';
-import { transferClaims, transferKey, transition } from './payment-events';
+import { flexProduct, issuanceConfig, liveOrders, paidCheckout, releasablePayment, confirmedOrderFunds } from './paid-card-policy';
+import { transition } from './payment-events';
 import { izipayPaidFlex } from './issuers/izipay';
 import { storedCardId } from './issuers/registry';
-import { ledgerEnabled, ledgerSchema } from './customer-ledger';
+import { ledgerEnabled, markIssuerBalanceForRefresh } from './customer-ledger';
 
 const pendingStates = ['not_requested', 'issuing', 'issuer_pending'];
 const minute = 60_000;
@@ -34,9 +34,11 @@ async function applyWebhookSignals(app: Core.Strapi) {
   });
   for (const event of events) {
     const notice = event.issuerNotice;
-    await app.db.transaction(async () => {
-      // The signed notice schedules a read. Only an authenticated card lookup can advance issuance.
-      if (notice?.cardId) {
+    await app.db.transaction(async ({ trx }) => {
+      // Events signal that the issuer should be read again. They never supply a balance or posting.
+      if (notice?.kind === 'transaction' && notice.cardId && ledgerEnabled(app)) {
+        await markIssuerBalanceForRefresh(trx, storedCardId('izipay', notice.cardId), new Date(notice.created * 1000));
+      } else if (notice?.kind === 'issuance' && notice.cardId) {
         const id = storedCardId('izipay', notice.cardId);
         const matchingOrder = notice.reference ? {
           reference: notice.reference,
@@ -59,7 +61,6 @@ async function applyWebhookSignals(app: Core.Strapi) {
 
 async function reserve(app: Core.Strapi, id: number, dailyBudgetCents: number, maxFeeCents: number) {
   const orders = app.db.query(liveOrders);
-  const transfers = app.db.query(transferClaims);
   const now = new Date();
   const due = { $or: [{ issuerCheckAt: { $null: true } }, { issuerCheckAt: { $lte: now } }] };
   return app.db.transaction(async ({ trx }) => {
@@ -74,20 +75,7 @@ async function reserve(app: Core.Strapi, id: number, dailyBudgetCents: number, m
       });
       return null;
     };
-    if (!releasablePayment(row)) return deferMissingEvidence();
-    const claims = await transfers.findMany({
-      where: { orderReference: row.reference, orderSlot: { $in: [row.reference + ':deposit', row.reference + ':treasury'] } },
-      select: ['orderSlot','transferKey'],
-    });
-    const keys = new Map(claims.map(claim => [claim.orderSlot, claim.transferKey]));
-    if (keys.get(row.reference + ':deposit') !== transferKey(row.txId, row.transferIndex) ||
-        keys.get(row.reference + ':treasury') !== transferKey(row.treasuryTxId, row.treasuryTransferIndex))
-      return deferMissingEvidence();
-    if (app.db.dialect.client === 'postgres') {
-      const backing = await trx.withSchema(ledgerSchema).table('order_funds')
-        .where({ owner_ref: row.customerRef, order_ref: row.reference, treasury_confirmed: true }).first('held_usdt_micro');
-      if (!backing || String(backing.held_usdt_micro) !== row.receivedUnits) return deferMissingEvidence();
-    }
+    if (!releasablePayment(row) || !await confirmedOrderFunds(app,trx,row)) return deferMissingEvidence();
     if (!row.issuerAttemptAt) {
       const midnight = new Date(now);
       midnight.setUTCHours(0, 0, 0, 0);
@@ -119,8 +107,9 @@ async function reserve(app: Core.Strapi, id: number, dailyBudgetCents: number, m
 
 export async function reconcilePaidCards(app: Core.Strapi) {
   const config = issuanceConfig();
-  if (!config || (app.db.dialect.client === 'postgres' && !ledgerEnabled(app))) return;
-  await applyWebhookSignals(app);
+  if (app.db.dialect.client === 'postgres' && !ledgerEnabled(app)) return;
+  if (config || ledgerEnabled(app)) await applyWebhookSignals(app);
+  if (!config) return;
   const orders = app.db.query(liveOrders);
   const [due, reviews] = await Promise.all([orders.findMany({
     where: {

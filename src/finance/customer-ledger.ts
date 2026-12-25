@@ -17,6 +17,9 @@ type Payment = {
   receivedUnits: string;
   issuerCardId?: string;
   issuerFeeCents?: number;
+  topupGrossCents?: number;
+  topupObservedCents?: number;
+  topupReceiptId?: string;
 };
 
 export function ledgerEnabled(app: Core.Strapi) {
@@ -25,8 +28,11 @@ export function ledgerEnabled(app: Core.Strapi) {
 
 export async function assertLedgerReady(app: Core.Strapi) {
   if (!ledgerEnabled(app)) throw new Error('Customer ledger is disabled');
-  await Promise.all(['movements', 'order_funds', 'card_balances'].map(table =>
-    app.db.connection.withSchema(ledgerSchema).table(table).select('owner_ref').limit(0)));
+  const schema = app.db.connection;
+  await Promise.all([
+    ...['movements', 'order_funds'].map(table => schema.withSchema(ledgerSchema).table(table).select('owner_ref').limit(0)),
+    schema.withSchema(ledgerSchema).table('card_balances').select('owner_ref', 'refresh_after').limit(0),
+  ]);
 }
 
 export async function postPaymentMovement(
@@ -48,6 +54,17 @@ export async function postPaymentMovement(
         ['issuer_fee', 'issuance_expense', 'issuer_float', 'USD', row.issuerFeeCents ?? '', row.issuerCardId],
       ];
       break;
+    case 'topup_credited': {
+      const evidence = 'izipay:' + row.topupReceiptId;
+      const fee = (row.topupGrossCents ?? 0) - (row.topupObservedCents ?? 0);
+      if (!row.topupReceiptId || fee < 0) throw new Error('Invalid top-up receipt');
+      movements = [
+        ['topup_settled', 'customer_deposit_hold', 'topup_settlement', 'USDT', usdt, evidence],
+        ['card_funded', 'card_funding', 'issuer_float', 'USD', row.topupObservedCents ?? '', evidence],
+      ];
+      if (fee) movements.push(['topup_provider_fee', 'topup_expense', 'issuer_float', 'USD', fee, evidence]);
+      break;
+    }
     case 'customer_refunded':
       movements = [['refund', 'customer_deposit_hold', 'treasury', 'USDT', usdt, transferEvidence]];
       break;
@@ -78,9 +95,16 @@ export async function customerOrderFunds(app: Core.Strapi, owner: string) {
   return { receivingUsdtMicro: totals.receiving, treasuryUsdtMicro: totals.treasury };
 }
 
+export async function markIssuerBalanceForRefresh(
+  trx: Database, issuerCardRef: string, at: Date,
+) {
+  await trx.withSchema(ledgerSchema).table('card_balances').where('issuer_card_ref', issuerCardRef)
+    .whereRaw('(refresh_after IS NULL OR refresh_after < ?)', [at]).update({ refresh_after: at });
+}
+
 export async function syncIssuerCardBalance(
   app: Core.Strapi, owner: string, reference: string, issuerId: string,
-  read: () => Promise<IssuerCardBalance | null>,
+  read: () => Promise<IssuerCardBalance | null>, force = false,
 ) {
   const card = () => app.db.connection.withSchema(ledgerSchema).table('card_balances');
   const binding = { card_ref: reference, owner_ref: owner, issuer_card_ref: 'izipay:' + issuerId };
@@ -88,7 +112,8 @@ export async function syncIssuerCardBalance(
   const previous = await card().where(binding).first();
   let available = false;
   // IZIPAY refreshes its own cache no more often than every 30 seconds.
-  if (previous && Date.now() - new Date(previous.observed_at).getTime() < 30_000) {
+  if (!force && previous && (!previous.refresh_after || new Date(previous.observed_at) > new Date(previous.refresh_after)) &&
+      Date.now() - new Date(previous.observed_at).getTime() < 30_000) {
     available = true;
   } else {
     const snapshot = await read().catch(() => null);
@@ -106,7 +131,8 @@ export async function syncIssuerCardBalance(
   if (!saved) return { state: 'unavailable' } as const;
   const asOf = new Date(saved.observed_at);
   return {
-    state: available && Date.now() - asOf.getTime() <= issuerBalanceFreshMs ? 'current' : 'stale',
+    state: available && (!saved.refresh_after || asOf > new Date(saved.refresh_after)) &&
+      Date.now() - asOf.getTime() <= issuerBalanceFreshMs ? 'current' : 'stale',
     balanceCents: Number(saved.balance_cents), pendingCents: Number(saved.pending_cents),
     status: saved.issuer_status as IssuerCardBalance['status'], asOf: asOf.toISOString(),
   } as const;

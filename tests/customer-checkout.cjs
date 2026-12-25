@@ -45,7 +45,8 @@ async function main() {
     const client = new Client({ connectionString: url.href });
     await client.connect();
     try {
-      await client.query(readFileSync(path.join(__dirname, '../database/finance/001-customer-ledger.sql'), 'utf8'));
+      for (const migration of ['001-customer-ledger.sql','002-izipay-card-topup.sql'])
+        await client.query(readFileSync(path.join(__dirname, '../database/finance', migration), 'utf8'));
     } finally {
       await client.end();
     }

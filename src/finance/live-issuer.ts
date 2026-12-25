@@ -6,6 +6,7 @@ import type { Buyer } from '../customer/invoice';
 import { issueCode, redeemCardCode } from '../customer/email-code';
 import { inspectExistingFlexCard, izipayPaidFlex, readIzipayCardBalance } from './issuers/izipay';
 import { paidCheckout } from './paid-card-policy';
+import { canOfferLiveTopUp } from './live-card-topup';
 import { ledgerEnabled, syncIssuerCardBalance } from './customer-ledger';
 
 const deposits = 'api::live-deposit.live-deposit';
@@ -29,6 +30,7 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
         'issuerNetwork',
         'issuerStatus',
         'issuerProvider',
+        'checkoutKind',
       ],
       orderBy: { id: 'desc' },
     }), app.db.query(previousFlexUid).findMany({
@@ -42,6 +44,7 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
     network: c.issuerNetwork,
     status: c.issuerStatus,
     canReadBalance: ledgerEnabled(app) && c.issuerProvider === 'izipay',
+    canTopUp: c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.issuerStatus === 'active' && canOfferLiveTopUp(app,buyer),
   })), ...previous.map((c) => ({
     reference: c.reference, productName: 'Flex+', last4: c.last4,
     network: 'mastercard', status: c.frozen ? 'frozen' : 'active',
@@ -80,14 +83,14 @@ async function ownedCard(app: Core.Strapi, buyer: Buyer, reference: unknown) {
 }
 
 
-export async function cardBalance(app: Core.Strapi, buyer: Buyer, reference: unknown) {
+export async function cardBalance(app: Core.Strapi, buyer: Buyer, reference: unknown, force = false) {
   if (!ledgerEnabled(app)) return null;
   const card = await ownedCard(app, buyer, reference);
   if (!card || card.provider !== 'izipay') return null;
   const { binding, previous, row } = card;
   const purpose = previous ? 'previous-pilot' : row.checkoutKind === paidCheckout ? 'paid-flex' : 'legacy';
   return syncIssuerCardBalance(app, buyer.subject, binding.reference, binding.id,
-    () => readIzipayCardBalance(binding, purpose));
+    () => readIzipayCardBalance(binding, purpose),force);
 }
 
 export async function cardRequisites(

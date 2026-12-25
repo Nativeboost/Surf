@@ -124,6 +124,9 @@ export class SurfStrapi extends Container {
       IZIPAY_FLEX_ISSUE_KEY: env.IZIPAY_FLEX_ISSUE_KEY,
       IZIPAY_FLEX_ISSUE_SIGNING_SECRET: env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET ?? '',
       SURF_PAID_IZIPAY_ENABLED: env.SURF_PAID_IZIPAY_ENABLED ?? '',
+      SURF_PAID_IZIPAY_TOPUP_ENABLED: env.SURF_PAID_IZIPAY_TOPUP_ENABLED ?? '',
+      SURF_IZIPAY_MAX_TOPUP_CENTS: env.SURF_IZIPAY_MAX_TOPUP_CENTS ?? '',
+      SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS: env.SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS ?? '',
       SURF_IZIPAY_MAX_ISSUE_CENTS: env.SURF_IZIPAY_MAX_ISSUE_CENTS ?? '',
       SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS: env.SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS ?? '',
     } : {}),
@@ -217,7 +220,7 @@ async function paidIssuerWebhook(request: Request, env: SurfEnv) {
   const secret = env.IZIPAY_FLEX_WEBHOOK_SECRET;
   if (!secret) return status(404);
   if (!/^[0-9a-f]{64}$/i.test(signature) || !/^\d{10}$/.test(timestamp) ||
-      !['card.issued','card.failed'].includes(event)) return status(401);
+      !['card.issued','card.failed','card.transaction'].includes(event)) return status(401);
   const created = Number(timestamp);
   const now = Math.floor(Date.now()/1000);
   if (created < now - 4*3600 || created > now+300) return status(401);
@@ -303,13 +306,13 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
 async function accountInvoiceApi(request:Request, env:SurfEnv, action:string) {
   const headers={'Cache-Control':'private, no-store','Content-Type':'application/json'};
   const fail=(status:number)=>Response.json({status},{status,headers});
-  if (!['list','view','create','live-tron','test-card-details','nile','simulate','portfolio','fund','card-name','card-status','card-code','card-details','card-balance'].includes(action)) return fail(404);
+  if (!['list','view','create','live-tron','live-fund','live-fund-quote','test-card-details','nile','simulate','portfolio','fund','card-name','card-status','card-code','card-details','card-balance'].includes(action)) return fail(404);
   if (request.method!=='POST') return fail(405);
   if (request.headers.get('Origin')!=='https://surf.cards') return fail(403);
   if (request.headers.get('Content-Type')?.split(';')[0]!=='application/json') return fail(415);
   const authorization=request.headers.get('Authorization') || '';
   if (!/^Bearer [A-Za-z0-9_.-]{16,4096}$/.test(authorization)) return fail(401);
-  const limiter=['create','live-tron','test-card-details','nile','simulate','fund','card-name','card-status','card-code','card-details'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
+  const limiter=['create','live-tron','live-fund','live-fund-quote','test-card-details','nile','simulate','fund','card-name','card-status','card-code','card-details'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
   const ip=request.headers.get('CF-Connecting-IP');
   if (!ip || !(await limiter.limit({key:'account-invoice:'+ip})).success) return fail(429);
   const body=await boundedText(request,1024);

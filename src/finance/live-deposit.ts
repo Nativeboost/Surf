@@ -12,10 +12,10 @@ import { checkMainnetReader, mainnetTransfers, transferHistory } from './tron-ma
 import { reconcileTreasury } from './tron-collection';
 import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
-import { flexProduct, liveOrders as deposits, paidCheckout, paidCheckoutConfig } from './paid-card-policy';
+import { flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp, pilotCheckoutFor } from './paid-card-policy';
 import { reconcilePaidCards } from './paid-card-issuance';
 import { assertLedgerReady } from './customer-ledger';
-import { emailIdentity } from '../customer/email-code';
+import { canOfferLiveTopUp, quoteLiveTopUp, reconcileLiveCardTopUps } from './live-card-topup';
 
 const treasury = 'api::treasury-wallet.treasury-wallet';
 const catalog = 'api::card-product.card-product';
@@ -34,31 +34,33 @@ async function flexPrice(app: Core.Strapi, minCents: number) {
   return totalCents >= minCents ? { product, totalCents } : null;
 }
 
-function checkoutEnabledFor(app: Core.Strapi, buyer: Buyer) {
-  // The pilot opens to one verified email. Ownership after checkout is the account subject.
-  return app.db.dialect.client !== 'postgres' || emailIdentity(process.env.SURF_PAID_PILOT_EMAIL) === buyer.email;
-}
-
 export async function paidFlexPrice(app: Core.Strapi, buyer: Buyer) {
-  if (!checkoutEnabledFor(app, buyer)) return null;
+  if (!pilotCheckoutFor(app, buyer)) return null;
   const config = paidCheckoutConfig();
   if (!config || !await receivingConfig(app)) return null;
   if (app.db.dialect.client === 'postgres' && !await assertLedgerReady(app).then(() => true, () => false)) return null;
   return (await flexPrice(app, config.maxFeeCents))?.product.priceUsd ?? null;
 }
 
-export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>) {
-  const issuer = paidCheckoutConfig();
+export async function createLiveDeposit(
+  app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>, kind: typeof paidCheckout | typeof paidTopUp = paidCheckout,
+) {
+  const topup = kind === paidTopUp;
+  const issuer = topup ? null : paidCheckoutConfig();
   const config = await receivingConfig(app);
-  if (!checkoutEnabledFor(app, buyer) || !issuer || !config || input.slug !== flexProduct || input.quantity !== 1 ||
+  if (!pilotCheckoutFor(app, buyer) || !config || (topup ? !canOfferLiveTopUp(app, buyer) : !issuer || input.slug !== flexProduct || input.quantity !== 1) ||
       typeof input.nonce !== 'string' || !/^[a-f0-9]{32}$/.test(input.nonce))
     throw new errors.ValidationError('Paid card checkout unavailable.');
+  const nonceParts = topup ? [buyer.subject, kind, input.nonce] : [buyer.subject, input.nonce];
   const reference = 'live-' + createHmac('sha256', app.config.get<string[]>('server.app.keys')[0])
-    .update(JSON.stringify([buyer.subject,input.nonce])).digest('hex').slice(0,32);
+    .update(JSON.stringify(nonceParts)).digest('hex').slice(0,32);
   const store = app.db.query(deposits);
-  const resultIfSaved = (saved: { reference: string; productSlug: string; totalCents: number; checkoutKind?: string }) => {
-    if (saved.checkoutKind !== paidCheckout || saved.productSlug !== input.slug || saved.totalCents !== input.quotedCents)
-      throw new errors.ValidationError('Invoice parameters have changed.');
+  const resultIfSaved = (saved: { reference: string; productSlug: string; totalCents: number; checkoutKind?: string;
+    topupCardReference?: string; topupCreditCents?: number }) => {
+    if (saved.checkoutKind !== kind || saved.productSlug !== flexProduct ||
+        (topup ? saved.totalCents !== input.grossCents || saved.topupCreditCents !== input.creditCents ||
+          saved.topupCardReference !== input.cardReference : saved.totalCents !== input.quotedCents))
+      throw new errors.ValidationError('Invoice parameters have changed or another order is still open.');
     return {reference:saved.reference};
   };
   const previous = await store.findOne({where:{reference,customerRef:buyer.subject}});
@@ -66,8 +68,9 @@ export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: R
   const open = await store.findOne({where:{openOrderKey:buyer.subject}});
   if (open) return resultIfSaved(open);
   if (app.db.dialect.client === 'postgres') await assertLedgerReady(app);
-  const quote = await flexPrice(app, issuer.maxFeeCents);
-  if (!quote || quote.totalCents !== input.quotedCents)
+  const load = topup ? await quoteLiveTopUp(app,buyer,input) : null;
+  const issueQuote = issuer ? await flexPrice(app,issuer.maxFeeCents) : null;
+  if (topup ? !load || load.creditCents !== input.creditCents : !issueQuote || issueQuote.totalCents !== input.quotedCents)
     throw new errors.ValidationError('Review the updated price.');
   await checkMainnetReader();
   const first = await deriveTronAddress(config.xpub,0);
@@ -77,12 +80,21 @@ export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: R
     const saved = await store.findOne({where:{reference,customerRef:buyer.subject}}) ??
       await store.findOne({where:{openOrderKey:buyer.subject}});
     if (saved) return resultIfSaved(saved);
-    if (app.db.dialect.client === 'postgres' && await store.findOne({where:{
-      checkoutKind:paidCheckout, customerRef:buyer.subject, issuerState:'issued',
-    },select:['id']})) throw new errors.ValidationError('The pilot card is already issued.');
-    const currentQuote = await flexPrice(app, issuer.maxFeeCents);
-    if (!currentQuote || currentQuote.totalCents !== quote.totalCents)
-      throw new errors.ValidationError('Review the updated price.');
+    let productName: string;
+    if (load) {
+      const target = await store.findOne({ where: { reference: load.cardReference, customerRef: buyer.subject,
+        checkoutKind: paidCheckout, issuerProvider: 'izipay', issuerState: 'issued', paymentState: 'confirmed' }, select: ['productName'] });
+      if (!target) throw new errors.ValidationError('Card unavailable.');
+      productName = target.productName;
+    } else {
+      if (app.db.dialect.client === 'postgres' && await store.findOne({where:{
+        checkoutKind:paidCheckout, customerRef:buyer.subject, issuerState:'issued',
+      },select:['id']})) throw new errors.ValidationError('The pilot card is already issued.');
+      const currentQuote = await flexPrice(app,issuer!.maxFeeCents);
+      if (!currentQuote || currentQuote.totalCents !== issueQuote!.totalCents)
+        throw new errors.ValidationError('Review the updated price.');
+      productName = currentQuote.product.name;
+    }
     const pool = await app.db.query(treasury).findOne({where:{
       active:true,asset:'USDT',network:'TRON',addressSource:'trust_wallet',publicAddress:destination}});
     if (!pool || first.address===destination) throw new errors.ValidationError('Mainnet receiving account is not configured.');
@@ -96,9 +108,10 @@ export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: R
     const created = await store.create({data:{
       documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,
       receivingAccount:first.address,treasuryAddress:destination,customerRef:buyer.subject,customerEmail:buyer.email,
-      checkoutKind:paidCheckout,openOrderKey:buyer.subject,issuerProvider:'izipay',
-      issuerFeeLimitCents:issuer.maxFeeCents,productSlug:currentQuote.product.slug,productName:currentQuote.product.name,
-      totalCents:currentQuote.totalCents,openedAt:new Date(now),expiresAt:new Date(now+invoiceLife),
+      checkoutKind:kind,openOrderKey:buyer.subject,issuerProvider:'izipay',productSlug:flexProduct,productName,
+      ...(load ? { topupCardReference: load.cardReference, topupGrossCents: load.issuerCents, topupCreditCents: load.creditCents }
+        : { issuerFeeLimitCents: issuer!.maxFeeCents }),
+      totalCents:load?.customerCents ?? issueQuote!.totalCents,openedAt:new Date(now),expiresAt:new Date(now+invoiceLife),
       nextCheckAt:new Date(now),amlStatus:'required',paymentState:'allocating',issuerState:'not_requested',
     }});
     await recordEvent(app,created.id,'address_reserved');
@@ -148,7 +161,7 @@ export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
   if (!['awaiting','expired'].includes(row.paymentState)) return;
   const store = app.db.query(deposits);
   const now = Date.now();
-  const isPaid = row.checkoutKind === paidCheckout;
+  const isPaid = hasManagedIntake(row.checkoutKind);
   const expires = Date.parse(row.expiresAt);
   const lease = new Date(now + (row.paymentState==='expired' ? 60*minute : minute));
   const original = {id:row.id,paymentState:row.paymentState};
@@ -189,7 +202,11 @@ export function purchaseState(row: {
   sweepState?:string; expiresAt:string; refundedAt?:string; issuerReviewReason?:string;
 }) {
   if (row.refundedAt) return 'refunded';
-  if (row.checkoutKind !== paidCheckout) return row.paymentState === 'confirmed' ? 'payment_received' : row.paymentState;
+  if (!hasManagedIntake(row.checkoutKind)) return row.paymentState === 'confirmed' ? 'payment_received' : row.paymentState;
+  if (row.paymentState === 'confirmed' && row.checkoutKind === paidTopUp) {
+    if (row.issuerState === 'funded') return 'topup_credited';
+    return row.issuerState === 'issuer_review' ? 'topup_review' : 'topup_pending';
+  }
   if (row.paymentState === 'confirmed')
     return row.issuerReviewReason === 'missing_payment_evidence' ? 'issuer_review' :
       row.issuerState === 'not_requested' ? 'issuer_pending' : row.issuerState;
@@ -203,7 +220,7 @@ export async function recentLiveDeposits(app: Core.Strapi, buyer: Buyer) {
   const rows = await app.db.query(deposits).findMany({where:{customerRef:buyer.subject},orderBy:{id:'desc'},limit:10,
     select:['reference','productSlug','productName','totalCents','paymentState','issuerState','checkoutKind','amlStatus','expiresAt','refundedAt','issuerReviewReason']});
   return rows.map(({checkoutKind,amlStatus,expiresAt,refundedAt,issuerReviewReason,...row})=>({
-    ...row,state:purchaseState({...row,checkoutKind,amlStatus,expiresAt,refundedAt,issuerReviewReason}),
+    ...row,purpose:checkoutKind === paidTopUp ? 'topup' : 'issue',state:purchaseState({...row,checkoutKind,amlStatus,expiresAt,refundedAt,issuerReviewReason}),
   }));
 }
 
@@ -212,12 +229,13 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
   const row = await app.db.query(deposits).findOne({ where });
   if (!row) return null;
   let state = purchaseState(row);
-  if (row.checkoutKind !== paidCheckout && acceptedReceipt(app,row)) {
+  if (!hasManagedIntake(row.checkoutKind) && acceptedReceipt(app,row)) {
     const activation = await app.db.query(activationUid).findOne({where:{reference,customerRef:buyer.subject}});
     state = activation ? 'simulated_active' : 'payment_received';
   }
-  const showAddress = state === 'awaiting' && row.checkoutKind === paidCheckout;
+  const showAddress = state === 'awaiting' && hasManagedIntake(row.checkoutKind);
   return {reference,mode:'tron_mainnet',state,totalCents:row.totalCents,productName:row.productName,
+    ...(row.checkoutKind === paidTopUp ? { purpose:'topup', cardReference:row.topupCardReference, creditCents:row.topupCreditCents } : {}),
     quantity:1,network:'TRON',asset:'USDT',expiresAt:row.expiresAt,reviewReason:row.paymentReviewReason,
     address:showAddress?row.address:null,qr:showAddress?invoiceQr(row.address):undefined};
 }
@@ -235,7 +253,7 @@ async function checkAdditionalPayments(app: Core.Strapi) {
   const store = app.db.query(deposits);
   const now = new Date();
   const rows = await store.findMany({where:{
-    checkoutKind:paidCheckout,paymentState:{$in:['received','confirmed']},paymentAuditAt:{$lte:now},
+    checkoutKind:{$in:[...managedIntake]},paymentState:{$in:['received','confirmed']},paymentAuditAt:{$lte:now},
   },orderBy:{paymentAuditAt:'asc'},limit:2});
   for (const row of rows) {
     try {
@@ -268,7 +286,7 @@ export async function reconcileLiveDeposits(app: Core.Strapi) {
     store.findMany({where:{paymentState:'received',nextCheckAt},orderBy,limit:8}),
   ]);
   for (const row of received) {
-    if (row.checkoutKind === paidCheckout ? row.amlStatus !== 'clear' : row.amlStatus != null && row.amlStatus !== 'clear') {
+    if (hasManagedIntake(row.checkoutKind) ? row.amlStatus !== 'clear' : row.amlStatus != null && row.amlStatus !== 'clear') {
       await screenDeposit(app,row).catch(()=>app.log.warn('AML screening deferred.'));
     } else {
       await reconcileTreasury(app,row).catch(()=>app.log.warn('Mainnet collection deferred.'));
@@ -276,6 +294,7 @@ export async function reconcileLiveDeposits(app: Core.Strapi) {
   }
   for (const row of [...unpaid,...expired])
     await checkLiveDeposit(app,row).catch(()=>app.log.warn('Mainnet payment verification deferred.'));
+  await reconcileLiveCardTopUps(app).catch(()=>app.log.warn('Card top-up reconciliation deferred.'));
   await reconcilePaidCards(app).catch(()=>app.log.warn('Paid card issuance reconciliation deferred.'));
   await checkAdditionalPayments(app).catch(()=>app.log.warn('Additional TRON transfer queue unavailable.'));
   await relayLiveNotices(app).catch(()=>app.log.warn('Card payment email relay deferred.'));

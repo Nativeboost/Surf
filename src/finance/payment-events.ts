@@ -33,12 +33,12 @@ export async function recordEvent(app:Core.Strapi,id:number,eventKind:string,ext
   if (!row) throw new Error('Missing deposit for payment event');
   const {reference,paymentState,sweepState,totalCents,receivedUnits,txId,transferIndex,
     sweepTxId,treasuryTxId,treasuryTransferIndex,receivedAt,paidAt,overpayment,
-    issuerState,issuerFeeCents,issuerReviewReason,refundTxId,refundedAt}=row;
+    issuerState,issuerFeeCents,issuerReviewReason,refundTxId,refundedAt,topupReceiptId,topupObservedCents}=row;
   await app.db.query(events).create({data:{documentId:randomUUID().replaceAll('-',''),reference,eventKind,
     details:{paymentState,sweepState,totalCents,receivedUnits,txId,transferIndex,sweepTxId,
       treasuryTxId,treasuryTransferIndex,receivedAt,paidAt,creditUnits:overpayment?.creditUnits,
       reviewer:overpayment?.actor,reviewedAt:overpayment?.at,issuerState,issuerFeeCents,
-      issuerReviewReason,refundTxId,refundedAt,...extra}}});
+      issuerReviewReason,refundTxId,refundedAt,topupReceiptId,topupObservedCents,...extra}}});
 }
 
 // Keep RPC outside the transaction. A lost conditional update cannot produce an event.
@@ -50,15 +50,16 @@ export async function transition(app:Core.Strapi,id:number,kind:string,
       await trx.raw('SELECT pg_advisory_xact_lock(1735082348, hashtext(?))',[transferKey(receipt.id,receipt.index)]);
     const issuanceNotice = kind === 'collected' || kind === 'issuer_issued';
     const legacyNotice = kind === 'aml_clear' || (['accepted', 'approved'].includes(kind) && change.data.amlStatus == null);
-    const order = legacyNotice ? await app.db.query(deposits).findOne({ where: { id }, select: ['checkoutKind'] }) : null;
-    const shouldNotify = issuanceNotice || (legacyNotice && order?.checkoutKind !== 'paid_izipay');
+    const order = legacyNotice || issuanceNotice ? await app.db.query(deposits).findOne({ where: { id }, select: ['checkoutKind'] }) : null;
+    const shouldNotify = order?.checkoutKind !== 'izipay_topup' && (issuanceNotice ||
+      (legacyNotice && order?.checkoutKind !== 'paid_izipay'));
     const data = shouldNotify ? { ...change.data, activationNoticeId: randomUUID(), activationNotifyAt: new Date() } : change.data;
     const result=await app.db.query(deposits).updateMany({where: change.where, data});
     if (result.count) {
       if (receipt) await allocateTransfer(app,receipt);
-      if ((receipt || kind === 'issuer_issued') && app.db.dialect.client === 'postgres') {
+      if ((receipt || ['issuer_issued','topup_credited'].includes(kind)) && app.db.dialect.client === 'postgres') {
         const row = await app.db.query(deposits).findOne({ where: { id } });
-        if (row?.checkoutKind === 'paid_izipay')
+        if (row?.checkoutKind === 'paid_izipay' || row?.checkoutKind === 'izipay_topup')
           await postPaymentMovement(trx, row, kind, receipt && transferKey(receipt.id, receipt.index));
       }
       await recordEvent(app,id,kind,extra);

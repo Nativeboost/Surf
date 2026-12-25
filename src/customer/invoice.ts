@@ -7,6 +7,8 @@ import { errors } from '@strapi/utils';
 import { customerInvoice, checkoutLink } from '../finance/customer-invoice';
 import { fundingStatus, fundingHistory, portfolio, renameCard, setSandboxCardStatus, simulateFunding } from './cards';
 import { openTestSale, settleTestSale } from '../finance/sales';
+import { quoteLiveTopUp } from '../finance/live-card-topup';
+import { paidTopUp } from '../finance/paid-card-policy';
 import { customerOrderFunds } from '../finance/customer-ledger';
 
 export interface Buyer {
@@ -22,7 +24,12 @@ export async function accountInvoices(
   action: string,
   input: Record<string, unknown>,
 ) {
-  if (action === 'card-balance') return cardBalance(app,buyer,input.reference);
+  if (action === 'live-fund-quote') {
+    const { customerCents, creditCents, feeCents, cardReference } = await quoteLiveTopUp(app,buyer,input);
+    return { customerCents, creditCents, feeCents, cardReference };
+  }
+  if (action === 'live-fund') return createLiveDeposit(app,buyer,input,paidTopUp);
+  if (action === 'card-balance') return cardBalance(app,buyer,input.reference,input.refresh === true);
   if (action === 'test-card-details') return testCardDetails(app,buyer,input.reference);
   if (action === 'card-code' || action === 'card-details') return cardRequisites(app,buyer,action,input);
   if (action === 'portfolio' && input.view === 'claim-dashboard-tour') {

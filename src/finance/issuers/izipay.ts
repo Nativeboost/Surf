@@ -119,7 +119,7 @@ function funding(
 
 // Keys, not a base URL override, select the environment. Never forward a bearer
 // token to an alternative host or follow a provider redirect.
-function connection(prefix: string, sandbox: boolean, allowBalanceIssue = false) {
+function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'topup') {
   const credential = () => {
     const token = process.env[prefix + '_KEY'];
     if (
@@ -141,14 +141,15 @@ function connection(prefix: string, sandbox: boolean, allowBalanceIssue = false)
   ) {
     const token = apiKey();
     const secret = process.env[prefix + '_SIGNING_SECRET'];
-    if (body && !sandbox && !(allowBalanceIssue && resource === 'cards/issue'))
+    if (body && !sandbox && !((liveWrite === 'issue' && resource === 'cards/issue') ||
+      (liveWrite === 'topup' && /^cards\/[A-Za-z0-9_-]{1,96}\/topup$/.test(resource))))
       throw new Error('Live commands disabled');
     const path = '/api/v1/' + resource;
     const raw = body === undefined ? undefined : JSON.stringify(body);
     const headers: Record<string, string> = {
       Authorization: 'Bearer ' + token,
     };
-    if (allowBalanceIssue) headers['User-Agent'] = 'SurfCards-IZIPAY/1.0';
+    if (liveWrite) headers['User-Agent'] = 'SurfCards-IZIPAY/1.0';
     if (raw) headers['Content-Type'] = 'application/json';
     if (key) headers['X-Idempotency-Key'] = key;
     if (secret) {
@@ -194,7 +195,7 @@ function checkedCard(data: Record<string, unknown>, binding: Binding) {
 }
 
 export function izipayPaidFlex() {
-  const { call } = connection('IZIPAY_FLEX_ISSUE', false, true);
+  const { call } = connection('IZIPAY_FLEX_ISSUE', false, 'issue');
   return {
     async canIssue(maxFeeCents: number) {
       const data = await call('balance');
@@ -250,6 +251,42 @@ export function izipayPaidFlex() {
     async inspect(binding: Binding) {
       const data = await call('cards/' + identifier(binding.id));
       return checkedCard(data, binding);
+    },
+  };
+}
+
+export function izipayPaidTopUp() {
+  const { call } = connection('IZIPAY_FLEX_ISSUE', false, 'topup');
+  return {
+    async terms(binding: Binding) {
+      const [data, account] = await Promise.all([
+        call('cards/' + identifier(binding.id)), call('balance'),
+      ]);
+      const card = boundCard(data, binding);
+      requireValue(card.is_frozen === false && typeof card.number === 'string' && /^\d{4}/.test(card.number));
+      const prefix = card.number.slice(0, 4);
+      const pricing = record(account.pricing);
+      const tier = prefix.startsWith('4') || ['5378', '5556'].includes(prefix) ? 'visa' : 'mastercard';
+      const bps = cents(pricing[tier + '_topup_commission_pct']);
+      requireValue(bps < 10000);
+      return {
+        bps, networkCents: cents(record(pricing.topup_network_fee_by_network).trc20),
+        liquidityCents: cents(record(account.account_balance).balance_usd),
+      };
+    },
+    async submit(cardId: string, grossCents: number, reference: string) {
+      const amount = grossCents / 100;
+      requireValue(grossCents >= 500 && cents(amount) === grossCents);
+      const data = await call('cards/' + identifier(cardId) + '/topup',
+        { amount, pay_currency: 'balance', network: 'trc20' }, identifier(reference));
+      requireValue(data.card_id === cardId && data.funded_from === 'balance' && cents(data.amount_usd) === grossCents);
+      return identifier(data.topup_id);
+    },
+    async receipt(cardId: string, topupId: string) {
+      const data = await call('topups/' + identifier(topupId));
+      requireValue(data.topup_id === topupId && data.card_id === cardId && data.funded_from === 'balance');
+      const payment = funding(data, cardId);
+      return { ...payment, createdAt: utc(data.created_at), creditedAt: payment.state === 'credited' ? utc(data.credited_at) : null };
     },
   };
 }

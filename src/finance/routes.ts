@@ -6,6 +6,7 @@ import { SandboxError, submitSandbox, reconcileSandbox } from './issuers/sandbox
 import { fundingPreview } from './funding-simulation';
 import { screeningStatus } from './deposit-scheduler';
 import { approveOverpayment } from './overpayment';
+import { linkTopUpReceipt } from './live-card-topup';
 import { recordPaidCardRefund } from './paid-card-refund';
 import { setupReceivingWallet, walletStatus } from './receiving-wallet';
 import { flagPayment, liveSales } from './manual-activation';
@@ -86,6 +87,15 @@ export function registerFinance(strapi: Core.Strapi) {
         async handler(ctx:Context) {
           requireFinanceAdmin(ctx);
           ctx.body=await approveOverpayment(strapi,ctx.params.reference,ctx.request.body??{},'admin:'+ctx.state.user.id);
+        },
+      },
+      {
+        method:'POST',path:'/surf-finance/live-sales/:reference/topup-proof',info:{type:'admin'},
+        config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          const { receiptId } = (ctx.request.body ?? {}) as { receiptId?: unknown };
+          ctx.body = await linkTopUpReceipt(strapi,ctx.params.reference,receiptId,'admin:'+ctx.state.user.id);
         },
       },
       {

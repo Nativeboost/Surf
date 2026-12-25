@@ -665,6 +665,9 @@ def check(browser, width, height):
     paid_order_state = None
     paid_checkout = False
     issued_card = False
+    live_funding_ref = 'live-' + 'b' * 32
+    live_funding_state = 'awaiting'
+    card_balance = 1045
     def serve(route):
         nonlocal signed_in, paid, funded, rotations, fail_restore, expire_account, fail_logout
         request = route.request
@@ -734,9 +737,18 @@ def check(browser, width, height):
             if action == 'view' and paid_order_state and data.get('reference') == live_ref:
                 return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', totalCents=4900, state=paid_order_state, address=None))
             if action == 'card-balance' and issued_card:
-                assert data == {'reference': live_ref}
-                return reply(dict(state='current', balanceCents=1045, pendingCents=0, status='active',
+                assert data in ({'reference': live_ref}, {'reference': live_ref, 'refresh': True})
+                return reply(dict(state='current', balanceCents=card_balance, pendingCents=0, status='active',
                                   asOf=datetime.now(timezone.utc).isoformat()))
+            if action == 'live-fund-quote' and issued_card:
+                assert data == {'cardReference': live_ref, 'grossCents': 2000}
+                return reply(dict(cardReference=live_ref, customerCents=2000, feeCents=60, creditCents=1940))
+            if action == 'live-fund' and issued_card:
+                assert data['cardReference'] == live_ref and data['grossCents'] == 2000 and data['creditCents'] == 1940
+                return reply(dict(reference=live_funding_ref))
+            if action == 'view' and data.get('reference') == live_funding_ref:
+                return reply(dict(invoice, reference=live_funding_ref, mode='tron_mainnet', purpose='topup', totalCents=2000,
+                                  creditCents=1940, state=live_funding_state, address='TRON-address' if live_funding_state == 'awaiting' else None))
             if action == 'card-code' and issued_card:
                 assert data == {'reference': live_ref}
                 return reply(dict(challenge=challenge))
@@ -779,7 +791,7 @@ def check(browser, width, height):
                                   paidFlexPriceUsd=49 if paid_checkout else None, sandboxFlexCheckout=not paid_checkout,
                                   cards=([dict(card, productName=saved_name, nickname=nicknames.get(1, ''), balanceCents=97000 if funded else 0)] if paid else []) +
                                         ([dict(card, cardNumber=2, productName='Apple & Google Pay', nickname=nicknames.get(2, ''), retailBps=350)] if extra_card else []),
-                                  liveCards=([dict(reference=live_ref,productName='Virtual Card',last4='0042',network='visa',status='active',canReadBalance=True)] if issued_card else []),
+                                  liveCards=([dict(reference=live_ref,productName='Virtual Card',last4='0042',network='visa',status='active',canReadBalance=True,canTopUp=True)] if issued_card else []),
                                   fundingHistory=[], lastFundingReference='funding-1' if funded else None))
             if action == 'create':
                 assert data['slug'] == 'virtual-card' and data['quantity'] == 1 and data['nonce']
@@ -1363,6 +1375,23 @@ def check(browser, width, height):
     expect(live.get_by_text('4000 0000 0000 0042')).to_be_visible()
     live.get_by_role('button', name='Hide details').click()
     expect(page.get_by_text('4000 0000 0000 0042')).to_have_count(0)
+    live.get_by_role('link', name='Add money').click()
+    page.get_by_label('Amount in USDT').fill('20')
+    page.get_by_role('button', name='Review top-up').click()
+    expect(page.get_by_text('$19.40')).to_be_visible()
+    page.get_by_role('button', name='Create USDT invoice').click()
+    expect(page.get_by_role('heading', name='Top-up invoice')).to_be_visible()
+    expect(page.get_by_text('TRON-address')).to_be_visible()
+    live_funding_state = 'topup_credited'
+    card_balance = 2985
+    page.reload()
+    expect(page.get_by_text('Top-up credited')).to_be_visible()
+    page.get_by_role('link', name='View card balance').click()
+    expect(page.get_by_text('Available on card · $29.85')).to_be_visible()
+    card_balance = 2485
+    page.get_by_role('button', name='Refresh balance').click()
+    expect(page.get_by_text('Available on card · $24.85')).to_be_visible()
+    page.goto(origin + '/dashboard/cards')
     issued_card = False
     paid_checkout = True
     paid_order_state = 'aml_pending'

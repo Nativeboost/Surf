@@ -12,7 +12,8 @@ interface Receipt {
   history?:{id:number;createdAt:string;eventKind:string;details:{actor?:string;reviewer?:string;attemptTx?:string;sweepTxId?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
   reference:string; productName:string; customerEmail:string; address:string; txId?:string; treasuryTxId?:string; sweepState?:string; treasuryAddress?:string; receivedUnits?:string;
   creditUnits?:string; reviewedBy?:string; reviewedAt?:string; checkoutKind?:string; paymentReviewReason?:string;
-  issuerReviewReason?:string; issuerFeeCents?:number; refundTxId?:string; refundedAt?:string;
+  issuerState:string; issuerReviewReason?:string; issuerFeeCents?:number; refundTxId?:string; refundedAt?:string;
+  topupReceiptId?:string; topupCreditCents?:number; topupObservedCents?:number;
   paidAt?:string; totalCents:number; paymentState:string; activated:boolean; additionalPaymentReview?:boolean;
 }
 interface Result {
@@ -128,7 +129,7 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
           {r.creditUnits && <div>Долг клиенту {units(r.creditUnits)} USDT<br/><small>{r.reviewedBy} · {r.reviewedAt}</small></div>}
           {r.paymentReviewReason && <small>{r.paymentReviewReason}</small>}
           {r.additionalPaymentReview && <div>Дополнительное поступление требует сверки</div>}
-          {r.checkoutKind!=='paid_izipay' && r.paymentState==='review' && !r.sweepState && !r.creditUnits && r.txId && r.receivedUnits &&
+          {!['paid_izipay','izipay_topup'].includes(r.checkoutKind ?? '') && r.paymentState==='review' && !r.sweepState && !r.creditUnits && r.txId && r.receivedUnits &&
             BigInt(r.receivedUnits)>BigInt(r.totalCents)*10000n &&
             <button type="button" disabled={busy} onClick={()=>{
               const extra=units(String(BigInt(r.receivedUnits!)-BigInt(r.totalCents)*10000n));
@@ -139,9 +140,20 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
                 {txId:r.txId,receivedUnits:r.receivedUnits,totalCents:r.totalCents});});
             }}>Проверить и принять переплату</button>}
           {r.paidAt && <small>{new Date(r.paidAt).toLocaleString('ru-RU')}</small>}</td>
-        <td>{r.refundedAt ? 'Возврат подтверждён' : r.checkoutKind==='paid_izipay' ? issuerStates[r.issuerState] : r.activated ? 'Демо-карта из истории' : '—'}
+        <td>{r.refundedAt ? 'Возврат подтверждён' : r.checkoutKind==='izipay_topup' ? (r.issuerState==='funded' ? 'Пополнение зачислено' : 'Пополнение · '+issuerStates[r.issuerState]) : r.checkoutKind==='paid_izipay' ? issuerStates[r.issuerState] : r.activated ? 'Демо-карта из истории' : '—'}
           {r.issuerFeeCents != null && <div>Эмитент · ${(r.issuerFeeCents/100).toFixed(2)}</div>}
           {r.issuerReviewReason && !r.refundedAt && <small>{r.issuerReviewReason}</small>}
+          {r.topupReceiptId && <div>IZIPAY · {r.topupReceiptId}</div>}
+          {r.topupCreditCents != null && <small>К зачислению ${(r.topupCreditCents/100).toFixed(2)}
+            {r.topupObservedCents != null && ` · По данным IZIPAY $${(r.topupObservedCents/100).toFixed(2)}`}</small>}
+          {r.checkoutKind==='izipay_topup' && ['topup_receipt_required','topup_amount_or_status','topup_receipt_unverified'].includes(r.issuerReviewReason ?? '') && r.mine && <form onSubmit={event=>{
+            event.preventDefault();
+            const receiptId = String(new FormData(event.currentTarget).get('receiptId') ?? '').trim();
+            run(async()=>{ await post('/surf-finance/live-sales/'+r.reference+'/topup-proof',{receiptId}); });
+          }}>
+            <label>ID подтверждения IZIPAY<input name="receiptId" required maxLength={96} pattern="[A-Za-z0-9_\-]+" defaultValue={r.topupReceiptId} /></label>
+            <button type="submit" disabled={busy}>Сверить пополнение</button>
+          </form>}
           {r.refundTxId && <div><a href={'https://tronscan.org/#/transaction/'+r.refundTxId} target="_blank" rel="noreferrer">Перевод возврата ↗</a></div>}
           {r.issuerState==='issuer_failed' && !r.refundedAt && r.mine && <form onSubmit={event=>{
             event.preventDefault();

@@ -1,4 +1,7 @@
 function invoiceStatus(state) {
+  if (state === 'topup_pending') return 'Payment settled · Waiting for card top-up';
+  if (state === 'topup_credited') return 'Top-up credited';
+  if (state === 'topup_review') return 'Top-up under review';
   const messages = {
     allocating:'Preparing your payment address', awaiting:'Waiting for payment confirmation',
     checking:'Checking final blocks', received:'Transfer received · Verifying payment',
@@ -21,17 +24,18 @@ function subscribeMobile(listener) {
 
 const cardSuffix = (card, fallback) => /^\d{4}$/.test(card.last4) ? String(card.last4) : fallback;
 
-function IssuedBalance({React, reference, api, hidden}) {
+function IssuedBalance({React, reference, api, hidden, buttonClass}) {
   const h = React.createElement;
   const [balance, setBalance] = React.useState(null);
+  const [revision, setRevision] = React.useState(0);
   React.useEffect(() => {
     let request;
-    async function refresh() {
+    async function refresh(force = false) {
       if (document.hidden || request) return;
       request = new AbortController();
       const {signal} = request;
       try {
-        const result = await api('card-balance', {reference}, signal);
+        const result = await api('card-balance', {reference,...(force === true ? {refresh:true} : {})}, signal);
         if (!signal.aborted) setBalance(result);
       } catch {
         if (!signal.aborted) setBalance(previous => previous?.asOf ? {...previous, state:'stale'} : {state:'unavailable'});
@@ -39,26 +43,29 @@ function IssuedBalance({React, reference, api, hidden}) {
         request = null;
       }
     }
-    refresh();
+    refresh(revision > 0);
     const timer = setInterval(refresh,45_000);
     document.addEventListener('visibilitychange',refresh);
+    window.addEventListener('focus',refresh);
     return () => {
       request?.abort();
       clearInterval(timer);
       document.removeEventListener('visibilitychange',refresh);
+      window.removeEventListener('focus',refresh);
     };
-  }, [api, reference]);
+  }, [api, reference, revision]);
   if (hidden) return h('p',null,'Card balance · ••••••');
   if (!balance) return h('p',null,'Checking card balance…');
-  if (!Number.isSafeInteger(balance.balanceCents)) return h('p',null,'Card balance temporarily unavailable');
+  const refresh = h('button',{type:'button',className:buttonClass,onClick:()=>setRevision(value=>value+1)},'Refresh balance');
+  if (!Number.isSafeInteger(balance.balanceCents)) return h(React.Fragment,null,h('p',null,'Card balance temporarily unavailable'),refresh);
   const amount = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
   const label = balance.state === 'current' && Date.now() - Date.parse(balance.asOf) <= 120_000
     ? (balance.status === 'frozen' ? 'Card balance · Frozen' : 'Available on card') : 'Last confirmed card balance';
   return h(React.Fragment,null,h('p',null,label,' · ',amount.format(balance.balanceCents / 100)),
-    balance.pendingCents > 0 && h('p',null,'Top-up pending · ',amount.format(balance.pendingCents / 100)));
+    balance.pendingCents > 0 && h('p',null,'Top-up pending · ',amount.format(balance.pendingCents / 100)),refresh);
 }
 
-function IssuedCard({React, card, title, api, styles, artwork, hidden}) {
+function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLink}) {
   const h = React.createElement;
   const [challenge, setChallenge] = React.useState(null);
   const [code, setCode] = React.useState('');
@@ -111,7 +118,8 @@ function IssuedCard({React, card, title, api, styles, artwork, hidden}) {
   return h('article',{'data-tour':'issued',className:styles.methodCard},
     h('div',{className:styles.issuedHeading},artwork,
       h('div',null,h('h3',null,title),h('p',null,String(card.network || 'Card').toUpperCase()+' •••• '+cardSuffix(card,'••••')+' · '+card.status))),
-    card.canReadBalance && h(IssuedBalance,{React,reference:card.reference,api,hidden}),
+    card.canReadBalance && h(IssuedBalance,{React,reference:card.reference,api,hidden,buttonClass:styles.changeMethodBtn}),
+    fundingLink,
     card.providerMode === 'simulation' && h('p',null,card.origin === 'gift' ? 'Gift · Test card' : 'Test card', ' · Demo details only'),
     details ? h('div',null,h('p',null,'Card number ',h('strong',null,details.pan.match(/.{1,4}/g).join(' '))),
       h('p',null,'Valid until ',h('strong',null,String(details.expMonth).padStart(2,'0')+' / '+details.expYear)),
@@ -156,6 +164,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   const shop = '/dashboard/cards';
   const addMoney = Link ? '/dashboard/add-money' : shop + '?step=network';
   const fundLink = card => (Link ? addMoney + '?' : shop + '?') + new URLSearchParams({fund:cardKey(card)});
+  const liveFundLink = card => (Link ? addMoney + '?' : addMoney + '&') + new URLSearchParams({'live-fund':card.reference});
   const login = '/dashboard/email-code?next=dashboard';
   const [legacyAccount, setAccount] = React.useState(null);
   const account = portfolio ? portfolio.currentData : legacyAccount;
@@ -167,13 +176,14 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   const error = actionError || (portfolio?.isError && (account ? 'Could not refresh. Showing the last known balance.' : 'Could not load your account.'));
   const [busy, setBusy] = React.useState(false);
   const [amount, setAmount] = React.useState('');
+  const [topupQuote, setTopupQuote] = React.useState(null);
   const [clock, setClock] = React.useState(Date.now);
   const [reload, setReload] = React.useState(0);
   const lock = React.useRef(false);
   const settled = React.useRef(null);
   const invoiceId = query.get('invoice');
   const buy = query.get('buy');
-  const funding = page === 'add-money' || query.has('fund') || query.get('step') === 'network';
+  const funding = page === 'add-money' || query.has('fund') || query.has('live-fund') || query.get('step') === 'network';
   const currency = cents => (cents / 100).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
   const cardKey = card => card.saleReference + '/' + card.cardNumber;
   const routeLink = (href, className, ...children) => Link && !href.startsWith('#')
@@ -220,9 +230,9 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         const data = await api('view', {reference:invoiceId}, ac.signal);
         if (ac.signal.aborted) return;
         setInvoice(data); setError('');
-        terminal = !['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending','issuing','issuer_review','issuer_failed','review'].includes(data.state);
-        if (['received','aml_pending','treasury_pending','issuer_pending','issuing','issuer_review','issuer_failed','review'].includes(data.state)) delay = 30000;
-        const changed = data.state === 'paid' || (previousState !== undefined && data.state !== previousState &&
+        terminal = !['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending','issuing','issuer_review','issuer_failed','review','topup_pending','topup_review'].includes(data.state);
+        if (['received','aml_pending','treasury_pending','issuer_pending','issuing','issuer_review','issuer_failed','review','topup_pending','topup_review'].includes(data.state)) delay = 30000;
+        const changed = ['paid','topup_credited'].includes(data.state) || (previousState !== undefined && data.state !== previousState &&
           ['review','issuer_failed','issuer_review','refunded'].includes(data.state));
         previousState = data.state;
         if (changed && settled.current !== invoiceId+data.state) {
@@ -278,7 +288,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     try {
       result = await api(action,{...body,nonce});
     } catch (e) {
-      if (['fund','live-tron'].includes(action) && managed && e.status === 422 && mounted.current) {
+      if (['fund','live-tron','live-fund'].includes(action) && managed && e.status === 422 && mounted.current) {
         await portfolio.refetch();
         throw new Error('Review the current amount and fee before confirming again.');
       }
@@ -482,7 +492,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   }
   function liveCards() {
     return account?.liveCards?.length ? h('section',{className:H.cardsPanel,'aria-label':'My cards'},h('h2',{className:H.cardsPanel__title},'My cards'),
-      account.liveCards.map(card=>h(IssuedCard,{key:user.id+'/'+card.reference,React,card,title:cardLabel(card),api,styles:C,hidden:hiddenAmounts,artwork:CardArtwork && cardArt(card,C.issuedArt,{issued:true})}))) : null;
+      account.liveCards.map(card=>h(IssuedCard,{key:user.id+'/'+card.reference,React,card,title:cardLabel(card),api,styles:C,hidden:hiddenAmounts,
+        fundingLink:card.canTopUp && link('Add money',liveFundLink(card),C.changeMethodBtn),artwork:CardArtwork && cardArt(card,C.issuedArt,{issued:true})}))) : null;
   }
   function pendingOrderFunds() {
     const funds = account.orderFunds;
@@ -582,7 +593,42 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         : h('span',{className:F.arrow,'aria-hidden':true},h(Icon,{name:'arrow',size:18})),
       editing && nameEditor(card));
   }
+  function liveTopup(card) {
+    const parts = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(amount.trim());
+    const cents = parts ? Number(parts[1])*100 + Number((parts[2] || '').padEnd(2,'0')) : 0;
+    const valid = Number.isSafeInteger(cents) && cents >= 500 && cents <= 2147483647;
+    const quote = topupQuote?.cardReference === card.reference && topupQuote.customerCents === cents ? topupQuote : null;
+    const input = {cardReference:card.reference,grossCents:cents};
+    return h('div',{className:F.page},header('Add money','USDT · TRON mainnet'),
+      h('section',{className:F.panel,'aria-label':'Top up a live card'},
+        h('p',null,planFor(card).title,' · •••• ',card.last4),
+        h('label',{className:F.field},h('span',null,'Amount in USDT'),
+          h('input',{className:F.input,type:'text',inputMode:'decimal',value:amount,disabled:busy,
+            onChange:event=>{ setAmount(event.target.value); setTopupQuote(null); }})),
+        amount && !valid && h('p',{role:'status'},'Enter at least 5 USDT with up to two decimal places.'),
+        quote ? h(React.Fragment,null,
+          h('dl',{className:F.breakdown},row('Top-up fee',currency(quote.feeCents)+' USDT'),row('Credit to card','$'+currency(quote.creditCents))),
+          act('Create USDT invoice',async()=>{
+            try {
+              const result = await submitOnce('live-fund',{...input,creditCents:quote.creditCents});
+              onAccountChanged?.();
+              go(shop+'?invoice='+encodeURIComponent(result.reference));
+            } catch (e) { setTopupQuote(null); throw e; }
+          },F.confirm || clsBtn,readOnlyFunding)) :
+          act('Review top-up',async()=>setTopupQuote(await api('live-fund-quote',input)),F.confirm || clsBtn,!valid || readOnlyFunding)));
+  }
   function topup() {
+    const issued = (account.liveCards ?? []).filter(card => card.canTopUp);
+    const target = query.get('live-fund');
+    if (target) {
+      const card = issued.find(item => item.reference === target);
+      if (card) return liveTopup(card);
+      return h('div',{className:F.page},header('Add money','This card is unavailable for top-up.'),link('View my cards',shop,H.quickBtn));
+    }
+    if (!query.has('fund') && issued.length) return h('div',{className:F.page},header('Add money','Choose a card to top up.'),
+      h('ul',{className:F.choices},issued.map(card=>h('li',{key:card.reference},
+        link(planFor(card).title+' · •••• '+card.last4,liveFundLink(card),F.choice))),
+        account.cards.map(card=>fundingCard(card))));
     const cards=account.cards;
     const card = query.has('fund') ? cards.find(c=>cardKey(c)===query.get('fund')) : cards.length===1 ? cards[0] : null;
     if (!card) {
@@ -644,6 +690,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const units=invoice?.quantity ?? quantity;
     const total=invoice ? invoice.totalCents : Math.round(Number(product.priceUsd)*100)*units;
     const seconds=invoice ? Math.max(0,Math.ceil((Date.parse(invoice.expiresAt)-clock)/1000)) : 0;
+    const topupInvoice = invoice?.purpose === 'topup';
     const sim=invoice?.mode==='simulation';
     const live = invoice?.mode==='tron_mainnet';
     const liveCents = Math.round(Number(account.paidFlexPriceUsd)*100);
@@ -680,27 +727,28 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       const awaiting = state==='awaiting' && Boolean(invoice.address);
       const invoiceSlug = planFor(invoice).slug ?? account.catalog.find(p => p.name === invoice.productName)?.slug;
       const selector=area('Payment method',h('p',{className:C.methodCard__sub},'The asset and network for this invoice.'),methodTile(method,true),
-        awaiting && link('← Change payment method',shop+'?'+new URLSearchParams({buy:invoiceSlug ?? '',quantity:String(units)}),C.changeMethodBtn));
+        awaiting && !topupInvoice && link('← Change payment method',shop+'?'+new URLSearchParams({buy:invoiceSlug ?? '',quantity:String(units)}),C.changeMethodBtn));
       const details=h('section',{className:C.methodCard},h('p',{className:C.invoiceAmount},currency(total)+' USDT'),
         h('p',{className:C.invoiceNet},method.network),
         awaiting && h('div',{className:C.invoiceBody},h('div',{className:C.qrPreview},h('img',{src:invoice.qr,width:112,height:112,alt:'Invoice QR'})),
           h('div',null,h('p',{className:C.addressLabel},sim?'Simulation reference':'Send to this address'),
             h('div',{className:C.addressBox},h('code',null,invoice.address),act('Copy',()=>navigator.clipboard.writeText(invoice.address),'')),
-            row('Exact amount',currency(total)+' USDT'),row('Invoice expires in',Math.floor(seconds/3600)+'h '+Math.floor(seconds/60)%60+'m '+seconds%60+'s'))),
+            row('Exact amount',currency(total)+' USDT'),topupInvoice && row('Credit to card','$'+currency(invoice.creditCents)),row('Invoice expires in',Math.floor(seconds/3600)+'h '+Math.floor(seconds/60)%60+'m '+seconds%60+'s'))),
         awaiting && h('div',{className:C.warningBox},h('strong',null,live?'USDT on TRON mainnet':sim?'Simulated payment':'TRON Nile testnet only'),
           h('span',null,live?'Send the exact amount to this invoice address before it expires.':sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
         h('div',{className:C.waitingBar,role:'status'},state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state)),
         awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference+'paid';onAccountChanged?.();setReload(x=>x+1);},clsBtn),
         ['issued','simulated_active'].includes(state) && link('View issued cards',shop,C.backBtn),
+        state==='topup_credited' && link('View card balance','/dashboard',C.backBtn),
         state==='paid' && link('Go to Home','/dashboard',C.backBtn));
       body=h('div',{className:C.invoiceCol},selector,details);
     }
     const step=(label,active)=>h('span',{className:active?C['steps--active']:undefined},label);
-    return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},invoice?'Payment invoice':'Pay with crypto'),
-      h('p',{className:C.subtitle},invoice?'Payment details for your card order.':'Choose the asset and network you’ll pay with.'),
+    return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
+      h('p',{className:C.subtitle},invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : 'Choose the asset and network you’ll pay with.'),
       h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!invoice),' — ',step('03 Done',!!invoice))),
-      h('div',{className:C.grid},mobile && body,summary(invoice ?? product,units+(units===1?' card':' cards'),live || (!invoice && paid) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && paid ? liveCents : total),
-        live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
+      h('div',{className:C.grid},mobile && body,summary(invoice ?? product,topupInvoice ? 'Card top-up' : units+(units===1?' card':' cards'),topupInvoice ? 'Payment amount' : live || (!invoice && paid) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && paid ? liveCents : total),
+        topupInvoice ? 'The issuer credits your card after Surf verifies and receives the payment.' : live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
   }
   const fundingNotice = query.has('funded') && account?.lastFundingReference===query.get('funded') &&
     h('div',{className:H.receiptNotice,role:'status'},
@@ -717,7 +765,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       fundingNotice,
       account?.livePurchases?.length > 0 && area('Live payment invoices',account.livePurchases.map(p =>
-        h('p',{key:p.reference},link(planFor(p).title+' · '+currency(p.totalCents)+' USDT · '+invoiceStatus(p.state),
+        h('p',{key:p.reference},link((p.purpose === 'topup' ? 'Top-up' : planFor(p).title)+' · '+currency(p.totalCents)+' USDT · '+invoiceStatus(p.state),
           shop+'?invoice='+encodeURIComponent(p.reference),C.changeMethodBtn)))),
       liveCards(),owned)});
   }

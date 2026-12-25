@@ -59,6 +59,11 @@ module.exports=async function testIntake(app) {
     let paidChecks=0, polls=0, postCount=0, balanceDebits=0, issuedReference;
     const issuedId = 'card_paid_fixture';
     let showIssuerCard = false, failedOrder, failAt, refundId;
+    let topupPosts = 0, dropTopupResponse = false, topupOrder;
+    let fixtureCardCents = 1045;
+    let fixtureObservation = Date.now();
+    const fundingReceipts = new Map();
+    const isoUtc = time => new Date(time).toISOString().slice(0,19).replace('T',' ');
     const failedCardId='card_failed_fixture';
     const payer=fixture.addresses[3];
 
@@ -67,8 +72,25 @@ module.exports=async function testIntake(app) {
         const path = new URL(url).pathname;
         assert.equal(init.headers.Authorization,'Bearer izpk_live_fixture');
         if (path.endsWith('/balance')) return Response.json({success:true,data:{
-          account_balance:{balance_usd:59},pricing:{visa_issue_usd:3},limits:{max_cards_per_day:50,cards_used_today:0},
+          account_balance:{balance_usd:59},pricing:{visa_issue_usd:3,visa_topup_commission_pct:1.5,topup_network_fee_by_network:{trc20:0.1}},limits:{max_cards_per_day:50,cards_used_today:0},
         }});
+        if (path === '/api/v1/cards/'+issuedId+'/topup') {
+          assert.equal(init.headers['X-Idempotency-Key'],topupOrder.reference);
+          assert.deepEqual(JSON.parse(init.body),{amount:19.8,pay_currency:'balance',network:'trc20'});
+          const id = 'BAL_fixture_'+(++topupPosts);
+          const created = Date.now();
+          fundingReceipts.set(id,{topup_id:id,card_id:issuedId,status:'credited',amount_usd:19.8,amount_on_card:19.4,
+            funded_from:'balance',created_at:isoUtc(created),credited_at:isoUtc(created)});
+          fixtureCardCents += 1940;
+          fixtureObservation = Math.max(fixtureObservation + 1000, created + 1000);
+          if (dropTopupResponse) throw Error('Fixture lost the response after accepting the top-up');
+          return Response.json({success:true,data:fundingReceipts.get(id)});
+        }
+        if (path.startsWith('/api/v1/topups/')) {
+          const receipt = fundingReceipts.get(path.split('/').pop());
+          assert.ok(receipt);
+          return Response.json({success:true,data:receipt});
+        }
         if (path.endsWith('/cards/issue')) {
           postCount++;
           const body=JSON.parse(init.body);
@@ -96,7 +118,7 @@ module.exports=async function testIntake(app) {
         return Response.json({success:true,data:{card_id:issuedId,client_card_ref:issuedReference,
           cardholder_email:owner.email,issue_status:'issued',payment_status:'paid',price_paid_usd:3,
           card:{last4:'1234',brand:'mastercard',is_frozen:false,number:'5378000000001234',cvv:'456',
-             balance:10.45,pending_topup:0,balance_source:'live',balance_synced_at:new Date().toISOString().slice(0,19).replace('T',' ')},
+             balance:fixtureCardCents / 100,pending_topup:0,balance_source:'live',balance_synced_at:isoUtc(fixtureObservation)},
         }});
       }
       if (new URL(url).origin==='https://extrnlapiendpoint.silencatech.com') {
@@ -282,6 +304,7 @@ module.exports=async function testIntake(app) {
       assert.ok(posted.every(row => row.owner_ref === owner.subject));
       await assert.rejects(moves().where('order_ref',order.reference).update('amount_minor','1'), /append-only/);
       assert.equal(await accountInvoices(app,other,'card-balance',order),null);
+      fixtureObservation = Date.now();
       const balance = await accountInvoices(app,owner,'card-balance',order);
       assert.deepEqual({ ...balance, asOf: undefined }, {state:'current',balanceCents:1045,pendingCents:0,status:'active',asOf:undefined});
     }
@@ -419,12 +442,90 @@ module.exports=async function testIntake(app) {
       assert.equal(String(received.held_usdt_micro),'0');
     }
     assert.equal((await liveSales(app,1,'debt',failedOrder.reference)).count,0);
+    if (hasLedger) {
+      Object.assign(process.env,{
+        SURF_PAID_PILOT_EMAIL:owner.email, SURF_PAID_IZIPAY_TOPUP_ENABLED:'true',
+        SURF_IZIPAY_MAX_TOPUP_CENTS:'2500', SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS:'4000',
+      });
+      const topups = require('../dist/src/finance/live-card-topup');
+      const args = {cardReference:order.reference,grossCents:2000};
+      await assert.rejects(accountInvoices(app,other,'live-fund-quote',args));
+      await assert.rejects(accountInvoices(app,owner,'live-fund-quote',{...args,grossCents:499}));
+      assert.deepEqual(await accountInvoices(app,owner,'live-fund-quote',args),{
+        customerCents:2000,creditCents:1940,feeCents:60,cardReference:order.reference,
+      });
+      const movements = () => app.db.connection.withSchema('surf_customer_ledger').table('movements');
+      async function receiveTopUp(incoming, outgoing) {
+        const request={...args,creditCents:1940,nonce:nonce()};
+        topupOrder=await accountInvoices(app,owner,'live-fund',request);
+        assert.deepEqual(await accountInvoices(app,owner,'live-fund',request),topupOrder);
+        assert.equal(await accountInvoices(app,other,'view',topupOrder),null);
+        await checkLiveDeposit(app,await store.findOne({where:topupOrder}));
+        assert.equal((await accountInvoices(app,owner,'view',topupOrder)).purpose,'topup');
+        inboxId=incoming; treasuryTx=outgoing; amount=20000000;
+        await store.update({where:topupOrder,data:{nextCheckAt:new Date(0)}});
+        row=await store.findOne({where:topupOrder});
+        await checkLiveDeposit(app,row);
+        await topups.reconcileLiveCardTopUps(app);
+        assert.equal(await movements().where({order_ref:topupOrder.reference,kind:'card_funded'}).first(),undefined);
+        for (let i=0;i<2;i++) {
+          await store.update({where:topupOrder,data:{nextCheckAt:new Date(0)}});
+          await screenDeposit(app,await store.findOne({where:topupOrder}));
+        }
+        await store.update({where:topupOrder,data:{nextCheckAt:new Date(0)}});
+        await reconcileTreasury(app,await store.findOne({where:topupOrder}));
+        assert.equal((await accountInvoices(app,owner,'view',topupOrder)).state,'topup_pending');
+        await Promise.all([topups.reconcileLiveCardTopUps(app),topups.reconcileLiveCardTopUps(app)]);
+      }
+      await receiveTopUp('1'.repeat(64),'2'.repeat(64));
+      assert.equal(topupPosts,1);
+      assert.equal((await accountInvoices(app,owner,'view',topupOrder)).state,'topup_credited');
+      const entries=await movements().where('order_ref',topupOrder.reference).orderBy('kind');
+      assert.deepEqual(entries.map(entry=>[entry.kind,entry.currency,String(entry.amount_minor)]),[
+        ['card_funded','USD','1940'],['deposit','USDT','20000000'],['topup_provider_fee','USD','40'],
+        ['topup_settled','USDT','20000000'],['treasury','USDT','20000000'],
+      ]);
+      assert.equal((await accountInvoices(app,owner,'card-balance',order)).balanceCents,2985);
+      const spentAt = Math.floor(fixtureObservation / 1000) + 1;
+      const purchase = Buffer.from(JSON.stringify({id:'evt_fixture_purchase',type:'card.transaction',created:spentAt,
+        data:{card_id:issuedId,transaction_id:'fixture_purchase',balance:900}}));
+      const purchaseHeaders = {'X-Izipay-Signature':createHmac('sha256','webhook-fixture').update(purchase).digest('hex'),
+        'X-Izipay-Timestamp':String(spentAt),'X-Izipay-Event':'card.transaction'};
+      assert.equal(await receiveNotice(app,channel,purchase,name=>purchaseHeaders[name]),204);
+      assert.equal(await receiveNotice(app,channel,purchase,name=>purchaseHeaders[name]),204);
+      await reconcilePaidCards(app);
+      const stale = await accountInvoices(app,owner,'card-balance',order);
+      assert.equal(stale.state,'stale');
+      assert.equal(stale.balanceCents,2985);
+      fixtureCardCents -= 500;
+      fixtureObservation = (spentAt + 1) * 1000;
+      const afterPurchase = await accountInvoices(app,owner,'card-balance',order);
+      assert.equal(afterPurchase.state,'current');
+      assert.equal(afterPurchase.balanceCents,2485);
+
+      dropTopupResponse = true;
+      await receiveTopUp('3'.repeat(64),'4'.repeat(64));
+      assert.equal(topupPosts,2);
+      await store.update({where:topupOrder,data:{issuerCheckAt:new Date(0)}});
+      await Promise.all([topups.reconcileLiveCardTopUps(app),topups.reconcileLiveCardTopUps(app)]);
+      assert.equal((await accountInvoices(app,owner,'view',topupOrder)).state,'topup_review');
+      assert.equal(topupPosts,2);
+      assert.equal(await movements().where({order_ref:topupOrder.reference,kind:'card_funded'}).first(),undefined);
+      await assert.rejects(topups.linkTopUpReceipt(app,topupOrder.reference,'BAL_fixture_2','admin:8'));
+      await flagPayment(app,topupOrder.reference,'take','admin:7');
+      const repair=await Promise.allSettled([1,2].map(()=>topups.linkTopUpReceipt(app,topupOrder.reference,'BAL_fixture_2','admin:7')));
+      assert.equal(repair.filter(result=>result.status==='fulfilled').length,1);
+      assert.equal((await accountInvoices(app,owner,'view',topupOrder)).state,'topup_credited');
+      assert.equal(topupPosts,2);
+      console.log('PASS: live top-up, verified posting, issuer balance after a purchase and timeout without a second debit');
+    }
     console.log('PASS: terminal issuer failure, replayed webhook and single confirmed refund');
     console.log('PASS: payment event timeline and reconciliation');
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, paid issuance, timeout recovery and legacy reconciliation');
   }finally{
     for (const key of ['SURF_PAID_IZIPAY_ENABLED','SURF_PAID_PILOT_EMAIL','IZIPAY_FLEX_ISSUE_KEY','IZIPAY_FLEX_ISSUE_SIGNING_SECRET',
-      'SURF_IZIPAY_MAX_ISSUE_CENTS','SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS','IZIPAY_FLEX_WEBHOOK_SECRET']) delete process.env[key];
+      'SURF_IZIPAY_MAX_ISSUE_CENTS','SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS','IZIPAY_FLEX_WEBHOOK_SECRET',
+      'SURF_PAID_IZIPAY_TOPUP_ENABLED','SURF_IZIPAY_MAX_TOPUP_CENTS','SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS']) delete process.env[key];
     delete process.env.SURF_LIVE_SCHEDULER;
     for (const key of ['ENABLED','ACCESS_ID','ACCESS_KEY','REVIEW_PERCENT']) delete process.env['AMLBOT_'+key];
     global.fetch=original;delete process.env.TATUM_API_KEY;

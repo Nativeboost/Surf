@@ -8,7 +8,7 @@ const middleware: Core.MiddlewareFactory =
   (_config, { strapi }) =>
   async (ctx, next) => {
     const path =
-      /^\/surf-account-invoices\/(list|create|live-tron|test-card-details|nile|view|simulate|portfolio|fund|card-name|card-status|card-code|card-details|card-balance)$/.exec(
+      /^\/surf-account-invoices\/(list|create|live-tron|live-fund|live-fund-quote|test-card-details|nile|view|simulate|portfolio|fund|card-name|card-status|card-code|card-details|card-balance)$/.exec(
         ctx.path,
       );
     if (!path) return next();
