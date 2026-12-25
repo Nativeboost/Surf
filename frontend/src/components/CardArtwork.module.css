@@ -1,52 +1,114 @@
 .face {
-  display:block;
-  position:relative;
-  container-type:inline-size;
-  width:100%;
-  aspect-ratio:1.59;
-  flex:none;
-  border-radius:6% / 9.5%;
-  overflow:hidden;
-  background:url('/images/card-wave-lines.svg') center / cover, linear-gradient(135deg,#14141f,#080810);
-  color:white;
-  line-height:1;
-  letter-spacing:normal;
-  white-space:nowrap;
+  display: block;
+  position: relative;
+  container-type: inline-size;
+  width: 100%;
+  aspect-ratio: 1.59;
+  flex: none;
+  border-radius: 6% / 9.5%;
+  overflow: hidden;
+  color: white;
+  background: linear-gradient(122deg, #252529, #101013 58%, #1b1a21);
+  box-shadow: inset 0 0 0 1px #ffffff24, inset 0 1px 0 #ffffff24;
+  line-height: 1;
+  letter-spacing: normal;
+  white-space: nowrap;
 }
+.face::before, .face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.face::before {
+  background: url('/images/card-wave-lines.svg') center / 100% 100% no-repeat;
+  mask-image: linear-gradient(to bottom, #000 0%, #0006 17%, #000 36%, #000 70%, #0006 86%, #000 100%);
+}
+.face::after { background: linear-gradient(114deg, #fff1, transparent 37%, transparent 68%, #ffffff09); }
 .face[data-artwork="virtual"] {
   background:
-    radial-gradient(ellipse at 4% 0%,#007abf 0%,transparent 56%),
-    radial-gradient(ellipse at 75% 52%,#8339ff,transparent 54%),
-    linear-gradient(122deg,#03deff,#073cff 45%,#330493 90%);
+    radial-gradient(ellipse at 79% 38%, #b342ffbb, transparent 45%),
+    radial-gradient(ellipse at 5% -2%, #14dbff, transparent 57%),
+    linear-gradient(126deg, #00bdfa, #123ef2 41%, #3809ae 88%);
 }
+.face[data-artwork="virtual"]::before {
+  filter: brightness(2.5) saturate(.4);
+  opacity: .38;
+}
+.face[data-artwork="physical"] {
+  color: #242737;
+  background: linear-gradient(125deg, #bbc0ce 0%, #fcfdff 28%, #c9cedc 62%, #eaedf5 86%, #a7adba);
+}
+.face[data-artwork="physical"]::before { filter: grayscale(1); opacity: .42; }
+
+.brand, .type, .number, .chip, .contactless { position: absolute; }
 .brand, .type {
-  position:absolute;
-  top:8%;
-  display:flex;
-  align-items:center;
-  height:10cqi;
+  top: 11%;
+  display: flex;
+  align-items: center;
+  height: 8cqi;
 }
 .brand {
-  left:5%;
-  gap:1.6cqi;
-  font:500 clamp(11px,5.8cqi,19px)/1 var(--font-brand);
+  left: 7.5%;
+  gap: 1.45cqi;
+  font: 500 clamp(10px, 4.65cqi, 19px)/1 var(--font-brand);
 }
-.brand img { width:10cqi; height:10cqi; }
-.face[data-artwork="virtual"] .brand img { filter:brightness(0) invert(1); }
+.brand img { width: 8cqi; height: 8cqi; }
+.face[data-artwork="virtual"] .brand img { filter: brightness(0) invert(1); }
 .type {
-  right:5%;
-  font:600 clamp(11px,6.1cqi,20px)/1 var(--font-family);
-  text-shadow:0 1px 3px #0b0f4066;
+  right: 7.5%;
+  font: 500 clamp(12px, 4.6cqi, 19px)/1 var(--font-family);
 }
-/* Keep the mark and product label legible even in the compact account rows. */
-@container (max-width:175px) {
-  .brand span { display:none; }
-  .brand, .type { height:20cqi; }
-  .brand img { filter:brightness(0) invert(1); width:20cqi; height:20cqi; }
-  .type { font-size:clamp(10px,11cqi,14px); }
+.face[data-artwork="wallet"] .type,
+.face:not([data-artwork="physical"]) .number {
+  text-shadow: 0 1px 4px #101128d9, 0 0 8px #10112899;
 }
-@container (max-width:71px) {
-  .type { font-size:clamp(9px,16cqi,10px); }
-  .brand { top:auto; bottom:9%; height:26cqi; }
-  .brand img { width:26cqi; height:26cqi; }
+.face[data-artwork="virtual"] .type {
+  font-weight: 600;
+  text-shadow: 0 1px 2px #1e0a7c80;
 }
+.chip {
+  top: 43%;
+  left: 7.5%;
+  width: 12%;
+  border-radius: 2cqi;
+  background: linear-gradient(118deg, #a9afbd, #edf2fc 25%, #bdc5d3 46%, #f4f7fe 72%, #a0a8ba);
+  box-shadow: inset 0 0 0 1px #0f172b45, 0 1px 2px #11142c40;
+  stroke: #737b8f;
+  stroke-width: .95;
+}
+.contactless { right: 7.5%; top: 43%; width: 7.5%; }
+.number {
+  bottom: 13%;
+  left: 7.5%;
+  font: 500 4.6cqi/1 var(--font-family);
+  letter-spacing: .36cqi;
+  word-spacing: .65cqi;
+  font-variant-numeric: tabular-nums;
+}
+.mastercard {
+  position: absolute;
+  width: 14%;
+  right: 6.5%;
+  bottom: 9.5%;
+}
+@container (max-width: 160px) {
+  .brand span { display: none; }
+  .brand, .type { height: 12cqi; }
+  .brand img { width: 12cqi; height: 12cqi; }
+  .type { font-size: clamp(11px, 11.5cqi, 14px); }
+}
+@container (max-width: 105px) {
+  .type { height: 17cqi; font-size: clamp(7px, 11cqi, 11px); }
+  .brand, .brand img { height: 17cqi; }
+  .brand img { width: 17cqi; }
+  .chip { top: 44%; width: 17%; }
+  .contactless { width: 10%; }
+  .number { font-size: 5.4cqi; }
+}
+
+/* The fan only exposes the outer part of each rear card. */
+.face[data-fan] .type { font-size: min(7cqi, 12px); }
+.face[data-fan="left"] .brand { font-size: min(5.25cqi, 10px); }
+.face[data-fan="front"] .brand { font-size: min(6cqi, 10px); }
+.face[data-fan="front"] .brand span { display: inline; }

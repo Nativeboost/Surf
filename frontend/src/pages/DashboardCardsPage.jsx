@@ -25,28 +25,26 @@ export default function DashboardCardsPage({ accountFooter = null, catalog }) {
   return (
     <DashboardLayout>
       {accountFooter}
-      <header className={styles.header}>
-        <h1 className={styles.title}>
-          {step === 1 ? 'Apply for a new card' : selected ? 'Payment invoice' : 'Pay with crypto'}
-        </h1>
-        <p className={styles.subtitle}>
-          {step === 1
-            ? 'Choose the card that fits how you pay.'
-            : selected
-              ? 'Send the exact amount using the selected network.'
-              : 'Choose the asset and network you’ll pay with.'}
-        </p>
-        <p className={styles.steps}>
-          <span className={step === 1 ? styles['steps--active'] : ''}>01 Card</span> —{' '}
-          <span className={step === 2 && !selected ? styles['steps--active'] : ''}>02 Payment</span> —{' '}
-          <span className={selected ? styles['steps--active'] : ''}>03 Done</span>
-        </p>
-      </header>
+      {step === 1 ? (
+        <h1 className={styles.catalogTitle}>Get a new card</h1>
+      ) : (
+        <header className={styles.header}>
+          <h1 className={styles.title}>{selected ? 'Payment invoice' : 'Pay with crypto'}</h1>
+          <p className={styles.subtitle}>{selected
+            ? 'Send the exact amount using the selected network.'
+            : 'Choose the asset and network you’ll pay with.'}</p>
+          <p className={styles.steps}>
+            <span>01 Card</span> —{' '}
+            <span className={!selected ? styles['steps--active'] : ''}>02 Payment</span> —{' '}
+            <span className={selected ? styles['steps--active'] : ''}>03 Done</span>
+          </p>
+        </header>
+      )}
 
       <div className={step === 1 ? undefined : styles.grid}>
         {step !== 1 && <aside className={styles.summaryCard}>
           <div className={styles.summaryCard__visual}>
-            <CardArtwork variant={selection.id} />
+            <CardArtwork variant={selection.id} preview />
           </div>
           <h2 className={styles.summaryCard__title}>{selection.title}</h2>
           <p className={styles.summaryCard__meta}>Quantity · {selection.quantity}</p>

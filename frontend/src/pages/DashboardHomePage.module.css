@@ -91,22 +91,52 @@
 }
 
 .emptyState {
-  max-width: 830px;
-  margin: 28px auto 0;
-  padding: 24px clamp(18px, 5vw, 48px);
+  max-width: 828px;
+  margin: 24px auto 0;
+  padding: 24px 18px;
   border: 1px solid var(--color-border);
   border-radius: 20px;
   background: white;
   text-align: center;
 }
 .emptyState__cards { width: min(100%, 490px); height: auto; margin: 0 auto 16px; }
-.emptyState__title { margin: 0; font-size: clamp(18px, 2vw, 24px); }
-.emptyState__text { margin: 10px 0 16px; color: var(--color-muted); font-size: 15px; }
+.cardFan {
+  position: relative;
+  width: min(100%, 424px);
+  aspect-ratio: 2.7;
+  margin: 0 auto 16px;
+}
+.cardFan > [data-fan] {
+  position: absolute;
+  width: 47%;
+  top: 10%;
+  box-shadow: 0 9px 18px -8px #12133254, inset 0 0 0 1px #15173614;
+}
+.cardFan > [data-fan="left"] { left: 1.8%; transform: rotate(-7deg); }
+.cardFan > [data-fan="right"] { right: 1.8%; transform: rotate(7deg); }
+.cardFan > [data-fan="front"] {
+  width: 54%;
+  top: 0;
+  left: 23%;
+  box-shadow: 0 12px 20px -8px #15143e63, inset 0 0 0 1px #ffffff30;
+}
+.emptyState__title { margin: 0; font-size: clamp(22px, 2.4vw, 30px); letter-spacing: -.035em; }
+.emptyState__text { margin: 6px 0 18px; color: var(--color-muted); font-size: 16px; text-wrap: balance; }
 .chooseCard {
   display: inline-flex; justify-content: center; align-items: center; min-height: 44px;
   padding: 10px 24px; border-radius: 999px; color: white; background: var(--color-purple); font-weight: 600;
 }
-.chooseCard:hover { background: #543dd9; }
+.chooseCard:is(:hover, :focus-visible) { background: #543dd9; }
+@media (min-width: 768px) {
+  .balanceCard:has(+ .emptyState) { padding-block: 24px; }
+  .balanceCard:has(+ .emptyState) .balanceCard__sub { margin-bottom: 18px; }
+  .balanceCard + .emptyState { padding-top: 12px; border: 0; }
+}
+@media (min-width: 768px) and (max-width: 1024px) and (max-height: 840px) {
+  .balanceCard:has(+ .emptyState) { padding-block: 16px; margin-bottom: 14px; }
+  .balanceCard + .emptyState { margin-top: 14px; padding-block: 14px; }
+  .balanceCard + .emptyState .cardFan { width: 336px; margin-bottom: 10px; }
+}
 .receiptNotice {display:flex;align-items:center;gap:14px;border:1px solid #bdebdc;border-radius:16px;padding:16px 20px;margin-bottom:26px;background:#effcf7;color:#115640;font-size:15px}
 .receiptNotice span {display:grid;place-items:center;flex:none;width:32px;height:32px;background:#087d5a;color:white;border-radius:50%;font-weight:700}
 .receiptNotice p {margin:4px 0 0;font-size:13px;line-height:1.5}
@@ -115,9 +145,9 @@
 .loadingPanel p { margin: 12px 0 0; color: var(--color-muted); font-size: 14px; }
 .loadingSkeleton { display: block; width: 38%; height: 22px; border-radius: 8px; background: #e5e4ef; }
 @media (max-width: 767px) {
-  .emptyState { padding: 24px 28px 28px; }
+  .emptyState { margin-top: 20px; padding: 26px 18px 20px; }
   .emptyState__cards { max-width: 284px; }
-  .emptyState__text { text-align: left; font-size: 14px; }
+  .emptyState__text { font-size: 14px; }
   .chooseCard { width: 100%; font-size: 14px; }
   .balanceCard { padding: 24px 8px; }
   .balanceCard__actions { gap: 14px; }
@@ -421,20 +451,24 @@
 .cardTile > [data-artwork] { max-width:216px; margin:auto; }
 .cardTile small { color:var(--color-muted); }
 .frozenBadge { background:#edf1fa; color:#354766; border-radius:20px; padding:2px 8px; }
-.cardFan {position:relative;width:min(100%,350px);aspect-ratio:2.6;margin:0 auto 20px}
-.fanCard {position:absolute;width:52%;aspect-ratio:1.59;top:12%;border-radius:7%;color:white;background:repeating-radial-gradient(ellipse at 5% -130%,#191925 0 7px,#363451 8px,#191925 9px);box-shadow:0 4px 12px #15163026}
-.fanCard[data-side=left]{left:2%;transform:rotate(-7deg)}
-.fanCard[data-side=right]{right:2%;transform:rotate(7deg)}
-.fanCard[data-side=front]{left:24%;top:4%;background:linear-gradient(125deg,#2dcde7,#1271ec 44%,#6125dd 80%,#311f92)}
-.fanCard span,.fanCard b {position:absolute;display:flex;align-items:center;gap:3px}
-.fanCard span {font-family:var(--font-brand);left:6%;top:8%;font-size:9px}.fanCard img{width:12px;height:12px}
-.fanCard b {top:8%;right:6%;font:600 10px var(--font-family)}
-.emptyState__text {text-align:center;text-wrap:balance}
 @media(max-width:767px){.cardRow__header,.cardRow__left{min-width:0;gap:6px}.cardRow__name{overflow-wrap:anywhere}.cardRow__right{gap:3px}.cardRow__header{width:100%}.miniCard{flex-shrink:0;width:40px;font-size:7px;padding-inline:3px}}
 
 .cardRow__left .rowArt {width:64px;border-radius:6px}
 .moreWays,.mobileCards header {display:flex;align-items:center;justify-content:space-between}
 .cardOffer {position:relative}
+.compareCards {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 48px 8px 14px;
+  border-radius: 14px;
+  background: #f0edff;
+  color: #5135ca;
+  font-size: 13px;
+  font-weight: 600;
+}
+.compareCards svg { flex: none; }
 .dismissOffer {
   position:absolute;
   top:0;
@@ -511,6 +545,17 @@
 .carouselName { top: 10%; right: 6%; max-width: 48%; text-align: right; font-size: clamp(12px,5cqi,17px); font-weight: 600; }
 .flipBalance { top: 49%; left: 7%; transform: translateY(-50%); font-size: clamp(22px,8cqi,38px); line-height: 1; }
 .flipIdentifier { left: 7%; bottom: 9%; font-size: clamp(12px,5cqi,17px); }
+.flipFront .carouselArt { height: 100%; border-radius: inherit; }
+.carouselArt ~ .flipBalance { top: 45%; font-size: min(7.8cqi, 38px); text-shadow: 0 1px 4px #0004; }
+.carouselArt ~ .flipIdentifier {
+  top: 56%;
+  bottom: auto;
+  max-width: 86%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(11px, 4.4cqi, 16px);
+}
 .flipBack {
   display: flex;
   flex-direction: column;
@@ -608,21 +653,91 @@
 .actionCircle__icon {color:inherit;background:transparent;width:16px;height:16px}
 .actionCircle__icon svg {width:15px}
 }
-
-.ownedCatalog {margin:0 0 32px;scroll-margin-top:72px}
-.ownedCatalog .ownedGroup + .ownedGroup {margin-top:20px}
-.ownedCatalog h2 {margin:0 0 20px;font-size:28px;font-weight:700;letter-spacing:-.035em;line-height:1.2}
-.ownedCatalog .cardRow {border-radius:20px}
-.ownedCatalog .cardRow__header {min-height:92px;padding:16px 28px}
-.ownedCatalog .rowArt {width:80px}
-.ownedCatalog .cardRow__header:has(.rowToggle[aria-expanded=true]) .cardRow__right svg {transform:rotate(180deg)}
-@media(max-width:767px){
-.ownedCatalog h2 {padding-left:0;margin-bottom:12px}
-.ownedCatalog .cardRow__header {min-height:74px;padding:12px;gap:8px}
-.ownedCatalog .rowArt {width:56px}
-.ownedCatalog .cardRow__name {font-size:14px}
+@media (max-width: 767px) and (max-height: 720px) {
+  main:has(.balanceCard + .emptyState) { padding-top: 6px; }
+  .balanceCard:has(+ .emptyState) { margin-bottom: 12px; padding-top: 4px; }
+  .balanceCard:has(+ .emptyState) .balanceCard__sub { margin-bottom: 10px; }
+  .balanceCard + .emptyState { margin-top: 12px; padding-block: 14px; }
+  .balanceCard + .emptyState .cardFan { width: min(95%, 262px); margin-bottom: 10px; }
+  .balanceCard + .emptyState .emptyState__text { margin-block: 4px 10px; }
+}
+@media (max-width: 767px) and (max-height: 650px) {
+  .balanceCard:has(+ .emptyState) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    text-align: left;
+  }
+  .balanceCard:has(+ .emptyState) .balanceCard__amount {
+    grid-area: 1 / 2 / 3;
+    align-self: center;
+    font-size: 32px;
+  }
+  .balanceCard:has(+ .emptyState) .balanceCard__actions { grid-column: 1 / -1; }
+  .balanceCard + .emptyState .emptyState__text { display: none; }
+  .balanceCard + .emptyState .chooseCard { margin-top: 8px; }
 }
 
+.cardsPanel:has(> [data-tour="issued"]) {
+  background: transparent;
+  display: grid;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  margin-bottom: 24px;
+}
+.cardsPanel:has(> [data-tour="issued"]) .cardsPanel__title { margin: 0; font-size: 23px; }
+[data-surf-owned] .cardsPanel:has(> [data-tour="issued"]) { max-width: none; }
+@media (min-width: 768px) {
+  [data-surf-owned] .cardsPanel:has(> [data-tour="issued"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  [data-surf-owned] .cardsPanel:has(> [data-tour="issued"]) .cardsPanel__title { grid-column: 1 / -1; font-size: 28px; }
+}
+.ownedCatalog { margin-bottom: 28px; scroll-margin-top: 72px; }
+.ownedGroup + .ownedGroup { margin-top: 20px; }
+.ownedCatalog h2 { margin: 0 0 14px; font-size: 28px; }
+.ownedCatalog .cardRow { border-radius: 18px; }
+.ownedCatalog .cardRow__header { padding: 14px 18px; gap: 10px; }
+.ownedCatalog .rowArt { width: 88px; }
+.ownedCatalog .cardRow__left, .ownedCatalog .cardRow__left > div { min-width: 0; }
+.ownedCatalog .rowToggle {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ownedCatalog .cardRow__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; }
+.ownedCatalog .cardRow__right svg { flex: none; color: #696b84; }
+.ownedCatalog .cardRow__header:has(.rowToggle[aria-expanded=true]) .cardRow__right svg { transform: rotate(180deg); }
+.ownedCatalog .cardRow__header:hover { background: #f9f9fe; }
+.ownedCatalog .activeBadge { color: #137158; background: #e9f8f3; }
+.ownedCatalog .cardRow__balance { font-size: 17px; }
+@media (min-width: 768px) {
+  .ownedCatalog .cardsList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ownedCatalog .cardRow:only-child,
+  .ownedCatalog .cardRow:has(.rowToggle[aria-expanded=true]) { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  .ownedCatalog { margin: 0 auto 22px; max-width: 514px; }
+  .ownedCatalog h2 { margin-bottom: 12px; font-size: 23px; }
+  .ownedCatalog .cardsList { gap: 0; border: 1px solid #e8e9f2; border-radius: 18px; overflow: hidden; }
+  .ownedCatalog .cardRow { border-radius: 0; border: none; }
+  .ownedCatalog .cardRow + .cardRow { border-top: 1px solid #eeeef5; }
+  .ownedCatalog .cardRow__header { min-height: 69px; padding: 10px 12px; gap: 6px; }
+  .ownedCatalog .rowArt { width: clamp(54px, 17vw, 74px); }
+  .ownedCatalog .cardRow__left { gap: 10px; }
+  .ownedCatalog .cardRow__right { gap: 4px; }
+  .ownedCatalog .cardRow__meta { font-size: 12px; }
+  .ownedCatalog .cardRow__balance { font-size: 15px; }
+  .ownedCatalog .cardRow__balanceLabel { font-size: 11px; }
+  .ownedCatalog .activeBadge { padding: 2px 5px; font-size: 11px; }
+}
+@media (max-width: 367px) {
+  .ownedCatalog .cardRow__header { padding-inline: 9px; gap: 4px; }
+  .ownedCatalog .cardRow__left { gap: 7px; }
+  .ownedCatalog .rowFund { margin-right: 0; }
+  .ownedCatalog .cardRow__balance { font-size: 14px; }
+  .ownedCatalog .activeBadge { padding-inline: 3px; }
+}
 .cardRow__header {position:relative}
 .rowToggle {appearance:none;border:0;padding:0;background:none;font:inherit;font-size:15px;font-weight:600;text-align:left;color:inherit;cursor:pointer}
 .rowToggle::after {content:'';position:absolute;inset:0}
@@ -633,7 +748,7 @@
 .balanceCard__amount, .cardRow__balance, .carouselCard strong { font-variant-numeric: tabular-nums; }
 
 @media (min-width: 768px) and (max-width: 1024px) {
-  .balanceCard, .cardsPanel { max-width: 736px; }
+  .balanceCard, .cardsPanel, .emptyState { max-width: 736px; }
 }
 @media (max-width: 767px) {
   .balanceCard__actions .actionCircle:first-child {
