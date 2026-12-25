@@ -6,8 +6,10 @@ import { SandboxError, submitSandbox, reconcileSandbox } from './issuers/sandbox
 import { fundingPreview } from './funding-simulation';
 import { screeningStatus } from './deposit-scheduler';
 import { approveOverpayment } from './overpayment';
+import { linkTopUpReceipt } from './live-card-topup';
+import { recordPaidCardRefund } from './paid-card-refund';
 import { setupReceivingWallet, walletStatus } from './receiving-wallet';
-import { activateTestCard, flagPayment, liveSales } from './manual-activation';
+import { flagPayment, liveSales } from './manual-activation';
 import { registerLiveDeposits } from './live-deposit';
 import { customerInvoice } from './customer-invoice';
 import { configureAutoSource } from './nile-addresses';
@@ -88,20 +90,21 @@ export function registerFinance(strapi: Core.Strapi) {
         },
       },
       {
-        method:'POST', path:'/surf-finance/live-sales/:reference/activate',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        method:'POST',path:'/surf-finance/live-sales/:reference/topup-proof',info:{type:'admin'},
+        config:{policies:['admin::isAuthenticatedAdmin']},
         async handler(ctx:Context) {
           requireFinanceAdmin(ctx);
-          const result = await activateTestCard(strapi,{kind:'purchase',reference:ctx.params.reference},'admin:'+ctx.state.user.id);
-          if (!result) return ctx.throw(404);
-          ctx.body = result;
+          const { receiptId } = (ctx.request.body ?? {}) as { receiptId?: unknown };
+          ctx.body = await linkTopUpReceipt(strapi,ctx.params.reference,receiptId,'admin:'+ctx.state.user.id);
         },
       },
       {
-        method:'POST', path:'/surf-finance/gift-activations',info:{type:'admin'},config:{policies:['admin::isAuthenticatedAdmin']},
+        method:'POST',path:'/surf-finance/live-sales/:reference/refund-proof',info:{type:'admin'},
+        config:{policies:['admin::isAuthenticatedAdmin']},
         async handler(ctx:Context) {
           requireFinanceAdmin(ctx);
-          const {nonce,customerRef,slug} = ctx.request.body ?? {};
-          ctx.body = await activateTestCard(strapi,{kind:'gift',nonce,customerRef,slug},'admin:'+ctx.state.user.id);
+          const {txId,recipient} = (ctx.request.body ?? {}) as {txId?:unknown;recipient?:unknown};
+          ctx.body = await recordPaidCardRefund(strapi,ctx.params.reference,txId,recipient,'admin:'+ctx.state.user.id);
         },
       },
       {

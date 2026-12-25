@@ -1,5 +1,6 @@
 import { amlCleared, type ScreenedPayment } from './amlbot';
-import { recordEvent, transition } from './payment-events';
+import { recordEvent, transition, transferClaims, transferKey, TransferAlreadyAllocated } from './payment-events';
+import { hasManagedIntake } from './paid-card-policy';
 import { allocated } from './overpayment';
 import { collectionSigner } from './receiving-wallet';
 import type { Core } from '@strapi/strapi';
@@ -17,6 +18,7 @@ interface Collection extends ScreenedPayment {
   id:number;address:string;treasuryAddress:string;receivingAccount:string;addressIndex:number;
   totalCents:number;receivedUnits:string;receivedAt:string;paymentState:string;
   sweepState?:string;signedSweep?:Envelope;sweepTxId?:string;
+  checkoutKind?:string;reference:string;
 }
 interface Header {
   number:number;timestamp:number;version:number;parentHash:string;txTrieRoot:string;witness_address:string;
@@ -58,6 +60,12 @@ async function signTransfer(order:Collection,signer:{feeLimit:number;backup:Buff
 export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
   if (!amlCleared(row) || row.paymentState!=='received' || !row.treasuryAddress || row.address===row.treasuryAddress ||
       !row.receivedAt || !allocated(app,row)) return;
+  const paid = hasManagedIntake(row.checkoutKind);
+  if (paid && (row.amlStatus !== 'clear' || !row.txId || row.transferIndex == null ||
+      row.receivedUnits !== String(BigInt(row.totalCents)*10000n) ||
+      !await app.db.query(transferClaims).findOne({where:{
+        transferKey:transferKey(row.txId,row.transferIndex),orderSlot:row.reference+':deposit',
+      }}))) return;
   const store=app.db.query(uid);
   // Only the scheduled worker claims the time slot used for signing and broadcasting.
   const where={id:row.id,paymentState:'received'};
@@ -70,8 +78,17 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
   }
   if (transfers.length===1) {
     const tx=transfers[0];
-    await transition(app,row.id,'collected',{where,data:{paymentState:'confirmed',sweepState:'confirmed',treasuryTxId:tx.id,
-      treasuryTransferIndex:tx.index,paidAt:new Date(tx.at),signedSweep:null,nextCheckAt:null}});
+    try {
+      await transition(app,row.id,'collected',{where,data:{paymentState:'confirmed',sweepState:'confirmed',treasuryTxId:tx.id,
+        treasuryTransferIndex:tx.index,paidAt:new Date(tx.at),signedSweep:null,nextCheckAt:null,
+        ...(paid ? {issuerCheckAt:new Date()} : {}),
+      }},{},paid ? {reference:row.reference,kind:'treasury',id:tx.id,index:tx.index} : undefined);
+    } catch (error) {
+      if (!(error instanceof TransferAlreadyAllocated)) throw error;
+      await transition(app,row.id,'collection_review',{where,data:{
+        paymentState:'review',sweepState:'review',paymentReviewReason:'receipt_conflict',nextCheckAt:null,
+      }});
+    }
     return;
   }
   // A protected offline collector can forward the USDT itself. The same verification recognizes its transfer.

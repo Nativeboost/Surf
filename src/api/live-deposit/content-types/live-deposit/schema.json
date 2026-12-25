@@ -5,7 +5,7 @@
     "singularName": "live-deposit",
     "pluralName": "live-deposits",
     "displayName": "Live USDT deposits",
-    "description": "TRON mainnet card purchase pilot. Amount is in USD cents."
+    "description": "TRON mainnet card orders and top-ups. Amount is in USD cents."
   },
   "options": {
     "draftAndPublish": false
@@ -63,7 +63,14 @@
     },
     "amlStatus": {
       "type": "enumeration",
-      "enum": ["required", "queued", "checking", "pending", "clear", "review"],
+      "enum": [
+        "required",
+        "queued",
+        "checking",
+        "pending",
+        "clear",
+        "review"
+      ],
       "private": true
     },
     "amlDetails": {
@@ -73,6 +80,7 @@
     "paymentState": {
       "type": "enumeration",
       "enum": [
+        "allocating",
         "awaiting",
         "expired",
         "review",
@@ -88,7 +96,9 @@
         "issuer_pending",
         "issuing",
         "issuer_review",
-        "issued"
+        "issuer_failed",
+        "issued",
+        "funded"
       ],
       "default": "not_requested"
     },
@@ -172,6 +182,74 @@
     },
     "signedSweep": {
       "type": "json",
+      "private": true
+    },
+    "checkoutKind": {
+      "type": "enumeration",
+      "enum": [
+        "paid_izipay",
+        "izipay_topup"
+      ],
+      "private": true
+    },
+    "topupCardReference": { "type": "string", "private": true },
+    "topupGrossCents": { "type": "integer", "min": 500, "private": true },
+    "topupCreditCents": { "type": "integer", "min": 1, "private": true },
+    "topupObservedCents": { "type": "integer", "min": 0, "private": true },
+    "topupReceiptId": { "type": "string", "unique": true, "column": { "unique": true }, "private": true },
+    "openOrderKey": {
+      "type": "string",
+      "unique": true,
+      "column": {
+        "unique": true
+      },
+      "private": true
+    },
+    "paymentReviewReason": {
+      "type": "string",
+      "private": true
+    },
+    "paymentAuditAt": {
+      "type": "datetime",
+      "private": true
+    },
+    "additionalPaymentReview": {
+      "type": "boolean",
+      "private": true
+    },
+    "issuerAttempts": {
+      "type": "integer",
+      "min": 0,
+      "private": true
+    },
+    "issuerFeeCents": {
+      "type": "integer",
+      "min": 0,
+      "private": true
+    },
+    "issuerFeeLimitCents": {
+      "type": "integer",
+      "min": 1,
+      "private": true
+    },
+    "issuerReviewReason": {
+      "type": "string",
+      "private": true
+    },
+    "issuerLease": {
+      "type": "string",
+      "private": true
+    },
+    "refundTxId": {
+      "type": "string",
+      "private": true
+    },
+    "issuerFailedAt": {
+      "type": "datetime",
+      "private": true
+    },
+    "refundedAt": {
+      "type": "datetime",
       "private": true
     }
   }

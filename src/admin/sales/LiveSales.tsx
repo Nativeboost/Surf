@@ -11,17 +11,20 @@ interface Receipt {
   owner?:string; mine?:boolean; sweepTxId?:string; openedAt:string;
   history?:{id:number;createdAt:string;eventKind:string;details:{actor?:string;reviewer?:string;attemptTx?:string;sweepTxId?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
   reference:string; productName:string; customerEmail:string; address:string; txId?:string; treasuryTxId?:string; sweepState?:string; treasuryAddress?:string; receivedUnits?:string;
-  creditUnits?:string; reviewedBy?:string; reviewedAt?:string;
-  paidAt?:string; totalCents:number; paymentState:string; canActivate:boolean; activated:boolean;
+  creditUnits?:string; reviewedBy?:string; reviewedAt?:string; checkoutKind?:string; paymentReviewReason?:string;
+  issuerState:string; issuerReviewReason?:string; issuerFeeCents?:number; refundTxId?:string; refundedAt?:string;
+  topupReceiptId?:string; topupCreditCents?:number; topupObservedCents?:number;
+  paidAt?:string; totalCents:number; paymentState:string; activated:boolean; additionalPaymentReview?:boolean;
 }
 interface Result {
   screening?: {local:boolean; tatumConfigured:boolean; required:boolean; threshold:number|null;
     lastCompletedAt:string|null; failed:boolean};
   receivedUnits:string; collectedUnits:string; pendingUnits:string; owedUnits:string;
-  count:number; paidCount:number; paidCents:number; rows:Receipt[];
-  gifts:{reference:string;customerRef:string;productName:string;activatedAt:string}[];
+  count:number; paidCount:number; paidCents:number; rows:Receipt[]; refundedUnits:string;
 }
-const states:Record<string,string> = {confirmed:'Оплачен',received:'Получено на адрес заказа',awaiting:'Ожидается перевод',expired:'Срок истёк',review:'На сверке'};
+const states:Record<string,string> = {allocating:'Подготовка адреса',confirmed:'Оплачен',received:'Получено на адрес заказа',awaiting:'Ожидается перевод',expired:'Срок истёк',review:'На сверке'};
+const issuerStates:Record<string,string> = {not_requested:'Ожидает подтверждения расчёта',issuing:'Запрос отправляется',
+  issuer_pending:'Ожидает эмитента',issuer_review:'Сверка с эмитентом',issuer_failed:'Требуется сверка возврата',issued:'Карта выпущена'};
 const usdt = (cents:number) => (cents/100).toFixed(2)+' USDT';
 const units = (value:string) => (BigInt(value)/1000000n).toString()+'.'+(BigInt(value)%1000000n).toString().padStart(6,'0');
 
@@ -35,9 +38,6 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
   const [revision,refresh] = useState(0);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
-  const [recipient,setRecipient] = useState('');
-  const [slug,setSlug] = useState('virtual-card');
-  const attempt = useRef<{key:string;nonce:string}>();
   const locked = useRef(false);
   useEffect(()=>{
     const ctrl = new AbortController();
@@ -89,10 +89,11 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
       {reconciliation && <h3>Итого по всем заказам</h3>}
       <p>Выручка за выпуск <strong>{usdt(data.paidCents)}</strong> · Оплаченных заказов {data.paidCount}</p>
       <p>Получено по принятым платежам {units(data.receivedUnits)} USDT · В казначействе {units(data.collectedUnits)} USDT
-        {' · '}Ожидает сбора {units(data.pendingUnits)} USDT · Долг клиентам {units(data.owedUnits)} USDT</p>
+        {' · '}Ожидает сбора {units(data.pendingUnits)} USDT · Долг клиентам {units(data.owedUnits)} USDT
+        {' · '}Возвращено {units(data.refundedUnits)} USDT</p>
       {reconciliation && <h3>По фильтру · {data.count}</h3>}
       {data.rows.length ? <div className="sf-scroll"><table><thead><tr>
-        {['Заказ','Кошелёк заказа','Оплата','Активация'].map(x=><th key={x}>{x}</th>)}
+        {['Заказ','Кошелёк заказа','Оплата','Выпуск'].map(x=><th key={x}>{x}</th>)}
       </tr></thead><tbody>{data.rows.map(r=><tr key={r.reference}>
         <td>{r.productName}<br/>{r.customerEmail}<br/><small>{r.reference}</small>
           {reconciliation && <div className="sc-owner">
@@ -126,7 +127,9 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
             {r.amlDetails?.uid && <small>UID {r.amlDetails.uid}</small>}
           </div>}
           {r.creditUnits && <div>Долг клиенту {units(r.creditUnits)} USDT<br/><small>{r.reviewedBy} · {r.reviewedAt}</small></div>}
-          {r.paymentState==='review' && !r.sweepState && !r.creditUnits && r.txId && r.receivedUnits &&
+          {r.paymentReviewReason && <small>{r.paymentReviewReason}</small>}
+          {r.additionalPaymentReview && <div>Дополнительное поступление требует сверки</div>}
+          {!['paid_izipay','izipay_topup'].includes(r.checkoutKind ?? '') && r.paymentState==='review' && !r.sweepState && !r.creditUnits && r.txId && r.receivedUnits &&
             BigInt(r.receivedUnits)>BigInt(r.totalCents)*10000n &&
             <button type="button" disabled={busy} onClick={()=>{
               const extra=units(String(BigInt(r.receivedUnits!)-BigInt(r.totalCents)*10000n));
@@ -137,26 +140,35 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
                 {txId:r.txId,receivedUnits:r.receivedUnits,totalCents:r.totalCents});});
             }}>Проверить и принять переплату</button>}
           {r.paidAt && <small>{new Date(r.paidAt).toLocaleString('ru-RU')}</small>}</td>
-        <td>{r.activated ? 'Активирована · тест' : r.canActivate ? <button disabled={busy} onClick={()=>run(async()=>{
-          await post('/surf-finance/live-sales/'+r.reference+'/activate',{});
-        })}>Activate</button> : '—'}</td></tr>)}</tbody></table></div> : <p>{reconciliation?'По фильтру нет заказов.':'Счетов на оплату пока нет.'}</p>}
+        <td>{r.refundedAt ? 'Возврат подтверждён' : r.checkoutKind==='izipay_topup' ? (r.issuerState==='funded' ? 'Пополнение зачислено' : 'Пополнение · '+issuerStates[r.issuerState]) : r.checkoutKind==='paid_izipay' ? issuerStates[r.issuerState] : r.activated ? 'Демо-карта из истории' : '—'}
+          {r.issuerFeeCents != null && <div>Эмитент · ${(r.issuerFeeCents/100).toFixed(2)}</div>}
+          {r.issuerReviewReason && !r.refundedAt && <small>{r.issuerReviewReason}</small>}
+          {r.topupReceiptId && <div>IZIPAY · {r.topupReceiptId}</div>}
+          {r.topupCreditCents != null && <small>К зачислению ${(r.topupCreditCents/100).toFixed(2)}
+            {r.topupObservedCents != null && ` · По данным IZIPAY $${(r.topupObservedCents/100).toFixed(2)}`}</small>}
+          {r.checkoutKind==='izipay_topup' && ['topup_receipt_required','topup_amount_or_status','topup_receipt_unverified'].includes(r.issuerReviewReason ?? '') && r.mine && <form onSubmit={event=>{
+            event.preventDefault();
+            const receiptId = String(new FormData(event.currentTarget).get('receiptId') ?? '').trim();
+            run(async()=>{ await post('/surf-finance/live-sales/'+r.reference+'/topup-proof',{receiptId}); });
+          }}>
+            <label>ID подтверждения IZIPAY<input name="receiptId" required maxLength={96} pattern="[A-Za-z0-9_\-]+" defaultValue={r.topupReceiptId} /></label>
+            <button type="submit" disabled={busy}>Сверить пополнение</button>
+          </form>}
+          {r.refundTxId && <div><a href={'https://tronscan.org/#/transaction/'+r.refundTxId} target="_blank" rel="noreferrer">Перевод возврата ↗</a></div>}
+          {r.issuerState==='issuer_failed' && !r.refundedAt && r.mine && <form onSubmit={event=>{
+            event.preventDefault();
+            const proof = new FormData(event.currentTarget);
+            run(async()=>{ await post('/surf-finance/live-sales/'+r.reference+'/refund-proof', {
+              txId:String(proof.get('txId') ?? '').trim().toLowerCase(), recipient:String(proof.get('recipient') ?? '').trim(),
+            }); });
+          }}>
+            <label>TXID выполненного возврата<input name="txId" required pattern="[0-9A-Fa-f]{64}" /></label>
+            <label>Адрес отправителя исходной оплаты<input name="recipient" required pattern="T[1-9A-HJ-NP-Za-km-z]{33}" /></label>
+            <button type="submit" disabled={busy}>Сверить возврат</button>
+          </form>}
+        </td></tr>)}</tbody></table></div> : <p>{reconciliation?'По фильтру нет заказов.':'Счетов на оплату пока нет.'}</p>}
       {data.count>20 && <div className="sf-pager"><button disabled={page===1} onClick={()=>setPage(p=>p-1)}>←</button>
         <span>{page} / {Math.ceil(data.count/20)}</span><button disabled={page*20>=data.count} onClick={()=>setPage(p=>p+1)}>→</button></div>}
-      {!reconciliation && <details><summary>Подарочная карта</summary>
-        <p>Активация тестовая. Подарок выдаётся указанному Customer ID без оплаты.</p>
-        <form className="sc-gift" onSubmit={e=>{e.preventDefault();run(async()=>{
-          const id=recipient.trim();const key=id+'/'+slug;
-          if (attempt.current?.key!==key) attempt.current={key,nonce:crypto.randomUUID()};
-          await post('/surf-finance/gift-activations',{customerRef:id,slug,nonce:attempt.current.nonce});
-          attempt.current=undefined;setRecipient('');
-        });}}>
-          <label>Customer ID получателя<input value={recipient} onChange={e=>setRecipient(e.target.value)} required pattern="surf-account-[1-9][0-9]{0,14}" placeholder="surf-account-123"/></label>
-          <label>Продукт<select value={slug} onChange={e=>setSlug(e.target.value)}>
-            <option value="virtual-card">Virtual Card</option><option value="apple-google-pay">Apple &amp; Google Pay</option></select></label>
-          <button type="submit" disabled={busy}>Активировать в подарок</button>
-        </form>
-        {data.gifts.map(g=><p key={g.reference}>{g.productName} · {g.customerRef} · {new Date(g.activatedAt).toLocaleString('ru-RU')} · Подарок</p>)}
-      </details>}
     </>}
     {!data && !error && <p role="status">Загружаем поступления…</p>}
   </section>;

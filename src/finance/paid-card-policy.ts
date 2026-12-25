@@ -1,0 +1,166 @@
+import type { Core } from '@strapi/strapi';
+import { amlConfig, amlCleared, type ScreenedPayment } from './amlbot';
+import { transferClaims, transferKey, txHash } from './payment-events';
+import { ledgerEnabled, ledgerSchema } from './customer-ledger';
+import { emailIdentity } from '../customer/email-code';
+import type { Buyer } from '../customer/invoice';
+
+export const paidCheckout = 'paid_izipay';
+export const paidTopUp = 'izipay_topup';
+export const managedIntake = [paidCheckout, paidTopUp] as const;
+export const hasManagedIntake = (kind: unknown) => kind === paidCheckout || kind === paidTopUp;
+
+export function pilotCheckoutFor(app: Core.Strapi, buyer: Buyer) {
+  return app.db.dialect.client !== 'postgres' || emailIdentity(process.env.SURF_PAID_PILOT_EMAIL) === buyer.email;
+}
+
+export function liveTopUpConfig(app: Core.Strapi) {
+  const maxCents = Number(process.env.SURF_IZIPAY_MAX_TOPUP_CENTS);
+  const dailyBudgetCents = Number(process.env.SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS);
+  return ledgerEnabled(app) && process.env.SURF_PAID_IZIPAY_TOPUP_ENABLED === 'true' &&
+    /^izpk_live_\S+$/.test(process.env.IZIPAY_FLEX_ISSUE_KEY ?? '') &&
+    process.env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET?.trim() &&
+    Number.isSafeInteger(maxCents) && maxCents >= 500 && maxCents <= 2147483647 &&
+    Number.isSafeInteger(dailyBudgetCents) && dailyBudgetCents >= maxCents && dailyBudgetCents <= 2147483647
+    ? { maxCents, dailyBudgetCents } : null;
+}
+export const flexProduct = 'virtual-card';
+export const liveOrders = 'api::live-deposit.live-deposit';
+export const orderReference = /^live-[a-f0-9]{32}$/;
+
+export function paidWebhookSecret() {
+  const secret = process.env.IZIPAY_FLEX_WEBHOOK_SECRET;
+  if (!secret || secret !== secret.trim() ||
+      [process.env.IZIPAY_FLEX_ISSUE_KEY, process.env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET,
+        process.env.IZIPAY_GATEWAY_WEBHOOK_SECRET, process.env.IZIPAY_SANDBOX_WEBHOOK_SECRET].includes(secret))
+    return null;
+  return secret;
+}
+
+export function issuanceConfig() {
+  const maxFeeCents = Number(process.env.SURF_IZIPAY_MAX_ISSUE_CENTS);
+  const dailyBudgetCents = Number(process.env.SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS);
+  if (process.env.SURF_PAID_IZIPAY_ENABLED !== 'true' ||
+      !/^izpk_live_\S+$/.test(process.env.IZIPAY_FLEX_ISSUE_KEY ?? '') ||
+      !process.env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET?.trim() ||
+      !Number.isSafeInteger(maxFeeCents) || maxFeeCents < 1 ||
+      !Number.isSafeInteger(dailyBudgetCents) || dailyBudgetCents < maxFeeCents || dailyBudgetCents > 2147483647)
+    return null;
+  return { maxFeeCents, dailyBudgetCents };
+}
+
+export function paidCheckoutConfig() {
+  return process.env.TATUM_API_KEY?.trim() && amlConfig() && paidWebhookSecret() ? issuanceConfig() : null;
+}
+
+export type PaidEvidence = ScreenedPayment & {
+  checkoutKind?: string;
+  productSlug: string;
+  issuerProvider?: string;
+  totalCents: number;
+  issuerFeeLimitCents?: number;
+  paymentState: string;
+  sweepState?: string;
+  treasuryTxId?: string;
+  treasuryTransferIndex?: number;
+  paidAt?: string;
+  receivedAt?: string;
+};
+
+export function verifiedTreasuryPayment(row: PaidEvidence) {
+  return hasManagedIntake(row.checkoutKind) && row.productSlug === flexProduct &&
+    row.issuerProvider === 'izipay' && Number.isSafeInteger(row.totalCents) && row.totalCents > 0 &&
+    row.paymentState === 'confirmed' && row.sweepState === 'confirmed' &&
+    row.amlStatus === 'clear' && amlCleared(row) &&
+    row.receivedUnits === String(BigInt(row.totalCents) * 10000n) &&
+    txHash.test(row.txId ?? '') && Number.isSafeInteger(row.transferIndex) && row.transferIndex! >= 0 &&
+    txHash.test(row.treasuryTxId ?? '') && Number.isSafeInteger(row.treasuryTransferIndex) &&
+    row.treasuryTransferIndex! >= 0 && Boolean(row.receivedAt && row.paidAt);
+}
+
+export function releasablePayment(row: PaidEvidence) {
+  return row.checkoutKind === paidCheckout && verifiedTreasuryPayment(row) &&
+    Number.isSafeInteger(row.issuerFeeLimitCents) && row.issuerFeeLimitCents! > 0 && row.totalCents >= row.issuerFeeLimitCents!;
+}
+
+export async function confirmedOrderFunds(app: Core.Strapi, trx: Core.Strapi['db']['connection'],
+  row: PaidEvidence & { reference: string; customerRef: string }) {
+  if (!verifiedTreasuryPayment(row)) return false;
+  const claims = await app.db.query(transferClaims).findMany({
+    where: { orderReference: row.reference, orderSlot: { $in: [row.reference + ':deposit', row.reference + ':treasury'] } },
+    select: ['orderSlot', 'transferKey'],
+  });
+  const keys = new Map(claims.map(claim => [claim.orderSlot, claim.transferKey]));
+  if (keys.get(row.reference + ':deposit') !== transferKey(row.txId!, row.transferIndex!) ||
+      keys.get(row.reference + ':treasury') !== transferKey(row.treasuryTxId!, row.treasuryTransferIndex!)) return false;
+  if (app.db.dialect.client !== 'postgres') return true;
+  const backing = await trx.withSchema(ledgerSchema).table('order_funds')
+    .where({ owner_ref: row.customerRef, order_ref: row.reference, treasury_confirmed: true }).first('held_usdt_micro');
+  return Boolean(backing && String(backing.held_usdt_micro) === row.receivedUnits);
+}
+
+// Strapi creates the column-level UNIQUE constraints with the models. This
+// PostgreSQL check also rejects invalid cross-column issuance states on direct DB writes.
+export async function protectPaidOrderStates(app: Core.Strapi) {
+  if (app.db.dialect.client !== 'postgres') return;
+  await app.db.transaction(async ({ trx }) => {
+    await trx.raw('SELECT pg_advisory_xact_lock(1735082348, 41)');
+    const table = 'surf_live_tron_deposits';
+    const claims = 'surf_live_transfer_claims';
+    const hasConstraint = (relation: string, name: string) => trx('pg_constraint').where('conname', name)
+      .whereRaw('conrelid = to_regclass(?)', [relation]).first();
+    const evidence = 'surf_paid_izipay_evidence_check';
+    if (!await hasConstraint(table, evidence)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
+      checkout_kind IS DISTINCT FROM 'paid_izipay' OR (
+        product_slug IS NOT DISTINCT FROM 'virtual-card' AND issuer_provider IS NOT DISTINCT FROM 'izipay'
+        AND total_cents IS NOT NULL AND issuer_fee_limit_cents IS NOT NULL
+        AND issuer_fee_limit_cents > 0 AND total_cents >= issuer_fee_limit_cents
+        AND aml_status IS NOT NULL AND issuer_state IS NOT NULL
+        AND (issuer_state = 'not_requested' OR (
+          payment_state IS NOT DISTINCT FROM 'confirmed' AND sweep_state IS NOT DISTINCT FROM 'confirmed'
+          AND aml_status IS NOT DISTINCT FROM 'clear' AND aml_details IS NOT NULL
+          AND received_units IS NOT DISTINCT FROM (total_cents::bigint * 10000)::text
+          AND tx_id IS NOT NULL AND transfer_index IS NOT NULL AND transfer_index >= 0
+          AND treasury_tx_id IS NOT NULL AND treasury_transfer_index IS NOT NULL AND treasury_transfer_index >= 0
+          AND paid_at IS NOT NULL AND received_at IS NOT NULL
+        ))
+        AND (issuer_state <> 'issued' OR (
+          issuer_card_id IS NOT NULL AND issuer_last_4 IS NOT NULL
+          AND issuer_network IS NOT DISTINCT FROM 'mastercard'
+          AND issuer_fee_cents IS NOT NULL AND issuer_fee_cents > 0
+          AND issuer_fee_cents <= issuer_fee_limit_cents
+        ))
+      )
+    )`, [table, evidence]);
+    const topup = 'surf_izipay_topup_evidence_check';
+    if (!await hasConstraint(table, topup)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
+      checkout_kind IS DISTINCT FROM 'izipay_topup' OR (
+        topup_card_reference IS NOT NULL AND topup_card_reference <> reference
+        AND topup_gross_cents IS NOT NULL AND topup_credit_cents IS NOT NULL
+        AND topup_credit_cents > 0 AND topup_gross_cents >= 500
+        AND topup_credit_cents <= topup_gross_cents AND topup_gross_cents <= total_cents
+        AND issuer_state IN ('not_requested', 'issuing', 'issuer_pending', 'issuer_review', 'funded')
+        AND (issuer_attempt_at IS NULL OR (
+          payment_state IS NOT DISTINCT FROM 'confirmed' AND sweep_state IS NOT DISTINCT FROM 'confirmed'
+          AND aml_status IS NOT DISTINCT FROM 'clear' AND aml_details IS NOT NULL
+          AND received_units IS NOT DISTINCT FROM (total_cents::bigint * 10000)::text
+          AND tx_id IS NOT NULL AND transfer_index >= 0 AND treasury_tx_id IS NOT NULL AND treasury_transfer_index >= 0
+          AND paid_at IS NOT NULL AND received_at IS NOT NULL
+        ))
+        AND (issuer_state <> 'funded' OR (
+          issuer_attempt_at IS NOT NULL AND topup_receipt_id IS NOT NULL
+          AND topup_observed_cents IS NOT DISTINCT FROM topup_credit_cents
+        ))
+      )
+    )`, [table, topup]);
+    const owner = 'surf_live_transfer_claim_owned';
+    if (!await hasConstraint(claims, owner)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ??
+      FOREIGN KEY (order_reference) REFERENCES ?? (reference)`, [claims, owner, table]);
+    const slot = 'surf_live_transfer_claim_format';
+    if (!await hasConstraint(claims, slot)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
+      transfer_key IS NOT NULL AND transfer_key ~ '^tron-mainnet:[a-f0-9]{64}:(0|[1-9][0-9]*)$'
+      AND order_slot IS NOT NULL AND order_reference IS NOT NULL
+      AND order_slot IN (order_reference || ':deposit', order_reference || ':treasury', order_reference || ':refund')
+    )`, [claims, slot]);
+  });
+}
