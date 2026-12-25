@@ -123,6 +123,15 @@
   font-size: 16px;
 }
 
+.editor input:focus {
+  outline: 2px solid #694dff24;
+  border-color: var(--accent);
+}
+.editor button { font-size: 13px; }
+.editor button[type="submit"] {
+  background: var(--accent);
+  color: white;
+}
 .editor button, .presets button {
   min-height: 40px;
   padding: 0 10px;
@@ -226,7 +235,8 @@
 @media (hover:hover) {
   .card:has(.choice:hover) { border-color: #c5bbff; box-shadow: 0 10px 28px #4236b11a; }
   .card:has(.choice:hover) .arrow, .confirm:enabled:hover { background: var(--accent); color: white; }
-  .pencil:hover, .change:hover, .presets button:hover, .editor button:hover { background: #e8e4ff; color: var(--accent); }
+  .editor button[type="submit"]:hover { background: #4934bd; }
+  .pencil:hover, .change:hover, .presets button:hover, .editor button[type="button"]:hover { background: #e8e4ff; color: var(--accent); }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
@@ -271,6 +281,15 @@
   .field { padding: 13px; }
   .input { min-height: 32px; font-size: 28px; }
   .confirm { min-height: 48px; }
+}
+@media (max-height: 700px) {
+  @container funding (max-width: 780px) {
+    /* Leave room for the fixed navigation on short phones. */
+    .panel { padding-block: 10px; }
+    .field { padding-block: 9px; row-gap: 4px; }
+    .breakdown { margin-block: 12px; }
+    .breakdown div:last-child { padding-top: 9px; margin-top: 9px; }
+  }
 }
 @container funding (max-width: 334px) {
   .card, .transfer .card { padding: 10px; gap: 6px 10px; grid-template-columns: 40% minmax(0, 1fr); }

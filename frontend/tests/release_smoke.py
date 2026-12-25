@@ -1,5 +1,6 @@
 """Exercise the production bundle at the public origin with an isolated account API."""
 import base64
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -19,8 +20,33 @@ invoice = dict(reference=reference, productName='Virtual Card', quantity=1, tota
                mode='simulation', address='SIM-56dccb55', qr='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
                expiresAt='2099-12-01T10:00:00Z')
 
+# The approved SVG has 19 smooth curves meeting at (160, 100). Older clients
+# may still have the parallel-line illustration cached at the unversioned URL.
+CARD_WAVES_SHA256 = '0f0083ef0d14d85743fb15d43d6399b2670a8485f13a15a41f11497397324648'
+
+
+def check_card_waves(art):
+    url = art.evaluate(r'''async el => {
+        const layer = getComputedStyle(el, '::before')
+        const match = /^url\("([^"]+)"\)$/.exec(layer.backgroundImage)
+        if (!match || layer.content === 'none' || layer.display === 'none' ||
+            Number(layer.opacity) === 0 || layer.backgroundSize !== '100% 100%' ||
+            layer.backgroundPosition !== '50% 50%') return null
+        const image = new Image()
+        image.src = match[1]
+        await image.decode()
+        return image.src
+    }''')
+    assert url, 'Missing or misaligned card waves'
+    path = urlparse(url).path
+    assert re.fullmatch(r'/assets/card-wave-lines-[\w-]+\.svg', path), path
+    digest = hashlib.sha256((dist / path.lstrip('/')).read_bytes()).hexdigest()
+    assert digest == CARD_WAVES_SHA256, 'Card artwork differs from the approved SVG'
+
+
 def check_card_symbols(art, *, mastercard=True):
     expect(art.locator('img')).to_be_visible()
+    check_card_waves(art)
     expect(art.locator('[data-network="mastercard"]')).to_have_count(int(mastercard))
     assert art.evaluate('''async el => {
         await document.fonts.ready
@@ -40,6 +66,21 @@ def check_card_symbols(art, *, mastercard=True):
             (!logo || (logo.left > face.left + face.width * .7 && logo.top > tap.bottom &&
                 logo.right <= face.right && logo.bottom <= face.bottom))
     }'''), 'Card artwork is incomplete, misaligned or out of scale'
+
+
+def check_mobile_card_row(tile):
+    expect(tile).to_be_visible()
+    assert tile.evaluate('''async el => {
+        await document.fonts.ready
+        const face = el.querySelector('[data-artwork]').getBoundingClientRect()
+        const row = el.closest('#owned-cards').getBoundingClientRect()
+        const chip = el.querySelector('[data-artwork] svg').getBoundingClientRect()
+        const balance = el.querySelector('strong').getBoundingClientRect()
+        const center = r => r.y + r.height / 2
+        return Math.abs(face.left - row.left) < 1 && Math.abs(face.right - row.right) < 1 &&
+            chip.right < balance.left && Math.abs(center(chip) - center(face)) < 1 &&
+            Math.abs(center(balance) - center(chip)) < 1
+    }'''), 'Card should span the row with the balance aligned to the chip'
 
 
 def check_card_plans(page):
@@ -608,6 +649,7 @@ def check(browser, width, height):
     page.on('pageerror', lambda error: errors.append(str(error)))
     signed_in = paid = funded = False
     extra_card = False
+    nicknames = {}
     saved_name = 'Virtual Card'
     expire_code = fail_restore = expire_account = fail_logout = False
     rotations = 0
@@ -697,6 +739,11 @@ def check(browser, width, height):
                 return reply(dict(pan='4000000000000042', cvv='000', expMonth=10, expYear=2030))
             if action == 'view' and data.get('reference') == live_ref and issued_card:
                 return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', state='issued', address=None))
+            if action == 'card-name':
+                assert paid and data['saleReference'] == reference
+                assert data['cardNumber'] in (1, 2) and len(data['nickname']) <= 40
+                nicknames[data['cardNumber']] = data['nickname']
+                return reply(dict(nickname=data['nickname']))
             if action == 'portfolio':
                 if data.get('view') == 'claim-dashboard-tour':
                     return reply(dict(show=True))
@@ -723,8 +770,8 @@ def check(browser, width, height):
                     expire_account = False
                     return reply({}, 401)
                 return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=97000 if funded else 0,
-                                  cards=([dict(card, productName=saved_name, balanceCents=97000 if funded else 0)] if paid else []) +
-                                        ([dict(card, cardNumber=2, productName='Apple & Google Pay', retailBps=350)] if extra_card else []),
+                                  cards=([dict(card, productName=saved_name, nickname=nicknames.get(1, ''), balanceCents=97000 if funded else 0)] if paid else []) +
+                                        ([dict(card, cardNumber=2, productName='Apple & Google Pay', nickname=nicknames.get(2, ''), retailBps=350)] if extra_card else []),
                                   liveCards=([dict(reference=live_ref,productName='Virtual Card',last4='0042',network='Demo',status='active',providerMode='simulation',origin='purchase')] if simulation_active else [dict(reference=live_ref,productName='Virtual Card',last4='0042',network='visa',status='active')] if issued_card else []),
                                   fundingHistory=[], lastFundingReference='funding-1' if funded else None))
             if action == 'create':
@@ -741,6 +788,9 @@ def check(browser, width, height):
                 # Server recorded the top-up but the response was lost.
                 return route.abort()
             return reply({}, 404)
+        if url.path == '/images/card-wave-lines.svg':
+            errors.append('Unversioned card waves requested')
+            return route.abort()
         path = dist / url.path.lstrip('/')
         if not path.is_file() and request.is_navigation_request():
             path = dist / 'index.html'
@@ -931,7 +981,9 @@ def check(browser, width, height):
     first_card = page.get_by_role('region', name='Get your first card')
     expect(first_card.get_by_role('link', name='Choose your card')).to_be_in_viewport(ratio=0.99)
     for side, variant in [('left', 'physical'), ('front', 'virtual'), ('right', 'wallet')]:
-        expect(first_card.locator(f'[data-fan="{side}"][data-artwork="{variant}"]')).to_be_visible()
+        face = first_card.locator(f'[data-fan="{side}"][data-artwork="{variant}"]')
+        expect(face).to_be_visible()
+        check_card_waves(face)
     expect(first_card.locator('[data-fan="front"]')).to_contain_text('Flex+')
     expect(first_card.locator('[data-fan="front"] [data-network="mastercard"]')).to_be_visible()
     if width < 768:
@@ -985,7 +1037,12 @@ def check(browser, width, height):
         preview = page.locator('[data-artwork="wallet"]:visible')
         expect(preview).to_contain_text('•••• •••• •••• 2026')
         expect(preview.locator('[data-network="mastercard"]')).to_be_visible()
+        check_card_waves(preview)
+        fees = page.locator('summary').filter(has_text='3.5% top-up fee')
+        fees.click()
+        expect(page.get_by_text('Tap-to-Pay in stores', exact=True).filter(visible=True)).to_be_visible()
         page.get_by_role('radio', name='Flex+', exact=False).check()
+        expect(page.locator('details[open]')).to_have_count(0)
         expect(preview).to_have_count(0)
         expect(page.locator('[data-artwork="virtual"]:visible')).to_contain_text('2026')
         proceed = page.get_by_role('button', name='Continue →')
@@ -998,15 +1055,29 @@ def check(browser, width, height):
         expect(plans.last).to_be_disabled()
         expect(page.locator('article h2')).to_have_text(['Flex+', 'Business', 'Physical Crypto Card'])
         business = page.locator('article').filter(has=page.get_by_role('heading', name='Business', exact=True))
+        check_card_waves(business.locator('[data-artwork="wallet"]'))
+        check_card_waves(page.locator('article [data-artwork="physical"]'))
         assert page.locator('article h2').evaluate_all(
             'titles => titles.every(el => parseFloat(getComputedStyle(el).fontSize) <= 17)')
         badge = business.get_by_text('Most popular', exact=True)
         expect(badge.locator('svg path')).to_have_count(2)
         expect(business.locator('p').first).to_have_text('Apple Pay & Google Pay')
+        expect(business.locator('strong')).to_have_text('$1.00')  # Account price overrides public pricing.
+        expect(business).to_contain_text('Tap-to-Pay in stores')
+        expect(page.locator('article[data-plan="virtual"]')).to_contain_text('Works online worldwide')
+        expect(page.locator('article[data-plan="physical"]')).to_contain_text('Worldwide delivery included')
+        page.mouse.move(0, 0)
+        for plan in page.locator('article[data-plan]').all():
+            expect(plan.locator('li')).to_have_count(7)
+            expect(plan).to_have_css('border-top-color', 'rgb(229, 232, 237)')
+        business.hover()
+        expect(business).to_have_css('border-top-color', 'rgb(199, 192, 245)')
+        page.mouse.move(0, 0)
+        expect(business).to_have_css('border-top-color', 'rgb(229, 232, 237)')
         assert badge.evaluate('''el => {
             const title = el.parentElement.querySelector('h2').getBoundingClientRect()
             const badge = el.getBoundingClientRect()
-            return parseFloat(getComputedStyle(el).fontSize) <= 11 && badge.left > title.right && Math.abs(badge.y + badge.height/2 - title.y - title.height/2) < 2
+            return badge.height <= 20 && badge.left > title.right && Math.abs(badge.y + badge.height/2 - title.y - title.height/2) < 2
         }''')
         proceed = plans.first
     expect(flex_label).to_be_visible()
@@ -1045,7 +1116,10 @@ def check(browser, width, height):
         balance.get_by_role('button', name='Show balances').click()
         history = page.get_by_role('region', name='Active', exact=True)
         expect(history.get_by_text('Card activated', exact=True)).to_be_visible()
-        page.get_by_role('button', name='Flex+ · Card 1 · Card details').click()
+        tile = page.get_by_role('button', name='Flex+ · Card 1 · Card details')
+        check_mobile_card_row(tile)
+        expect(tile).not_to_contain_text('Card 1')
+        tile.click()
     else:
         tile = page.locator('#owned-cards').get_by_role('button', name='Flex+', exact=False)
         tile.hover()
@@ -1075,13 +1149,24 @@ def check(browser, width, height):
         page.reload()
         first = page.get_by_role('button', name='Flex+ · Card 1 · Card details')
         second = page.get_by_role('button', name='Business · Card 2 · Card details')
+        check_mobile_card_row(first)
+        peek = width - second.bounding_box()['x']
+        assert 0 < peek <= 12, peek
+        first.evaluate("tile => tile.parentElement.scrollTo({left:tile.parentElement.scrollWidth,behavior:'instant'})")
+        wallet = page.get_by_role('button', name='Add to Apple Wallet')
+        expect(wallet).to_be_disabled()
+        check_mobile_card_row(second)
+        expect(second).not_to_contain_text('Card 2')
+        face, badge = second.bounding_box(), wallet.bounding_box()
+        assert abs(face['x'] - badge['x']) < 1 and abs(face['width'] - badge['width']) < 1
+        assert face['y'] + face['height'] < badge['y']
         second.focus()
         second.press('Enter')
         expect(history).to_contain_text('+$12.34')
         expect(second).to_have_attribute('aria-pressed', 'true')
         expect(second).to_contain_text('0000 0000 0000 0000')
-        expect(page.get_by_role('button', name='Add to Apple Wallet')).to_be_disabled()
         first.evaluate("tile => tile.parentElement.scrollTo({left:0,behavior:'instant'})")
+        expect(wallet).to_have_count(0)
         expect(history).not_to_contain_text('+$12.34')
         expect(history).to_contain_text('Card activated')
         expect(second).to_have_attribute('aria-pressed', 'false')
@@ -1116,8 +1201,10 @@ def check(browser, width, height):
     expect(balance).to_be_visible()
     for variant in ('virtual', 'wallet'):
         check_card_symbols(page.locator(f'#owned-cards [data-artwork="{variant}"]'))
+    nicknames[1] = 'Joni'
     page.goto(origin + '/dashboard/cards')
     owned = page.locator('#owned-cards')
+    field = owned.get_by_label('Card name', exact=True)
     heading_size = '19px' if width < 768 else '20px'
     for title in ('Active cards', 'Get a new card'):
         expect(page.get_by_role('heading', name=title, exact=True)).to_have_css('font-size', heading_size)
@@ -1125,7 +1212,40 @@ def check(browser, width, height):
         art = owned.locator(f'[data-artwork="{variant}"]')
         expect(art.get_by_text(title, exact=True)).to_be_visible()
         check_card_symbols(art)
-        expect(owned.get_by_role('button', name='Virtual · ' + title, exact=True)).to_be_visible()
+        toggle = owned.get_by_role('button', name='Virtual · ' + title, exact=True)
+        expect(toggle).to_be_visible()
+        pencil = owned.get_by_role('button', name='Rename ' + title, exact=True)
+        expect(pencil.locator('svg')).to_be_visible()
+        title_box = toggle.bounding_box()
+        assert pencil.bounding_box()['x'] >= title_box['x'] + title_box['width'] - 1
+        pencil.click()
+        expect(toggle).to_have_attribute('aria-expanded', 'false')
+        expect(field).to_be_focused()
+        expect(field).to_have_value('Joni' if variant == 'virtual' else '')
+        field.fill('  Travel  ' if variant == 'virtual' else 'Work')
+        owned.get_by_role('button', name='Save', exact=True).click()
+        expect(pencil).to_have_attribute('title', 'Travel' if variant == 'virtual' else 'Work')
+        expect(toggle).to_be_visible()
+    assert nicknames == {1: 'Travel', 2: 'Work'}
+    page.reload()
+    for title, nickname in [('Flex+', 'Travel'), ('Business', 'Work')]:
+        toggle = owned.get_by_role('button', name='Virtual · ' + title, exact=True)
+        toggle.click()
+        expect(owned.get_by_role('region', name='Card details')).to_contain_text(nickname)
+        toggle.click()
+        pencil = owned.get_by_role('button', name='Rename ' + title, exact=True)
+        pencil.click()
+        expect(field).to_have_value(nickname)
+        field.fill('Discard')
+        field.press('Escape')
+        expect(field).not_to_be_visible()
+        pencil.click()
+        expect(field).to_have_value(nickname)
+        field.fill('')
+        field.press('Enter')
+        expect(pencil).to_have_attribute('title', 'Rename ' + title)
+        expect(toggle).to_be_visible()
+    assert calls.count('card-name') == 4
     page.goto(origin + '/dashboard/add-money')
     choices = page.get_by_role('list', name='Choose a card to top up')
     expect(choices.get_by_role('listitem')).to_have_count(2)
@@ -1148,6 +1268,15 @@ def check(browser, width, height):
     preset.click()
     expect(preset).to_have_attribute('aria-pressed', 'true')
     expect(amount).to_have_value('100')
+    selected = page.get_by_role('complementary', name='Selected card')
+    check_card_symbols(selected.locator('[data-artwork="virtual"]'))
+    if width < 768:
+        dock = page.get_by_role('navigation', name='Mobile dashboard')
+        submit = page.get_by_role('button', name='Confirm simulated top up')
+        for w, h in ((320, 640), (375, 667), (width, height)):
+            page.set_viewport_size({'width': w, 'height': h})
+            box = submit.bounding_box()
+            assert box['y'] + box['height'] <= dock.bounding_box()['y'], (w, h)
     expect(page.get_by_text('3% · $3.00')).to_be_visible()
     expect(page.get_by_text('$97.00')).to_be_visible()
     page.get_by_role('link', name='Change card').click()
@@ -1160,7 +1289,6 @@ def check(browser, width, height):
     expect(page.get_by_text('$96.50')).to_be_visible()
     assert 'fund' not in calls
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    selected = page.get_by_role('complementary', name='Selected card')
     expect(selected).to_contain_text('Business')
     art = selected.locator('[data-artwork="wallet"]')
     expect(art).to_be_visible()
