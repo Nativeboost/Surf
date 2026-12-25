@@ -7,16 +7,6 @@ const deposits='api::live-deposit.live-deposit';
 export async function recordEvent(app:Core.Strapi,id:number,eventKind:string,extra:Record<string,unknown>={}) {
   const row=await app.db.query(deposits).findOne({where:{id}});
   if (!row) throw new Error('Missing deposit for payment event');
-  // Write the notification in the same transaction as the verified event. If the
-  // card activates before the next tick, its new notice supersedes the pending payment.
-  const paid = eventKind === 'aml_clear' ||
-    (['accepted', 'approved'].includes(eventKind) && row.amlStatus == null);
-  const activated = eventKind === 'test_activation' ||
-    (eventKind === 'issuer_issued' && row.issuerState === 'issued' && row.issuerStatus === 'active');
-  if (paid || activated) {
-    await app.db.query(deposits).updateMany({ where: { id },
-      data: { activationNoticeId: randomUUID(), activationNotifyAt: new Date() } });
-  }
   const {reference,paymentState,sweepState,totalCents,receivedUnits,txId,transferIndex,
     sweepTxId,treasuryTxId,treasuryTransferIndex,receivedAt,paidAt,overpayment}=row;
   await app.db.query(events).create({data:{documentId:randomUUID().replaceAll('-',''),reference,eventKind,
@@ -25,11 +15,20 @@ export async function recordEvent(app:Core.Strapi,id:number,eventKind:string,ext
       reviewer:overpayment?.actor,reviewedAt:overpayment?.at,...extra}}});
 }
 
+// An activation before the relay runs replaces the payment-only message.
+export function newCardNotice() {
+  return { activationNoticeId: randomUUID(), activationNotifyAt: new Date() };
+}
+
 // Keep RPC outside the transaction. A lost conditional update cannot produce an event.
 export async function transition(app:Core.Strapi,id:number,kind:string,
   change:{where:Record<string,unknown>;data:Record<string,unknown>},extra:Record<string,unknown>={}) {
   return app.db.transaction(async()=>{
-    const result=await app.db.query(deposits).updateMany(change);
+    const paid = kind === 'aml_clear' ||
+      (['accepted', 'approved'].includes(kind) && change.data.amlStatus == null);
+    const activated = kind === 'issuer_issued' && change.data.issuerState === 'issued' && change.data.issuerStatus === 'active';
+    const data = paid || activated ? { ...change.data, ...newCardNotice() } : change.data;
+    const result=await app.db.query(deposits).updateMany({where: change.where, data});
     if (result.count) await recordEvent(app,id,kind,extra);
     return result;
   });
