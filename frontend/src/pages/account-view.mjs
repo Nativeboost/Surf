@@ -232,8 +232,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         setInvoice(data); setError('');
         terminal = !['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending','issuing','issuer_review','issuer_failed','review','topup_pending','topup_review'].includes(data.state);
         if (['received','aml_pending','treasury_pending','issuer_pending','issuing','issuer_review','issuer_failed','review','topup_pending','topup_review'].includes(data.state)) delay = 30000;
-        const changed = ['paid','topup_credited'].includes(data.state) || (previousState !== undefined && data.state !== previousState &&
-          ['review','issuer_failed','issuer_review','refunded'].includes(data.state));
+        const changed = data.state === 'paid' || (previousState !== undefined && data.state !== previousState &&
+          ['review','issuer_failed','issuer_review','refunded','topup_credited'].includes(data.state));
         previousState = data.state;
         if (changed && settled.current !== invoiceId+data.state) {
           settled.current = invoiceId+data.state;
