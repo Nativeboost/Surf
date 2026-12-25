@@ -608,6 +608,7 @@ def check(browser, width, height):
     page.on('pageerror', lambda error: errors.append(str(error)))
     signed_in = paid = funded = False
     extra_card = False
+    nicknames = {}
     saved_name = 'Virtual Card'
     expire_code = fail_restore = expire_account = fail_logout = False
     rotations = 0
@@ -697,6 +698,11 @@ def check(browser, width, height):
                 return reply(dict(pan='4000000000000042', cvv='000', expMonth=10, expYear=2030))
             if action == 'view' and data.get('reference') == live_ref and issued_card:
                 return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', state='issued', address=None))
+            if action == 'card-name':
+                assert paid and data['saleReference'] == reference
+                assert data['cardNumber'] in (1, 2) and len(data['nickname']) <= 40
+                nicknames[data['cardNumber']] = data['nickname']
+                return reply(dict(nickname=data['nickname']))
             if action == 'portfolio':
                 if data.get('view') == 'claim-dashboard-tour':
                     return reply(dict(show=True))
@@ -723,8 +729,8 @@ def check(browser, width, height):
                     expire_account = False
                     return reply({}, 401)
                 return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=97000 if funded else 0,
-                                  cards=([dict(card, productName=saved_name, balanceCents=97000 if funded else 0)] if paid else []) +
-                                        ([dict(card, cardNumber=2, productName='Apple & Google Pay', retailBps=350)] if extra_card else []),
+                                  cards=([dict(card, productName=saved_name, nickname=nicknames.get(1, ''), balanceCents=97000 if funded else 0)] if paid else []) +
+                                        ([dict(card, cardNumber=2, productName='Apple & Google Pay', nickname=nicknames.get(2, ''), retailBps=350)] if extra_card else []),
                                   liveCards=([dict(reference=live_ref,productName='Virtual Card',last4='0042',network='Demo',status='active',providerMode='simulation',origin='purchase')] if simulation_active else [dict(reference=live_ref,productName='Virtual Card',last4='0042',network='visa',status='active')] if issued_card else []),
                                   fundingHistory=[], lastFundingReference='funding-1' if funded else None))
             if action == 'create':
@@ -1116,8 +1122,10 @@ def check(browser, width, height):
     expect(balance).to_be_visible()
     for variant in ('virtual', 'wallet'):
         check_card_symbols(page.locator(f'#owned-cards [data-artwork="{variant}"]'))
+    nicknames[1] = 'Joni'
     page.goto(origin + '/dashboard/cards')
     owned = page.locator('#owned-cards')
+    field = owned.get_by_label('Card name', exact=True)
     heading_size = '19px' if width < 768 else '20px'
     for title in ('Active cards', 'Get a new card'):
         expect(page.get_by_role('heading', name=title, exact=True)).to_have_css('font-size', heading_size)
@@ -1125,7 +1133,40 @@ def check(browser, width, height):
         art = owned.locator(f'[data-artwork="{variant}"]')
         expect(art.get_by_text(title, exact=True)).to_be_visible()
         check_card_symbols(art)
-        expect(owned.get_by_role('button', name='Virtual · ' + title, exact=True)).to_be_visible()
+        toggle = owned.get_by_role('button', name='Virtual · ' + title, exact=True)
+        expect(toggle).to_be_visible()
+        pencil = owned.get_by_role('button', name='Rename ' + title, exact=True)
+        expect(pencil.locator('svg')).to_be_visible()
+        title_box = toggle.bounding_box()
+        assert pencil.bounding_box()['x'] >= title_box['x'] + title_box['width'] - 1
+        pencil.click()
+        expect(toggle).to_have_attribute('aria-expanded', 'false')
+        expect(field).to_be_focused()
+        expect(field).to_have_value('Joni' if variant == 'virtual' else '')
+        field.fill('  Travel  ' if variant == 'virtual' else 'Work')
+        owned.get_by_role('button', name='Save', exact=True).click()
+        expect(pencil).to_have_attribute('title', 'Travel' if variant == 'virtual' else 'Work')
+        expect(toggle).to_be_visible()
+    assert nicknames == {1: 'Travel', 2: 'Work'}
+    page.reload()
+    for title, nickname in [('Flex+', 'Travel'), ('Business', 'Work')]:
+        toggle = owned.get_by_role('button', name='Virtual · ' + title, exact=True)
+        toggle.click()
+        expect(owned.get_by_role('region', name='Card details')).to_contain_text(nickname)
+        toggle.click()
+        pencil = owned.get_by_role('button', name='Rename ' + title, exact=True)
+        pencil.click()
+        expect(field).to_have_value(nickname)
+        field.fill('Discard')
+        field.press('Escape')
+        expect(field).not_to_be_visible()
+        pencil.click()
+        expect(field).to_have_value(nickname)
+        field.fill('')
+        field.press('Enter')
+        expect(pencil).to_have_attribute('title', 'Rename ' + title)
+        expect(toggle).to_be_visible()
+    assert calls.count('card-name') == 4
     page.goto(origin + '/dashboard/add-money')
     choices = page.get_by_role('list', name='Choose a card to top up')
     expect(choices.get_by_role('listitem')).to_have_count(2)

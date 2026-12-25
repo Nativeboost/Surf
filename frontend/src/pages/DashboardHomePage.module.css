@@ -361,6 +361,7 @@
 }
 
 .requisiteBox__value {
+  overflow-wrap: anywhere;
   margin: 0 0 14px;
   font-size: 15px;
   font-weight: 600;
@@ -697,13 +698,25 @@
   [data-surf-owned] .cardsPanel:has(> [data-tour="issued"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   [data-surf-owned] .cardsPanel:has(> [data-tour="issued"]) .cardsPanel__title { grid-column: 1 / -1; }
 }
-.ownedCatalog { margin-bottom: 24px; scroll-margin-top: 72px; }
+.ownedCatalog { --accent: #5942df; margin-bottom: 24px; scroll-margin-top: 72px; }
 .ownedGroup + .ownedGroup { margin-top: 20px; }
 .ownedCatalog h2 { margin: 0 0 14px; font-size: var(--card-heading-size); }
 .ownedCatalog .cardRow { border-radius: 18px; }
 .ownedCatalog .cardRow__header { padding: 12px 16px; gap: 10px; }
 .ownedCatalog .rowArt { width: 88px; }
 .ownedCatalog .cardRow__left, .ownedCatalog .cardRow__left > div { min-width: 0; }
+.rowTitle { display: flex; align-items: center; }
+.rowTitle .rowToggle + button {
+  /* Keep the pencil above the stretched details button without increasing row height. */
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  margin-block: -4px;
+  color: var(--accent);
+}
+.rowTitle .rowToggle + button:is(:focus-visible, [aria-expanded="true"]) {
+  background: var(--color-lavender-bg);
+}
 .ownedCatalog .rowToggle {
   font-size: 14px;
   display: block;

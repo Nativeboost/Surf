@@ -86,7 +86,6 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   }
   const hasWallet = card => planFor(card).slug === 'apple-google-pay';
   function cardLabel(card) {
-    if (card.nickname) return card.nickname;
     const plan = planFor(card);
     if (!CardArtwork || !['virtual-card','apple-google-pay'].includes(plan.slug)) return plan.title;
     // The artwork is decorative. Keep the plan in the accessible name of each control.
@@ -296,6 +295,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     return h('section',{className:H.requisiteBox,'aria-label':'Card details'},
       h('div',{className:H.requisiteBox__head},h('h3',null,'Card details'),
         h('button',{type:'button',className:H.showBtn,'aria-pressed':revealed,onClick:()=>setShownCard(revealed?null:cardKey(card))},revealed?'Hide':'Show')),
+      card.nickname && field('CARD NAME',card.nickname),
       field('CARD NUMBER',(revealed?'0000 0000 0000 ':'•••• •••• •••• ')+cardSuffix(card,'0000')),
       h('div',{className:H.requisiteBox__row},field('VALID UNTIL',revealed?'12 / 30':'•• / ••'),field('CVV',revealed?'000':'•••')),
       h('small',{className:H.demoNote},'Sandbox · Demo details only'));
@@ -344,21 +344,25 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   function cardList(cards, catalog = false) {
     function renderRow(card) {
         const key=cardKey(card), expanded=key===openCard;
+        const editable = catalog && Boolean(CardArtwork);
+        const toggle = h('button',{type:'button',className:H.rowToggle,'aria-expanded':expanded || (!catalog && hoverCard===key),onClick:()=>{
+          setHoverCard(null);
+          setShownCard(null);
+          if (!expanded) warmHistory?.({saleReference:card.saleReference,cardNumber:card.cardNumber});
+          setOpenCard(expanded?null:key);
+        }},catalog ? cardLabel(card) : planFor(card).title);
         return h('div',{key,className:H.cardRow,
           onPointerEnter:event=>{ if (!catalog && !openCard && event.pointerType==='mouse') setHoverCard(key); },
           onPointerLeave:()=>setHoverCard(null)},
           h('div',{className:H.cardRow__header},
             h('div',{className:H.cardRow__left},cardArt(card,H.rowArt),
-              h('div',null,h('button',{type:'button',className:H.rowToggle,'aria-expanded':expanded || (!catalog && hoverCard===key),onClick:()=>{
-                setHoverCard(null);
-                setShownCard(null);
-                if (!expanded) warmHistory?.({saleReference:card.saleReference,cardNumber:card.cardNumber});
-                setOpenCard(expanded?null:key);
-              }},catalog ? cardLabel(card) : planFor(card).title),
+              h('div',null,
+                editable ? h('div',{className:H.rowTitle},toggle,nameButton(card)) : toggle,
                 h('p',{className:H.cardRow__meta},catalog
                   ? card.status !== 'frozen' && link('Add money',fundLink(card),H.rowFund)
                   : 'Sandbox · ',h('span',{className:card.status === 'frozen' ? H.frozenBadge : H.activeBadge},card.status === 'frozen' ? 'Frozen' : '• Active')))),
             h('div',{className:H.cardRow__right},h('div',null,h('p',{className:H.cardRow__balance},hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),h('p',{className:H.cardRow__balanceLabel},'Balance')),h(Icon,{name:'chevron',size:18}))),
+          editable && editingName===key && nameEditor(card),
           expanded ? cardDetails(card) : !catalog && hoverCard===key && requisites(card));
     }
     const group = (title, items) => items.length > 0 && h('div',{className:H.ownedGroup},
@@ -476,17 +480,25 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   }
   const [editingName, setEditingName] = React.useState(null);
   const [draftName, setDraftName] = React.useState('');
-  function nameEditor(card) {
+  function nameButton(card) {
     const key = cardKey(card);
-    if (editingName !== key) return h('button',{type:'button',className:F.pencil,disabled:busy,
-      'aria-label':'Rename '+(card.nickname || planFor(card).title), onClick:()=>{
-        setDraftName(card.nickname || ''); setEditingName(key);
+    const editing = editingName === key;
+    const label = 'Rename '+planFor(card).title;
+    return h('button',{type:'button',className:F.pencil,disabled:busy,
+      'aria-label':label,'aria-expanded':editing,title:card.nickname || label,
+      onClick:()=>{
+        setDraftName(card.nickname || '');
+        setEditingName(editing ? null : key);
       }},h(Icon,{name:'pencil',size:16}));
-    return h('form',{className:F.editor,onSubmit:event=>{
+  }
+  function nameEditor(card) {
+    return h('form',{className:F.editor,'aria-label':'Rename '+planFor(card).title,onSubmit:event=>{
       event.preventDefault();
       if (busy) return;
       run(async ()=>{
-        await api('card-name',{saleReference:card.saleReference,cardNumber:card.cardNumber,nickname:draftName.trim()});
+        const nickname = draftName.trim();
+        if (nickname === (card.nickname || '')) { setEditingName(null); return; }
+        await api('card-name',{saleReference:card.saleReference,cardNumber:card.cardNumber,nickname});
         onAccountChanged?.(); retry(); setEditingName(null);
       });
     }}, h('input',{type:'text','aria-label':'Card name',placeholder:'Card name',autoFocus:true,
@@ -497,7 +509,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   }
   function fundingCard(card, selected = false) {
     const plan = planFor(card).title;
-    const name = cardLabel(card);
+    const name = card.nickname || cardLabel(card);
     const editing = editingName === cardKey(card);
     const canSwitch = account.cards.length > 1;
     const detail = card.retailBps == null ? 'Fee unavailable' : (card.retailBps / 100) + '% top-up fee';
@@ -510,7 +522,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       h('div',{className:F.caption},
         h('div',{className:F.title},
           selected ? h('strong',null,name) : routeLink(fundLink(card),F.choice,name),
-          !editing && nameEditor(card)),
+          !editing && nameButton(card)),
         h('strong',{className:F.balance},h('span',{className:F.srOnly},'Card balance '),
           hiddenAmounts ? '••••••' : '$'+currency(card.balanceCents)),
         h('div',{className:F.meta},status,card.nickname && h('span',null,plan),

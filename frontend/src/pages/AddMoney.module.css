@@ -123,6 +123,15 @@
   font-size: 16px;
 }
 
+.editor input:focus {
+  outline: 2px solid #694dff24;
+  border-color: var(--accent);
+}
+.editor button { font-size: 13px; }
+.editor button[type="submit"] {
+  background: var(--accent);
+  color: white;
+}
 .editor button, .presets button {
   min-height: 40px;
   padding: 0 10px;
@@ -226,7 +235,8 @@
 @media (hover:hover) {
   .card:has(.choice:hover) { border-color: #c5bbff; box-shadow: 0 10px 28px #4236b11a; }
   .card:has(.choice:hover) .arrow, .confirm:enabled:hover { background: var(--accent); color: white; }
-  .pencil:hover, .change:hover, .presets button:hover, .editor button:hover { background: #e8e4ff; color: var(--accent); }
+  .editor button[type="submit"]:hover { background: #4934bd; }
+  .pencil:hover, .change:hover, .presets button:hover, .editor button[type="button"]:hover { background: #e8e4ff; color: var(--accent); }
 }
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
