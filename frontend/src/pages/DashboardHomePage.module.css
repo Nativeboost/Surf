@@ -546,11 +546,17 @@
 .flipBalance { top: 49%; left: 7%; transform: translateY(-50%); font-size: clamp(22px,8cqi,38px); line-height: 1; }
 .flipIdentifier { left: 7%; bottom: 9%; font-size: clamp(12px,5cqi,17px); }
 .flipFront .carouselArt { height: 100%; border-radius: inherit; }
-.carouselArt ~ .flipBalance { top: 45%; font-size: min(7.8cqi, 38px); text-shadow: 0 1px 4px #0004; }
+.carouselArt ~ .flipBalance,
+.carouselArt ~ .flipIdentifier { left: 24%; max-width: 58%; }
+.carouselArt ~ .flipBalance {
+  top: 46%;
+  font-size: min(6.6cqi, 28px);
+  letter-spacing: -.025em;
+  text-shadow: 0 1px 4px #0004;
+}
 .carouselArt ~ .flipIdentifier {
   top: 56%;
   bottom: auto;
-  max-width: 86%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -685,20 +691,21 @@
   padding: 0;
   margin-bottom: 24px;
 }
-.cardsPanel:has(> [data-tour="issued"]) .cardsPanel__title { margin: 0; font-size: 23px; }
+.cardsPanel:has(> [data-tour="issued"]) .cardsPanel__title { margin: 0; font-size: var(--card-heading-size); }
 [data-surf-owned] .cardsPanel:has(> [data-tour="issued"]) { max-width: none; }
 @media (min-width: 768px) {
   [data-surf-owned] .cardsPanel:has(> [data-tour="issued"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  [data-surf-owned] .cardsPanel:has(> [data-tour="issued"]) .cardsPanel__title { grid-column: 1 / -1; font-size: 28px; }
+  [data-surf-owned] .cardsPanel:has(> [data-tour="issued"]) .cardsPanel__title { grid-column: 1 / -1; }
 }
-.ownedCatalog { margin-bottom: 28px; scroll-margin-top: 72px; }
+.ownedCatalog { margin-bottom: 24px; scroll-margin-top: 72px; }
 .ownedGroup + .ownedGroup { margin-top: 20px; }
-.ownedCatalog h2 { margin: 0 0 14px; font-size: 28px; }
+.ownedCatalog h2 { margin: 0 0 14px; font-size: var(--card-heading-size); }
 .ownedCatalog .cardRow { border-radius: 18px; }
-.ownedCatalog .cardRow__header { padding: 14px 18px; gap: 10px; }
+.ownedCatalog .cardRow__header { padding: 12px 16px; gap: 10px; }
 .ownedCatalog .rowArt { width: 88px; }
 .ownedCatalog .cardRow__left, .ownedCatalog .cardRow__left > div { min-width: 0; }
 .ownedCatalog .rowToggle {
+  font-size: 14px;
   display: block;
   max-width: 100%;
   overflow: hidden;
@@ -710,7 +717,19 @@
 .ownedCatalog .cardRow__header:has(.rowToggle[aria-expanded=true]) .cardRow__right svg { transform: rotate(180deg); }
 .ownedCatalog .cardRow__header:hover { background: #f9f9fe; }
 .ownedCatalog .activeBadge { color: #137158; background: #e9f8f3; }
-.ownedCatalog .cardRow__balance { font-size: 17px; }
+.ownedCatalog .cardRow__right { flex: none; gap: 10px; }
+.ownedCatalog .cardRow__balance { white-space: nowrap; }
+.ownedCatalog .rowFund { white-space: nowrap; }
+@media (min-width: 768px) {
+  .ownedCatalog { container: owned / inline-size; }
+}
+@container owned (max-width: 800px) {
+  .ownedCatalog .cardRow__header { padding-inline: 12px; gap: 6px; }
+  .ownedCatalog .cardRow__left { gap: 9px; }
+  .ownedCatalog .rowArt { width: 72px; }
+  .ownedCatalog .cardRow__meta { font-size: 12px; }
+  .ownedCatalog .activeBadge { padding: 2px 5px; font-size: 11px; }
+}
 @media (min-width: 768px) {
   .ownedCatalog .cardsList { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ownedCatalog .cardRow:only-child,
@@ -718,7 +737,7 @@
 }
 @media (max-width: 767px) {
   .ownedCatalog { margin: 0 auto 22px; max-width: 514px; }
-  .ownedCatalog h2 { margin-bottom: 12px; font-size: 23px; }
+  .ownedCatalog h2 { margin-bottom: 12px; }
   .ownedCatalog .cardsList { gap: 0; border: 1px solid #e8e9f2; border-radius: 18px; overflow: hidden; }
   .ownedCatalog .cardRow { border-radius: 0; border: none; }
   .ownedCatalog .cardRow + .cardRow { border-top: 1px solid #eeeef5; }

@@ -1,4 +1,5 @@
 .layout {
+  --card-heading-size: var(--font-size-xl);
   display: flex;
   min-height: 100vh;
   background: #ffffff;
@@ -62,7 +63,7 @@
   padding: 0 14px;
   border-radius: 12px;
   color: #4b4b55;
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
   transition: background-color var(--transition-fast), color var(--transition-fast);
 }
@@ -171,6 +172,10 @@
 
 .backdrop, .bottomNav, .sheetHeading {
   display: none;
+}
+
+@media (max-width: 767px) {
+  .layout { --card-heading-size: var(--font-size-lg); }
 }
 
 @media (max-width: 1024px) {

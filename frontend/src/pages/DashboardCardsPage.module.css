@@ -4,7 +4,7 @@
 
 .title {
   margin: 0;
-  font-size: 28px;
+  font-size: var(--card-heading-size);
   letter-spacing: -.035em;
   line-height: 1.2;
   font-weight: 700;
@@ -368,7 +368,7 @@
 .methodCard:has(.issuedHeading) p { overflow-wrap: anywhere; }
 
 /* Card selection */
-.catalogTitle { margin: 0 0 16px; font-size: 28px; }
+.catalogTitle { margin: 0 0 14px; font-size: var(--card-heading-size); }
 .cardsGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -432,7 +432,7 @@
   padding: .38em .82em .38em .65em;
   white-space: nowrap;
   border-radius: 999px;
-  font-size: clamp(11px, 5.2cqi, 12px);
+  font-size: var(--font-size-micro);
   font-weight: 700;
   line-height: 1.33;
   letter-spacing: -.012em;
@@ -441,7 +441,7 @@
   box-shadow: inset 0 1px 1px #ffffff57, 0 2px 5px #5743ea30;
 }
 .cardOption__badge svg { width: 1.4em; height: 1.4em; }
-.cardOption__title { margin: 0; font-size: clamp(16px, 8cqi, 20px); text-align: center; }
+.cardOption__title { margin: 0; font-size: clamp(15px, 6.2cqi, 17px); text-align: center; }
 .cardOption__sub { margin: 3px 0 0; font-size: 13px; text-align: center; color: var(--color-muted); }
 .cardOption__priceRow {
   display: flex;
@@ -451,7 +451,7 @@
   gap: 6px;
   margin: 22px 0 12px;
 }
-.cardOption__priceRow strong { font-size: 25px; letter-spacing: -.04em; }
+.cardOption__priceRow strong { font-size: 21px; line-height: 1.25; letter-spacing: -.035em; }
 .cardOption__priceRow span { color: var(--color-muted); font-size: 12px; }
 .cardOption__features {
   display: flex;
@@ -520,9 +520,11 @@
 .cardOption__btn--dark { background: #111317; color: #ffffff; }
 .mobilePlans { display: none; }
 @media (min-width: 768px) and (max-height: 820px) {
-  .cardPreview > [data-artwork] { width: min(88%, 218px); }
+  .cardOption { padding-block: 16px; }
+  .cardPreview { padding-block: 6px 13px; }
+  .cardPreview > [data-artwork] { width: min(90%, 224px); }
   .cardOption__features { padding-top: 10px; gap: 5px; }
-  .cardOption__priceRow { margin-block: 18px 8px; }
+  .cardOption__priceRow { margin-block: 18px 10px; }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .cardPreview > [data-artwork] { transition: transform .36s cubic-bezier(.2,.7,.2,1), box-shadow .36s; }
@@ -533,7 +535,7 @@
 }
 @media (max-width: 767px) {
   .header { margin-bottom: 16px; }
-  .catalogTitle { font-size: 23px; margin: 0 auto 12px; max-width: 514px; }
+  .catalogTitle { margin: 0 auto 12px; max-width: 514px; }
   .cardsGrid { display: none; }
   .mobilePlans {
     display: grid;

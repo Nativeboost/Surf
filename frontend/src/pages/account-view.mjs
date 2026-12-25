@@ -93,8 +93,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     return h(React.Fragment,null,'Virtual',h('span',{className:F.srOnly},' · '+plan.title));
   }
   // Sandbox card details use an all-zero demo number. Issued cards provide their own masked data.
-  const cardArt = (card, className, {issued = false, preview = false, showBalance = false} = {}) => CardArtwork
-    ? h(CardArtwork,{variant:hasWallet(card)?'wallet':'virtual',className,showBalance,preview,
+  const cardArt = (card, className, {issued = false, preview = false} = {}) => CardArtwork
+    ? h(CardArtwork,{variant:hasWallet(card)?'wallet':'virtual',className,preview,
         last4:issued ? card.last4 : cardSuffix(card,'0000'),
         network:issued ? card.network : card.network ?? 'mastercard'})
     : h('img',{className,src:hasWallet(card)?'/images/card-wallet.webp':'/images/card-virtual.webp',alt:''});
@@ -395,7 +395,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         }},
         h('span',{className:H.flipBody},
           h('span',{className:H.flipFront,'aria-hidden':flipped},
-            CardArtwork ? cardArt(card,H.carouselArt,{showBalance:true}) : h(React.Fragment,null,
+            CardArtwork ? cardArt(card,H.carouselArt) : h(React.Fragment,null,
               h('span',{className:H.flipBrand},h('img',{src:'/images/surf-card-mark.png',alt:''}), h('span',null,h('b',null,'Surf'),' Card')),
               h('span',{className:H.carouselName},planFor(card).title)),
             h('strong',{className:H.flipBalance},hiddenAmounts?'••••••':'$'+currency(card.balanceCents)),
