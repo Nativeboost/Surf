@@ -63,7 +63,7 @@ for (const [name,overrides,reason] of [
       return Response.json({result:true,data:{...result,...overrides}});
     });
     const events=[];
-    const app={db:{transaction:fn=>fn(),query:()=>({
+    const app={db:{transaction:fn=>fn({}),query:()=>({
       updateMany:async({where,data})=>{
         if(where.amlStatus!==row.amlStatus) return {count:0};
         Object.assign(row,data);return {count:1};

@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 """Exercise the production bundle at the public origin with an isolated account API."""
 import base64
 import hashlib
@@ -661,13 +662,12 @@ def check(browser, width, height):
     rotations = 0
 
     live_ref = 'live-' + 'a' * 32
-    received = False
-    simulation_active = False
+    paid_order_state = None
+    paid_checkout = False
     issued_card = False
     def serve(route):
         nonlocal signed_in, paid, funded, rotations, fail_restore, expire_account, fail_logout
         request = route.request
-        nonlocal simulation_active
         url = urlparse(request.url)
         def reply(data, status=200):
             route.fulfill(status=status, json=data)
@@ -728,15 +728,15 @@ def check(browser, width, height):
             assert signed_in and request.headers['authorization'] == f'Bearer fixture-token-{rotations}'
             data = request.post_data_json
             calls.append(action)
-            if action == 'view' and received and data.get('reference') == live_ref:
-                return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', totalCents=100, state='simulated_active' if simulation_active else 'payment_received', address=None))
-            if action == 'activate' and received:
-                assert data == {'reference':live_ref}
-                simulation_active = True
-                return reply(dict(invoice,reference=live_ref,mode='tron_mainnet',totalCents=100,state='simulated_active',address=None))
-            if action == 'test-card-details' and simulation_active:
-                assert data == {'reference':live_ref}
-                return reply(dict(pan='0000000000000042',cvv='000',expMonth=12,expYear=2030))
+            if action == 'live-tron' and paid_checkout:
+                assert data['slug'] == 'virtual-card' and data['quantity'] == 1 and data['quotedCents'] == 4900
+                return reply(dict(reference=live_ref))
+            if action == 'view' and paid_order_state and data.get('reference') == live_ref:
+                return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', totalCents=4900, state=paid_order_state, address=None))
+            if action == 'card-balance' and issued_card:
+                assert data == {'reference': live_ref}
+                return reply(dict(state='current', balanceCents=1045, pendingCents=0, status='active',
+                                  asOf=datetime.now(timezone.utc).isoformat()))
             if action == 'card-code' and issued_card:
                 assert data == {'reference': live_ref}
                 return reply(dict(challenge=challenge))
@@ -776,9 +776,10 @@ def check(browser, width, height):
                     expire_account = False
                     return reply({}, 401)
                 return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=97000 if funded else 0,
+                                  paidFlexPriceUsd=49 if paid_checkout else None, sandboxFlexCheckout=not paid_checkout,
                                   cards=([dict(card, productName=saved_name, nickname=nicknames.get(1, ''), balanceCents=97000 if funded else 0)] if paid else []) +
                                         ([dict(card, cardNumber=2, productName='Apple & Google Pay', nickname=nicknames.get(2, ''), retailBps=350)] if extra_card else []),
-                                  liveCards=([dict(reference=live_ref,productName='Virtual Card',last4='0042',network='Demo',status='active',providerMode='simulation',origin='purchase')] if simulation_active else [dict(reference=live_ref,productName='Virtual Card',last4='0042',network='visa',status='active')] if issued_card else []),
+                                  liveCards=([dict(reference=live_ref,productName='Virtual Card',last4='0042',network='visa',status='active',canReadBalance=True)] if issued_card else []),
                                   fundingHistory=[], lastFundingReference='funding-1' if funded else None))
             if action == 'create':
                 assert data['slug'] == 'virtual-card' and data['quantity'] == 1 and data['nonce']
@@ -1347,11 +1348,12 @@ def check(browser, width, height):
     expect(page.get_by_role('status')).to_contain_text('Top up recorded')
     issued_card = True
     page.goto(origin + '/dashboard/cards?invoice=' + live_ref)
-    expect(page.get_by_text('Payment received · Card issued')).to_be_visible()
+    expect(page.get_by_text('Payment settled · Card issued')).to_be_visible()
     page.get_by_role('link', name='View issued cards').click()
     live = page.get_by_role('region', name='My cards')
     expect(page.get_by_role('heading', name='Active sandbox cards')).to_be_visible()
     expect(live.get_by_role('heading', name='Flex+')).to_be_visible()
+    expect(live.get_by_text('Available on card · $10.45')).to_be_visible()
     issued_art = live.locator('[data-artwork="virtual"]')
     expect(issued_art).to_contain_text('•••• •••• •••• 0042')
     check_card_symbols(issued_art, mastercard=False)  # VISA fixture
@@ -1362,15 +1364,30 @@ def check(browser, width, height):
     live.get_by_role('button', name='Hide details').click()
     expect(page.get_by_text('4000 0000 0000 0042')).to_have_count(0)
     issued_card = False
-    received = True
-    page.goto(origin + '/dashboard/cards?invoice=' + live_ref)
-    expect(page.get_by_text('Payment received · Ready to activate')).to_be_visible()
-    page.get_by_role('button', name='Activate', exact=True).click()
-    expect(page.get_by_text('Payment received · Test card active')).to_be_visible()
-    page.get_by_role('link', name='View issued cards').click()
-    live.get_by_role('button', name='Show card details').click()
-    expect(live.get_by_text('0000 0000 0000 0042')).to_be_visible()
-    expect(live.get_by_text('Test card · Demo details only')).to_be_visible()
+    paid_checkout = True
+    paid_order_state = 'aml_pending'
+    page.goto(origin + '/dashboard/cards')
+    if width < 768:
+        page.get_by_role('radio', name=re.compile('Flex\\+')).check()
+        expect(page.get_by_text('Quantity · 1', exact=True)).to_be_visible()
+        page.get_by_role('button', name='Continue →').click()
+    else:
+        flex = page.locator('article').filter(has=page.get_by_role('heading', name='Flex+', exact=True))
+        expect(flex.get_by_role('button', name='Increase quantity')).to_have_count(0)
+        flex.get_by_role('button', name='Get a new card').click()
+    expect(page).to_have_url(origin + '/dashboard/cards?buy=virtual-card&quantity=1')
+    page.get_by_role('button', name=re.compile('USDT.*TRON mainnet')).click()
+    expect(page.get_by_text('Transfer received · Verifying payment')).to_be_visible()
+    for state, message in (
+        ('treasury_pending','Payment verified · Waiting for settlement'),
+        ('issuer_pending','Payment settled · Waiting for card issuance'),
+        ('issuer_failed','Card issuance failed · Refund under review'),
+        ('refunded','Refund confirmed'),
+    ):
+        paid_order_state = state
+        page.reload()
+        expect(page.get_by_text(message)).to_be_visible()
+    expect(page.get_by_role('button',name='Activate',exact=True)).to_have_count(0)
     if width < 768:
         page.get_by_role('button', name='Open menu').click()
     fail_logout = True

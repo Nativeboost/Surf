@@ -1,16 +1,13 @@
-import { amlConfig, requiresAml } from '../finance/amlbot';
-import { pilotPrice } from '../finance/pilot';
-import { receivingConfig } from '../finance/receiving-wallet';
-import { activateTestCard, testCardDetails, testCards } from '../finance/manual-activation';
-import { cardRequisites, issuedCards } from '../finance/live-issuer';
-import { flexPilotDetails, flexPilotPortfolio, isFlexPilotReference, issueFlexPilot, refreshFlexPilot } from '../finance/flex-live-pilot';
-import { createLiveDeposit, liveInvoice, recentLiveDeposits } from '../finance/live-deposit';
+import { testCardDetails, testCards } from '../finance/manual-activation';
+import { cardBalance, cardRequisites, issuedCards } from '../finance/live-issuer';
+import { createLiveDeposit, liveInvoice, paidFlexPrice, recentLiveDeposits } from '../finance/live-deposit';
 import type { Core } from '@strapi/strapi';
 import { createHmac } from 'node:crypto';
 import { errors } from '@strapi/utils';
 import { customerInvoice, checkoutLink } from '../finance/customer-invoice';
 import { fundingStatus, fundingHistory, portfolio, renameCard, setSandboxCardStatus, simulateFunding } from './cards';
 import { openTestSale, settleTestSale } from '../finance/sales';
+import { customerOrderFunds } from '../finance/customer-ledger';
 
 export interface Buyer {
   subject: string;
@@ -25,15 +22,9 @@ export async function accountInvoices(
   action: string,
   input: Record<string, unknown>,
 ) {
-  if (action === 'activate') {
-    const result = await activateTestCard(app,{kind:'purchase',reference:String(input.reference),owner:buyer.subject},buyer.subject);
-    return result && liveInvoice(app,buyer,result.reference);
-  }
+  if (action === 'card-balance') return cardBalance(app,buyer,input.reference);
   if (action === 'test-card-details') return testCardDetails(app,buyer,input.reference);
-  if (action === 'flex-pilot-issue') return issueFlexPilot(app,buyer,input);
-  if (action === 'flex-pilot-status') return refreshFlexPilot(app,buyer);
-  if (action === 'card-code' || action === 'card-details')
-    return isFlexPilotReference(input.reference) ? flexPilotDetails(app,buyer,action,input) : cardRequisites(app,buyer,action,input);
+  if (action === 'card-code' || action === 'card-details') return cardRequisites(app,buyer,action,input);
   if (action === 'portfolio' && input.view === 'claim-dashboard-tour') {
     const store = app.store({type:'core', name:'surf-dashboard'});
     const key = 'guided-tour-v1-' + buyer.subject;
@@ -49,31 +40,12 @@ export async function accountInvoices(
   if (action === 'portfolio' && input.view === 'history') return fundingHistory(app, buyer, input);
   if (action === 'portfolio') {
     const data = await portfolio(app, buyer, input.view === 'summary');
-    const [historical,simulated,flexPilot] = await Promise.all([
-      issuedCards(app,buyer), testCards(app,buyer), flexPilotPortfolio(app,buyer),
+    const [historical,simulated,livePurchases,paidPriceUsd,orderFunds] = await Promise.all([
+      issuedCards(app,buyer), testCards(app,buyer), recentLiveDeposits(app,buyer), paidFlexPrice(app,buyer), customerOrderFunds(app,buyer.subject),
     ]);
-    const liveCards = [...simulated,...historical,...(flexPilot?.card ? [flexPilot.card] : [])];
-    const account = { ...data, ...(flexPilot ? { flexPilot: { state: flexPilot.state } } : {}) };
-    const livePurchases = await recentLiveDeposits(app,buyer);
-    if ((requiresAml() && !amlConfig()) || !await receivingConfig(app)) return liveCards.length || livePurchases.length ? {...account,liveCards,livePurchases} : account;
-    const pilotProducts = await app.db.query('api::card-product.card-product').findMany({
-      where:{slug:{$in:products},availability:'available'},select:['slug','pilotPriceUsd','pilotCustomerEmail']});
-    const livePrices: Record<string, string | number> = {};
-    for (const product of pilotProducts) {
-      if (flexPilot?.state === 'available' && product.slug === 'virtual-card') continue;
-      const price = pilotPrice(product, buyer.email);
-      if (price !== null) livePrices[product.slug] = price;
-    }
-    if (!Object.keys(livePrices).length) return {...account,liveCards,livePurchases};
-    return {...account, liveCards, liveTronPilot:true,
-      livePrices,
-      livePurchases};
+    return {...data,orderFunds,liveCards:[...simulated,...historical],livePurchases,paidFlexPriceUsd:paidPriceUsd,sandboxFlexCheckout:process.env.SURF_PROVIDER_MODE==='sandbox'};
   }
-  if (action === 'live-tron') {
-    if (input.slug === 'virtual-card' && (await flexPilotPortfolio(app,buyer))?.state === 'available')
-      throw new errors.ValidationError('Use the Flex+ pilot offer.');
-    return createLiveDeposit(app,buyer,input);
-  }
+  if (action === 'live-tron') return createLiveDeposit(app,buyer,input);
   if (action === 'view' && typeof input.reference === 'string' && /^live-[0-9a-f]{32}$/.test(input.reference))
     return liveInvoice(app,buyer,input.reference);
   if (action === 'card-name') return renameCard(app, buyer, input);
@@ -108,6 +80,7 @@ export async function accountInvoices(
   }
   let reference = input.reference;
   if (action === 'create' || action === 'nile') {
+    if (input.slug === 'virtual-card' && process.env.SURF_PROVIDER_MODE !== 'sandbox') return null;
     if (
       typeof input.nonce !== 'string' ||
       !/^[a-f0-9]{32}$/.test(input.nonce) ||

@@ -1,7 +1,7 @@
 // Full Strapi session, SQLite persistence and checkout. Mail and identity HTTP stay in process.
 const assert = require('node:assert/strict');
 const { randomBytes, randomUUID } = require('node:crypto');
-const { mkdtempSync, rmSync } = require('node:fs');
+const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const tmp = mkdtempSync(path.join(tmpdir(), 'surf-customer-'));
@@ -12,7 +12,7 @@ Object.assign(process.env, {
   DATABASE_CLIENT: containerFixture ? 'postgres' : 'sqlite',
   ...(containerFixture
     ? {
-        DATABASE_URL: 'postgres://postgres:ci-only@postgres/surf_customer_ci',
+        DATABASE_URL: process.env.SURF_TEST_POSTGRES_URL ?? 'postgres://postgres:ci-only@postgres/surf_customer_ci',
         DATABASE_SSL: 'false',
       }
     : {}),
@@ -33,9 +33,24 @@ Object.assign(process.env, {
   SURF_EMAIL_OTP_ENABLED: 'true',
   SURF_ENVIRONMENT: 'staging',
   SURF_SEED_PRODUCTS: 'true',
+  SURF_PROVIDER_MODE: 'sandbox',
   STRAPI_TELEMETRY_DISABLED: 'true',
 });
 async function main() {
+  if (containerFixture) {
+    const url = new URL(process.env.DATABASE_URL);
+    assert.ok(['postgres', 'localhost', '127.0.0.1'].includes(url.hostname));
+    assert.equal(url.pathname, '/surf_customer_ci');
+    const { Client } = require('pg');
+    const client = new Client({ connectionString: url.href });
+    await client.connect();
+    try {
+      await client.query(readFileSync(path.join(__dirname, '../database/finance/001-customer-ledger.sql'), 'utf8'));
+    } finally {
+      await client.end();
+    }
+    process.env.SURF_CUSTOMER_LEDGER_ENABLED = 'true';
+  }
   const app = await require('@strapi/core')
     .createStrapi({ appDir: process.cwd(), distDir: path.resolve('dist') })
     .load();
@@ -72,7 +87,6 @@ async function main() {
     for (const [slug,topUpFeePercent] of [['virtual-card',3],['apple-google-pay',3.5]])
       await catalogQuery.updateMany({where:{slug},data:{topUpFeePercent}});
     await require('./live-deposit.cjs')(app);
-    await require('./flex-live-pilot.cjs')(app);
     assert.equal(app.cron.jobs.filter((job) => job.name === 'customerWelcomeDelivery').length, 1);
     app.plugin('email').service('email').send = async (data) => {
       if (data.subject === 'Surf Card · Simulated top-up receipt') {

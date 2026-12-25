@@ -1,5 +1,6 @@
 import { izipayTestNotice } from './izipay-notice';
 import { createHmac } from 'node:crypto';
+import { issuerBalanceFreshMs, type IssuerCardBalance } from '../customer-ledger';
 import {
   cents,
   identifier,
@@ -170,12 +171,17 @@ function connection(prefix: string, sandbox: boolean, allowBalanceIssue = false)
   return { credential, apiKey, call };
 }
 
-function checkedCard(data: Record<string, unknown>, binding: Binding) {
+function boundCard(data: Record<string, unknown>, binding: Binding) {
   requireValue(data.card_id === binding.id && data.client_card_ref === binding.reference &&
     data.issue_status === 'issued' && data.payment_status === 'paid');
   const card = record(data.card);
   requireValue(card.last4 === binding.last4 && card.brand === binding.network &&
     typeof card.is_frozen === 'boolean');
+  return card;
+}
+
+function checkedCard(data: Record<string, unknown>, binding: Binding) {
+  const card = boundCard(data, binding);
   return {
     status: card.is_frozen ? 'frozen' as const : 'active' as const,
     async reveal() {
@@ -187,15 +193,15 @@ function checkedCard(data: Record<string, unknown>, binding: Binding) {
   };
 }
 
-export function izipayFlexPilot() {
-  const { credential, call } = connection('IZIPAY_FLEX_PILOT', false, true);
+export function izipayPaidFlex() {
+  const { call } = connection('IZIPAY_FLEX_ISSUE', false, true);
   return {
-    configured: () => Boolean(credential()),
-    async canIssue(expectedFeeCents: number) {
+    async canIssue(maxFeeCents: number) {
       const data = await call('balance');
       const terms = accountTerms(data);
       const fee = terms.products.find(row => row.product === 'virtual-card')?.issueCents;
-      return fee === expectedFeeCents && cents(record(data.account_balance).balance_usd) >= fee &&
+      return fee != null && fee > 0 && fee <= maxFeeCents &&
+        cents(record(data.account_balance).balance_usd) >= fee &&
         (terms.cardsPerDay === null || terms.cardsPerDay === 0 ||
           (terms.issuedToday !== null && terms.issuedToday < terms.cardsPerDay));
     },
@@ -206,6 +212,8 @@ export function izipayFlexPilot() {
         card_type: cardTypes['virtual-card'],
         pay_currency: 'balance',
       }, reference);
+      requireValue(data.client_card_ref === undefined || data.client_card_ref === reference);
+      if (data.duplicate === true) return { id: identifier(data.card_id), feeCents: null };
       requireValue(data.client_card_ref === reference && data.funded_from === 'balance' &&
         ['issued', 'paid_pending_issue'].includes(text(data.issue_status)));
       return { id: identifier(data.card_id), feeCents: cents(data.price_paid_usd) };
@@ -213,12 +221,19 @@ export function izipayFlexPilot() {
     async find(reference: string, email: string, id?: string) {
       let cardId = id;
       if (!cardId) {
-        const data = await call('cards?limit=100');
-        requireValue(Array.isArray(data.cards) && data.cards.length <= 100);
-        const matches = data.cards.map(record).filter(row => row.client_card_ref === reference);
-        if (!matches.length) return null;
-        requireValue(matches.length === 1 && matches[0].cardholder_email === email);
-        cardId = identifier(matches[0].card_id);
+        for (let page = 1; page <= 5 && !cardId; page++) {
+          const data = await call('cards?limit=100&page=' + page);
+          requireValue(Array.isArray(data.cards) && data.cards.length <= 100);
+          const matches = data.cards.map(record).filter(row => row.client_card_ref === reference);
+          requireValue(matches.length <= 1);
+          if (matches[0]) {
+            requireValue(matches[0].cardholder_email === email);
+            cardId = identifier(matches[0].card_id);
+          } else if (data.cards.length < 100 || data.total_pages === page) {
+            return { state: 'absent' as const };
+          }
+        }
+        if (!cardId) return { state: 'unknown' as const };
       }
       const row = await call('cards/' + identifier(cardId));
       requireValue(row.card_id === cardId && row.client_card_ref === reference && row.cardholder_email === email);
@@ -237,6 +252,29 @@ export function izipayFlexPilot() {
       return checkedCard(data, binding);
     },
   };
+}
+
+export async function readIzipayCardBalance(
+  binding: Binding, purpose: 'paid-flex' | 'previous-pilot' | 'legacy',
+): Promise<IssuerCardBalance | null> {
+  const prefix = purpose === 'paid-flex' ? 'IZIPAY_FLEX_ISSUE'
+    : purpose === 'previous-pilot' ? 'IZIPAY_FLEX_PILOT' : 'IZIPAY_CARD';
+  const { call } = connection(prefix, false);
+  const data = await call('cards/' + identifier(binding.id) + '?live=1');
+  const card = boundCard(data, binding);
+  if (card.balance_source !== 'live' && card.balance_source !== 'live_cached') return null;
+  const observedAt = new Date(utc(card.balance_synced_at));
+  const age = Date.now() - observedAt.getTime();
+  if (age < -5000 || age > issuerBalanceFreshMs) return null;
+  return {
+    balanceCents: cents(card.balance), pendingCents: cents(card.pending_topup), observedAt,
+    status: card.is_frozen ? 'frozen' : 'active',
+  };
+}
+
+export async function inspectExistingFlexCard(binding: Binding) {
+  const { call } = connection('IZIPAY_FLEX_PILOT', false);
+  return checkedCard(await call('cards/' + identifier(binding.id)), binding);
 }
 
 export function izipay(

@@ -12,7 +12,12 @@ function hash(app: Core.Strapi, ...parts: string[]) {
     .digest('hex');
 }
 
-export function emailCodeSignupEnabled() {
+export function emailCodeSignupEnabled(email?: string) {
+  const pilot = process.env.SURF_PAID_PILOT_EMAIL;
+  if (pilot !== undefined) {
+    const invited = emailIdentity(pilot);
+    return invited !== null && (email === undefined || invited === email);
+  }
   return (process.env.SURF_EMAIL_OTP_SIGNUP_ENABLED ?? 'true') === 'true';
 }
 
@@ -233,6 +238,8 @@ export async function redeemCode(app: Core.Strapi, email: string, challenge: str
       )
         return 'account_unavailable' as const;
       if (!account.confirmed) {
+        if (process.env.SURF_PAID_PILOT_EMAIL !== undefined && !emailCodeSignupEnabled(email))
+          return 'registration_unavailable' as const;
         // A pre-registered, unverified password must never retain access to a verified mailbox.
         await app
           .sessionManager('users-permissions')
@@ -252,7 +259,7 @@ export async function redeemCode(app: Core.Strapi, email: string, challenge: str
     }
     // The local password registration switch belongs to /auth/local/register.
     // At this point a single-use code has established ownership of the email.
-    if (!emailCodeSignupEnabled()) return 'registration_unavailable' as const;
+    if (!emailCodeSignupEnabled(email)) return 'registration_unavailable' as const;
     const role = await app.db
       .query('plugin::users-permissions.role')
       .findOne({ where: { type: 'authenticated' } });
