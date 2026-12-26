@@ -153,7 +153,7 @@ function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'top
     const headers: Record<string, string> = {
       Authorization: 'Bearer ' + token,
     };
-    if (liveWrite) headers['User-Agent'] = 'SurfCards-IZIPAY/1.0';
+    if (liveWrite || prefix === 'IZIPAY_FLEX_PILOT') headers['User-Agent'] = 'SurfCards-IZIPAY/1.0';
     if (raw) headers['Content-Type'] = 'application/json';
     if (key) headers['X-Idempotency-Key'] = key;
     if (secret) {

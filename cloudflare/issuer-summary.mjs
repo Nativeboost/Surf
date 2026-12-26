@@ -1,3 +1,22 @@
+// The deployed Workers compatibility date supports manual redirects. Reject
+// all redirects here, before parsing or forwarding any authenticated request.
+export async function readCmsSummary(secret, setting, forward) {
+  const encoder = new TextEncoder()
+  const key = await crypto.subtle.importKey("raw",encoder.encode(secret),
+    {name:"HMAC",hash:"SHA-256"},false,["sign"])
+  const mac = await crypto.subtle.sign("HMAC",key,encoder.encode("surf-izipay-readiness-v2/" + setting))
+  const auth = Array.from(new Uint8Array(mac), b => b.toString(16).padStart(2,"0")).join("")
+  const response = await forward(new Request("https://cms.surf.cards/internal-izipay-readiness", {
+    method:"POST", headers:{"X-Surf-Pilot-Check":auth,"X-Surf-Pilot-Setting":setting},
+    redirect:"manual", signal:AbortSignal.timeout(60000),
+  }))
+  if (response.status !== 200) {
+    await response.body?.cancel()
+    throw Error("CMS check unavailable")
+  }
+  return response.json()
+}
+
 // Only called by the one-shot diagnostic when the CMS cannot reconcile its
 // records. No local binding or permission to write can be inferred here.
 export async function issuerSummary(env, setting, now = Date.now()) {
@@ -26,10 +45,15 @@ export async function issuerSummary(env, setting, now = Date.now()) {
     const signature = Array.from(new Uint8Array(mac),x=>x.toString(16).padStart(2,"0")).join("")
     try {
       const response = await fetch("https://izipay.me"+path, {
-        method:"GET",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(10000),
+        method:"GET",redirect:"manual",cache:"no-store",signal:AbortSignal.timeout(10000),
         headers:{"Authorization":"Bearer "+token,"X-Timestamp":ts,"X-Signature":signature,
           "User-Agent":"SurfCards-IZIPAY/1.0","Accept":"application/json"},
       })
+      if (response.status>=300 && response.status<400) {
+        await response.body?.cancel()
+        result.transportFailure = true
+        return
+      }
       result.rejected ||= response.status===401
       result.forbidden ||= response.status===403
       result.rateLimited ||= response.status===429
