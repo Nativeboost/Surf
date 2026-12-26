@@ -70,6 +70,12 @@ test('the scheduled invocation emits a filtered RPC result, never a raw error or
   await reportPilot(async()=>({unavailable:true,other:'private'}),log)
   assert.deepEqual(messages.map(msg=>JSON.parse(msg.slice('Surf issuer readiness '.length))),
     [flags,{unavailable:true},{unavailable:true}])
+  const extended = {...flags, dualInvitation:true, flexListed:true, businessListed:true,
+    invitedActive:false, invitedOther:false}
+  await reportPilot(async()=>({...extended, private:'redact'}),log)
+  assert.deepEqual(JSON.parse(messages.at(-1).slice('Surf issuer readiness '.length)),extended)
+  await reportPilot(async()=>({...flags, dualInvitation:'untrusted'}),log)
+  assert.deepEqual(JSON.parse(messages.at(-1).slice('Surf issuer readiness '.length)),{unavailable:true})
   await reportPilot(async()=>flags,log,{
     SURF_BUSINESS_PILOT_EMAIL:'private@example.invalid', SURF_PAID_PILOT_EMAIL:'PRIVATE@example.invalid',
     SURF_BUSINESS_PILOT_SUBJECT:'surf-account-123', SURF_FLEX_PILOT_EMAIL:'previous@example.invalid',
