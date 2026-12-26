@@ -46,7 +46,11 @@ export async function probePilot(storage, setting, read, now = Date.now()) {
 }
 
 function publicFlags(result) {
-    const fields = ["balanceRead","cardListRead","priorLinked","noIssuerDuplicate","noLocalOrders",
+    const fields = result?.cmsUnavailable === true
+      ? ["cmsUnavailable","liveKey","signingConfigured","balanceRead","cardListRead","rejected",
+        "forbidden","restricted","rateLimited","transportFailure","termsAvailable","priceMatch",
+        "topUpMatch","issueFunds","issueQuota","suffixActive","priorEmailMatch","noIssuerDuplicate"]
+      : ["balanceRead","cardListRead","priorLinked","noIssuerDuplicate","noLocalOrders",
       "invitation","termsMatch","issueFunds","issueQuota","ledgerSchema","receiving"]
     if (!result || !fields.every(field => typeof result[field] === "boolean")) throw Error()
     return Object.fromEntries(fields.map(field => [field,result[field]]))
