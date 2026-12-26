@@ -814,25 +814,34 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   if (sandbox && page==='cards' && query.get('test')==='nile' && loc.hash) return h(Catalog);
   if (page==='cards' && !funding && !invoiceId && !buy) {
     const owned = account?.cards.length ? cardList(account.cards,true) : null;
+    const invitation = account?.liveOnly && account.paidBusinessPriceUsd == null ? account.businessInvitation : null;
     const catalog = account?.catalog.map(product => {
       const business = product.slug === 'apple-google-pay';
       const price = business ? account.paidBusinessPriceUsd : account.paidFlexPriceUsd;
       if (sandbox && price == null) return product;
       // Prices shown while setup is pending must never become checkout quotes.
-      const pending = business && account.liveOnly && price == null ? account.businessInvitation : null;
+      const pending = business ? invitation : null;
       return {...product, priceUsd:price ?? pending?.priceUsd ?? null, singleCardOrder:true,
         pendingAccount:pending?.accountRef, liveUnavailable:price == null && !pending};
     });
+    // A temporarily delisted product may still have an invitation. It can
+    // display the personal fee but has no checkout route or live quote.
+    if (invitation && !catalog.some(product => product.slug === 'apple-google-pay')) {
+      catalog.push({slug:'apple-google-pay', priceUsd:invitation.priceUsd, pendingAccount:invitation.accountRef, singleCardOrder:true});
+    }
     const unavailable = !sandbox && catalog && !account.liveCards?.length && !account.livePurchases?.length &&
       !catalog.some(product => product.priceUsd != null);
-    const purchaseNotice = unavailable && !error && h('div',{className:C.purchaseNotice},
+    const accountRef = invitation?.accountRef || (Number.isSafeInteger(user.id) && 'surf-account-'+user.id);
+    const purchaseNotice = (unavailable || invitation) && !error && h('div',{className:invitation ? C.pendingOffer : C.purchaseNotice},
       h('p',{role:'status',className:C.paymentStatus},
-        'Card orders are unavailable.',
-        Number.isSafeInteger(user.id) && h('span',null,'Account ID · surf-account-'+user.id)),
-      routeLink('/dashboard/support',C.supportLink,h(Icon,{name:'support',size:17}),'Contact support'));
+        portfolio?.isFetching ? 'Checking your price…' : invitation ? 'Your offer is pending. Payment is unavailable.' : 'Card orders are unavailable.',
+        accountRef && h('span',null,'Account ID · '+accountRef)),
+      h('div',{className:C.offerActions},
+        act('Check price',retry,C.checkPrice,portfolio?.isFetching),
+        routeLink('/dashboard/support',C.supportLink,'Contact support')));
     const singleBusiness = account?.liveOnly && account.liveCards?.some(card=>card.canPrepareWallet);
     const accountFooter = h('div',{'data-surf-owned':true},
-      !mobile && purchaseNotice,
+      !mobile && unavailable && purchaseNotice,
       error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       fundingNotice,
       singleBusiness && liveCards(),
@@ -841,7 +850,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           shop+'?invoice='+encodeURIComponent(p.reference),C.changeMethodBtn)))),
       !singleBusiness && liveCards(),owned);
     if (singleBusiness) return h(Shell,null,accountFooter);
-    return h(Catalog,{catalog,purchaseNotice:mobile && purchaseNotice,accountFooter});
+    return h(Catalog,{catalog,purchaseNotice:(mobile || invitation) && purchaseNotice,accountFooter});
   }
   let content = null;
   if (account) content = page==='cards' && (invoiceId||buy) ? checkout() : funding ? topup() : home();

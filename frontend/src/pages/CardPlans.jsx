@@ -25,18 +25,15 @@ function PlanBenefits({ card, compact = false }) {
 function planCaption(card, loading, browseOnly) {
   if (loading) return '—'
   if (card.id === 'physical') return usd.format(card.priceUsd) + ' · Soon'
-  if (browseOnly) return card.id === 'wallet' ? 'Tap to pay' : 'Online'
+  if (browseOnly) return card.id === 'wallet' ? '—' : 'Online'
   if (card.liveUnavailable) return 'Unavailable'
   return card.priceUsd === null ? 'List ' + usd.format(card.listPriceUsd) : usd.format(card.priceUsd)
 }
 
-function PaymentStatus({ accountRef }) {
-  return (
-    <p className={styles.paymentStatus} role="status">
-      Your Business offer is pending. Payments are not available yet.
-      <span>Account ID · {accountRef}</span>
-    </p>
-  )
+function checkoutLabel(card, fallback) {
+  return card.id === 'wallet' && card.singleCardOrder && card.priceUsd != null
+    ? 'Continue to pay ' + usd.format(card.priceUsd) + ' →'
+    : fallback
 }
 
 export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
@@ -108,10 +105,10 @@ export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
           </div>}
         </>}
         {browseOnly && (purchaseNotice || <p role="status" className={styles.paymentStatus}>New card purchases are unavailable.</p>)}
-        {selected?.pendingAccount && <PaymentStatus accountRef={selected.pendingAccount} />}
+        {selected?.pendingAccount && purchaseNotice}
         {selected && canBuy(selected) && (
           <button className={styles.continuePlan} type="button" onClick={() => buy(selected.id)}>
-            Continue →
+            {checkoutLabel(selected, 'Continue →')}
           </button>
         )}
       </div>
@@ -152,13 +149,13 @@ export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
                   </div>
                 </>}
               </div>
-              {card.pendingAccount ? <PaymentStatus accountRef={card.pendingAccount} /> : <button
+              {card.pendingAccount ? purchaseNotice : <button
                 type="button"
                 className={`${styles.cardOption__btn} ${styles[`cardOption__btn--${card.variant}`]}`}
                 disabled={!canBuy(card)}
                 onClick={() => buy(card.id)}
               >
-                Get a new card
+                {checkoutLabel(card, 'Get a new card')}
               </button>}
             </article>
           ))}

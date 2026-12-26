@@ -824,9 +824,9 @@ def check(browser, width, height):
                                         walletAcknowledged=wallet_acknowledged, canTopUp=wallet_acknowledged,
                                         maxTopUpCents=20000)] if business_offer == 'issued' else [],
                         liveOnly=business_offer != 'uninvited',
-                        businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer == 'pending' else None,
+                        businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'delisted') else None,
                         paidBusinessPriceUsd=5 if business_offer == 'ready' else None,
-                        catalog=[product,dict(name='Apple & Google Pay',slug='apple-google-pay',priceUsd=59,retailBps=350)]))
+                        catalog=[product] if business_offer == 'delisted' else [product,dict(name='Apple & Google Pay',slug='apple-google-pay',priceUsd=59,retailBps=350)]))
                 return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=97000 if funded else 0,
                                   paidFlexPriceUsd=49 if paid_checkout else None, sandboxFlexCheckout=not paid_checkout,
                                   cards=([dict(card, productName=saved_name, nickname=nicknames.get(1, ''), balanceCents=97000 if funded else 0)] if paid else []) +
@@ -1435,14 +1435,14 @@ def check(browser, width, height):
     issued_card = False
     # Production must not fall back to a $59 simulated Business order. Check
     # both the mobile picker and the fee row, then the actual checkout route.
-    for business_offer in ['uninvited', 'pending', 'ready']:
+    for business_offer in ['uninvited', 'delisted', 'pending', 'ready']:
         page.goto(origin + '/dashboard/cards')
         if width < 768:
             plan = page.get_by_role('radio', name=re.compile('Business')).locator('..')
-            proceed_business = page.get_by_role('button', name='Continue →')
+            proceed_business = page.get_by_role('button', name=re.compile('^Continue'))
         else:
             plan = page.locator('article[data-plan="wallet"]')
-            proceed_business = plan.get_by_role('button', name='Get a new card')
+            proceed_business = plan.get_by_role('button', name=re.compile('^(Get a new card|Continue)'))
         if business_offer == 'uninvited':
             expect(page.get_by_text('Account ID · surf-account-7',exact=True)).to_be_visible()
             expect(page.get_by_role('link',name='Contact support',exact=True)).to_have_attribute('href','/dashboard/support')
@@ -1463,18 +1463,39 @@ def check(browser, width, height):
             if width < 768:
                 expect(page.get_by_text('One-time fee',exact=False).filter(visible=True)).to_contain_text('$5.00')
         expect(page.get_by_text('$59.00',exact=False).filter(visible=True)).to_have_count(0)
-        if business_offer == 'pending':
+        if business_offer in ('pending', 'delisted'):
             expect(page.get_by_text('Account ID · surf-account-7',exact=True).filter(visible=True)).to_be_visible()
             expect(proceed_business).to_have_count(0)
         if business_offer == 'ready':
+            expect(proceed_business).to_have_text('Continue to pay $5.00 →')
             proceed_business.click()
             expect(methods.get_by_role('button')).to_have_count(1)
             expect(methods.get_by_role('button')).to_contain_text('5.00 USDT')
             expect(methods.get_by_role('button')).to_contain_text('TRON mainnet')
         else:
             page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
-            expect(page.get_by_role('heading',name='Checkout unavailable')).to_be_visible()
+            if business_offer == 'delisted':
+                expect(page.get_by_role('link',name='Choose a card',exact=True)).to_be_visible()
+            else:
+                expect(page.get_by_role('heading',name='Checkout unavailable')).to_be_visible()
+            expect(methods).to_have_count(0)
         expect(page.get_by_text(re.compile('Simulation|Testnet|Nile',re.I)).filter(visible=True)).to_have_count(0)
+    # Recheck only the portfolio on this page. An invitation alone must
+    # not offer a charge, even when the store omits the Business product.
+    business_offer = 'uninvited'
+    page.goto(origin + '/dashboard/cards')
+    recheck = page.get_by_role('button', name='Check price', exact=True)
+    expect(recheck).to_be_enabled()
+    business_offer = 'delisted'
+    recheck.click()
+    expect(plan).to_contain_text('$5.00')
+    expect(proceed_business).to_have_count(0)
+    business_offer = 'ready'
+    recheck.click()
+    expect(proceed_business).to_have_text('Continue to pay $5.00 →')
+    expect(recheck).to_have_count(0)
+    assert page.url == origin + '/dashboard/cards'
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
     business_offer = 'issued'
     page.goto(origin + '/dashboard/add-money')
     expect(page.get_by_text('Add your card to Apple Wallet and confirm in Cards first.')).to_be_visible()

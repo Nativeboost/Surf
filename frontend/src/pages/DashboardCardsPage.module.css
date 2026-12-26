@@ -698,7 +698,15 @@
   background: transparent;
   text-align: start;
 }
-.supportLink {
+.pendingOffer { display: grid; gap: 8px; }
+.offerActions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.checkPrice, .supportLink {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -712,7 +720,10 @@
   font-size: 14px;
   font-weight: 600;
 }
-.supportLink:is(:focus-visible, :active) { border-color: #a697ef; color: #5135ca; }
+.checkPrice { flex: 1; min-width: max-content; color: #5337bf; background: #f2efff; border-color: transparent; cursor: pointer; }
+.checkPrice:disabled { cursor: wait; opacity: .65; }
+.supportLink { padding-inline: 4px; font-size: 13px; font-weight: 500; color: #54576d; background: transparent; border-color: transparent; }
+.checkPrice:is(:focus-visible, :active), .supportLink:is(:focus-visible, :active) { border-color: #a697ef; color: #5135ca; }
 @media (max-width: 767px) {
   .purchaseNotice {
     display: grid;
