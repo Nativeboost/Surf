@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
-import { flexProduct, issuanceConfig, liveOrders, paidCheckout, releasablePayment, confirmedOrderFunds } from './paid-card-policy';
+import { businessProduct, pilotProduct, flexProduct, issuanceConfig, liveOrders, paidCheckout, releasablePayment, confirmedOrderFunds } from './paid-card-policy';
 import { transition } from './payment-events';
-import { izipayPaidFlex } from './issuers/izipay';
+import { izipayPaidCard } from './issuers/izipay';
 import { storedCardId } from './issuers/registry';
 import { ledgerEnabled, markIssuerBalanceForRefresh } from './customer-ledger';
 
@@ -15,7 +15,7 @@ const webhookProvider = 'izipay-paid-flex';
 const reconcilableReviews = ['issuer_confirmation_unavailable','issuer_unavailable'];
 
 const fundedOrder = {
-  checkoutKind: paidCheckout, productSlug: flexProduct, issuerProvider: 'izipay',
+  checkoutKind: paidCheckout, productSlug: { $in: [flexProduct, businessProduct] }, issuerProvider: 'izipay',
   paymentState: 'confirmed', sweepState: 'confirmed', amlStatus: 'clear',
 };
 const activeOrder = {
@@ -129,7 +129,7 @@ export async function reconcilePaidCards(app: Core.Strapi) {
       return null;
     });
     if (!row) continue;
-    const issuer = izipayPaidFlex();
+    const issuer = izipayPaidCard(row.productSlug);
     const readOnly = row.issuerState === 'issuer_review';
     const where = { id, issuerLease: row.issuerLease, issuerState: readOnly ? 'issuer_review' : 'issuing' };
     const pending = { issuerState: 'issuer_pending', issuerCheckAt: new Date(Date.now() + minute) };
@@ -176,6 +176,11 @@ export async function reconcilePaidCards(app: Core.Strapi) {
       }
       if (overdue) {
         await review('issuer_unavailable');
+        continue;
+      }
+      if (row.productSlug === businessProduct &&
+          pilotProduct(app, { subject: row.customerRef, email: row.customerEmail }) !== businessProduct) {
+        await review('business_pilot_disabled');
         continue;
       }
       if (!await issuer.canIssue(feeLimit)) {

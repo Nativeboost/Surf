@@ -50,8 +50,31 @@ function TopUps({ selected, labels, currency, hidden }) {
   </>
 }
 
-function Transactions({ cards, planFor, currency, hidden }) {
+function Transactions({ cards, planFor, currency, hidden, invoices, invoiceStatus }) {
   const [filter, setFilter] = useState('')
+  if (invoices) return <section className={styles.history} aria-label="Transaction history">
+    <header><div><h2>Transactions</h2><p>Recent card orders and top-ups</p></div></header>
+    {invoices.length ? <ul className={styles.rows}>
+      {invoices.map(item => {
+        const date = new Date(item.openedAt)
+        const topup = item.purpose === 'topup'
+        const credit = item.state === 'topup_credited' && Number.isSafeInteger(item.creditCents)
+        return <li key={item.reference}>
+          <span className={styles.symbol}><Icon name={topup ? 'deposit' : 'card'} size={20}/></span>
+          <span className={styles.description}>
+            <a href={'/dashboard/cards?invoice=' + encodeURIComponent(item.reference)}>
+              {planFor(item).title} · {topup ? 'Top-up' : 'Issuance fee'}
+            </a>
+            <span>{invoiceStatus(item.state)}</span>
+          </span>
+          <time dateTime={item.openedAt}>{Number.isFinite(+date) && dateFormat.format(date)}</time>
+          <strong className={styles.invoiceAmount}>{hidden ? '••••••' : currency(item.totalCents) + ' USDT'}
+            {!hidden && credit && <small>+${currency(item.creditCents)} on card</small>}
+          </strong>
+        </li>
+      })}
+    </ul> : <EmptyHistory message="Card orders and top-ups will appear here."/>}
+  </section>
   const selected = cards.find(card => keyOf(card) === filter)
   const counts = new Map()
   const labels = new Map()

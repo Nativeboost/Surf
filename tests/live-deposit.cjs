@@ -16,13 +16,19 @@ const nonce=()=>randomUUID().replaceAll('-','');
 module.exports=async function testIntake(app) {
   const owner={subject:'surf-account-164',email:'pilot@example.test'};
   const hasLedger = app.db.dialect.client === 'postgres';
+  const business = process.argv.includes('--business-pilot');
+  if (business) assert.ok(hasLedger, 'Business must use the isolated Postgres fixture');
+  const issuePrice = business ? 500 : 4990;
+  const initialBalance = business ? 0 : 1045;
+  const load = business ? {gross:2500,fee:88,credit:2412,provider:2471} : {gross:2000,fee:60,credit:1940,provider:1980};
   const users=app.db.query('plugin::users-permissions.user');
   const recipient=await users.create({data:{documentId:nonce(),username:'gift-fixture',email:'other@example.test',confirmed:true,blocked:false}});
   const other={subject:'surf-account-'+recipient.id,email:recipient.email};
   const store=app.db.query('api::live-deposit.live-deposit');
   const pool=app.db.query('api::treasury-wallet.treasury-wallet');
   const treasury=fixture.addresses[0];
-  const input={slug:'virtual-card',quantity:1,quotedCents:4990,nonce:nonce()};
+  const flex={slug:'virtual-card',quantity:1,quotedCents:4990,nonce:nonce()};
+  const input=business ? {...flex,slug:'apple-google-pay',quotedCents:issuePrice} : flex;
   const original=global.fetch;
   const storeSettings=app.store({type:'core',name:'surf-mainnet-receiving'});
   try {
@@ -46,6 +52,20 @@ module.exports=async function testIntake(app) {
       SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS:'600',IZIPAY_FLEX_WEBHOOK_SECRET:'webhook-fixture',
     });
     assert.equal((await accountInvoices(app,other,'portfolio',{})).paidFlexPriceUsd,null);
+    if (business) {
+      Object.assign(process.env, {
+        SURF_PAID_PILOT_EMAIL:other.email, SURF_BUSINESS_PILOT_SUBJECT:owner.subject,
+        SURF_BUSINESS_PILOT_EMAIL:owner.email, SURF_PAID_IZIPAY_TOPUP_ENABLED:'true',
+        SURF_IZIPAY_MAX_TOPUP_CENTS:'2500', SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS:'4000',
+      });
+      const safe=await accountInvoices(app,owner,'portfolio',{view:'summary'});
+      assert.equal(safe.liveOnly,true);
+      assert.equal(safe.paidBusinessPriceUsd,null);
+      assert.deepEqual(safe.cards,[]);
+      assert.deepEqual((await accountInvoices(app,owner,'portfolio',{view:'history'})).items,[]);
+      for (const a of ['create','nile','simulate','fund','test-card-details','card-name','card-status'])
+        assert.equal(await accountInvoices(app,owner,a,input),null);
+    }
     const cfg=await receivingConfig(app);
     const derive=require('../dist/src/finance/tron-public-address').deriveTronAddress;
     const head={number:300,timestamp:Date.now(),version:32,parentHash:'b'.repeat(64),txTrieRoot:'c'.repeat(64),witness_address:'41'+'d'.repeat(40)};
@@ -54,13 +74,14 @@ module.exports=async function testIntake(app) {
       .uint32(56).int64(head.number).uint32(74).bytes(Buffer.from(head.witness_address,'hex')).uint32(80).int32(head.version).finish();
     const blockID='000000000000012c'+createHash('sha256').update(headerBytes).digest('hex').slice(16);
     let inboxId='a'.repeat(64);
-    let row, showIncoming=false, showOutgoing=false,wrongSender=false, treasuryTx, signed, broadcasts=0, amount=49900000;
+    let row, showIncoming=false, showOutgoing=false,wrongSender=false, treasuryTx, signed, broadcasts=0, amount=issuePrice*10000;
     let gas=true, tatumUnavailable=false;
     let paidChecks=0, polls=0, postCount=0, balanceDebits=0, issuedReference;
     const issuedId = 'card_paid_fixture';
     let showIssuerCard = false, failedOrder, failAt, refundId;
     let topupPosts = 0, dropTopupResponse = false, topupOrder;
-    let fixtureCardCents = 1045;
+    let fixtureCardCents = initialBalance, businessCost = 6;
+    let liquidity = 59, networkFee = 0.10, priorCard = null;
     let fixtureObservation = Date.now();
     const fundingReceipts = new Map();
     const isoUtc = time => new Date(time).toISOString().slice(0,19).replace('T',' ');
@@ -72,16 +93,16 @@ module.exports=async function testIntake(app) {
         const path = new URL(url).pathname;
         assert.equal(init.headers.Authorization,'Bearer izpk_live_fixture');
         if (path.endsWith('/balance')) return Response.json({success:true,data:{
-          account_balance:{balance_usd:59},pricing:{visa_issue_usd:3,visa_topup_commission_pct:1.5,topup_network_fee_by_network:{trc20:0.1}},limits:{max_cards_per_day:50,cards_used_today:0},
+          account_balance:{balance_usd:liquidity},pricing:{mastercard_issue_usd:businessCost,mastercard_topup_commission_pct:2,visa_issue_usd:3,visa_topup_commission_pct:1.5,topup_network_fee_by_network:{trc20:networkFee}},limits:{max_cards_per_day:50,cards_used_today:0},
         }});
         if (path === '/api/v1/cards/'+issuedId+'/topup') {
           assert.equal(init.headers['X-Idempotency-Key'],topupOrder.reference);
-          assert.deepEqual(JSON.parse(init.body),{amount:19.8,pay_currency:'balance',network:'trc20'});
+          assert.deepEqual(JSON.parse(init.body),{amount:load.provider/100,pay_currency:'balance',network:'trc20'});
           const id = 'BAL_fixture_'+(++topupPosts);
           const created = Date.now();
-          fundingReceipts.set(id,{topup_id:id,card_id:issuedId,status:'credited',amount_usd:19.8,amount_on_card:19.4,
+          fundingReceipts.set(id,{topup_id:id,card_id:issuedId,status:'credited',amount_usd:load.provider/100,amount_on_card:load.credit/100,
             funded_from:'balance',created_at:isoUtc(created),credited_at:isoUtc(created)});
-          fixtureCardCents += 1940;
+          fixtureCardCents += load.credit;
           fixtureObservation = Math.max(fixtureObservation + 1000, created + 1000);
           if (dropTopupResponse) throw Error('Fixture lost the response after accepting the top-up');
           return Response.json({success:true,data:fundingReceipts.get(id)});
@@ -95,7 +116,7 @@ module.exports=async function testIntake(app) {
           postCount++;
           const body=JSON.parse(init.body);
           assert.equal(init.headers['X-Idempotency-Key'],body.client_card_ref);
-          assert.equal(body.card_type,'mastercard_online');
+          assert.equal(body.card_type,business && body.cardholder_email === owner.email ? 'mastercard_applepay' : 'mastercard_online');
           assert.equal(body.pay_currency,'balance');
           if (body.client_card_ref===failedOrder?.reference) {
             assert.equal(body.cardholder_email,other.email);
@@ -108,6 +129,10 @@ module.exports=async function testIntake(app) {
           if (postCount===1) throw Error('Fixture timed out after accepting the request');
           return Response.json({success:true,data:{card_id:issuedId,duplicate:true}});
         }
+        if (business && path.endsWith('/cards') && !issuedReference) {
+          const cards = priorCard ? [priorCard] : [];
+          return Response.json({success:true,data:{page:1,total_pages:1,total:cards.length,cards}});
+        }
         if (path.endsWith('/cards')) return Response.json({success:true,data:{cards:showIssuerCard ? [{
           card_id:issuedId,client_card_ref:issuedReference,cardholder_email:owner.email,
         }] : []}});
@@ -117,7 +142,7 @@ module.exports=async function testIntake(app) {
         assert.equal(path,'/api/v1/cards/'+issuedId);
         return Response.json({success:true,data:{card_id:issuedId,client_card_ref:issuedReference,
           cardholder_email:owner.email,issue_status:'issued',payment_status:'paid',price_paid_usd:3,
-          card:{last4:'1234',brand:'mastercard',is_frozen:false,number:'5378000000001234',cvv:'456',
+          card:{last4:'1234',brand:'mastercard',is_frozen:false,number:business ? '5240000000001234' : '5378000000001234',cvv:'456',
              balance:fixtureCardCents / 100,pending_topup:0,balance_source:'live',balance_synced_at:isoUtc(fixtureObservation)},
         }});
       }
@@ -191,7 +216,35 @@ module.exports=async function testIntake(app) {
     assert.equal(screeningStatus().lastCompletedAt,null);
     await assert.rejects(accountInvoices(app,owner,'live-tron',input),/checkout unavailable/);
     process.env.AMLBOT_ENABLED='true';
-    assert.equal(Number((await accountInvoices(app,owner,'portfolio',{})).paidFlexPriceUsd),49.90);
+    if (business) {
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      process.env.SURF_BUSINESS_PILOT_ENABLED='true';
+      // Exercise the upgrade of the existing Flex-only DB, then repeat as on container restart.
+      const { protectPaidOrderStates } = require('../dist/src/finance/paid-card-policy');
+      await protectPaidOrderStates(app);
+      await protectPaidOrderStates(app);
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input)); // Provider fee over ceiling
+      businessCost=3;
+      liquidity=27.70; // One cent short of provider issue + load.
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      liquidity=59;
+      networkFee=1;
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      networkFee=0.10;
+      priorCard={card_id:'card_unlinked',cardholder_email:owner.email.toUpperCase(),issue_status:'paid_pending_issue'};
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      priorCard={...priorCard,issue_status:'issued',last4:'1111'};
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      priorCard=null;
+      assert.equal(postCount,0);
+      console.log('PASS: no invoice or issue when liquidity, fees or existing IZIPAY orders block the Business pilot');
+      await assert.rejects(accountInvoices(app,owner,'live-tron',flex));
+      await assert.rejects(accountInvoices(app,other,'live-tron',input));
+      await assert.rejects(accountInvoices(app,{...owner,email:other.email},'live-tron',input));
+      await assert.rejects(accountInvoices(app,{...owner,subject:other.subject},'live-tron',input));
+      assert.equal((await accountInvoices(app,owner,'portfolio',{})).paidBusinessPriceUsd,5);
+      assert.equal(await store.count({}),0);
+    } else assert.equal(Number((await accountInvoices(app,owner,'portfolio',{})).paidFlexPriceUsd),49.90);
     await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quotedCents:100}));
     await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quantity:2}));
     const order=await accountInvoices(app,owner,'live-tron',{...input,issuerProvider:'usdtcryptocard'});
@@ -203,7 +256,7 @@ module.exports=async function testIntake(app) {
     assert.equal(row.issuerProvider,'izipay');
     if (app.db.dialect.client==='postgres')
       await assert.rejects(app.db.connection('surf_live_tron_deposits')
-        .where({id:row.id}).update({issuer_state:'issuing'}),/surf_paid_izipay_evidence_check/);
+        .where({id:row.id}).update({issuer_state:'issuing'}),/surf_paid_izipay_evidence_(check|v2)/);
     assert.equal(row.address,(await derive(cfg.xpub,1)).address);assert.equal(row.treasuryAddress,treasury);
     assert.equal((await accountInvoices(app,owner,'view',order)).address,null);
     await checkLiveDeposit(app,row);
@@ -298,19 +351,19 @@ module.exports=async function testIntake(app) {
       const moves = () => app.db.connection.withSchema('surf_customer_ledger').table('movements');
       const posted = await moves().where('order_ref',order.reference).orderBy('booked_at').orderBy('kind');
       assert.deepEqual(posted.map(row => [row.kind, row.currency, String(row.amount_minor)]), [
-        ['deposit','USDT','49900000'], ['treasury','USDT','49900000'],
-        ['issue_revenue','USDT','49900000'], ['issuer_fee','USD','300'],
+        ['deposit','USDT',String(issuePrice*10000)], ['treasury','USDT',String(issuePrice*10000)],
+        ['issue_revenue','USDT',String(issuePrice*10000)], ['issuer_fee','USD','300'],
       ]);
       assert.ok(posted.every(row => row.owner_ref === owner.subject));
       await assert.rejects(moves().where('order_ref',order.reference).update('amount_minor','1'), /append-only/);
       assert.equal(await accountInvoices(app,other,'card-balance',order),null);
       fixtureObservation = Date.now();
       const balance = await accountInvoices(app,owner,'card-balance',order);
-      assert.deepEqual({ ...balance, asOf: undefined }, {state:'current',balanceCents:1045,pendingCents:0,status:'active',asOf:undefined});
+      assert.deepEqual({ ...balance, asOf: undefined }, {state:'current',balanceCents:initialBalance,pendingCents:0,status:'active',asOf:undefined});
     }
     assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].last4,'1234');
     assert.equal((await accountInvoices(app,other,'portfolio',{})).liveCards.length,0);
-    assert.equal((await liveSales(app,1)).paidCents,4990);
+    assert.equal((await liveSales(app,1)).paidCents,issuePrice);
     const paidClaims=await app.db.query('api::live-transfer-claim.live-transfer-claim').findMany({where:{orderReference:order.reference}});
     assert.equal(paidClaims.length,2);
     const claims=app.db.query('api::live-transfer-claim.live-transfer-claim');
@@ -350,7 +403,7 @@ module.exports=async function testIntake(app) {
     assert.equal(allocated(app,row),true);
     assert.equal(allocated(app,{...row,customerRef:'wrong'}),false);
     assert.equal(allocated(app,{...row,overpayment:null}),false);
-    assert.equal((await liveSales(app,1)).paidCents,5090);
+    assert.equal((await liveSales(app,1)).paidCents,issuePrice+100);
     const sweepOther=async()=>{
       await store.update({where:otherOrder,data:{nextCheckAt:new Date(0)}});
       await reconcileTreasury(app,await store.findOne({where:otherOrder}));
@@ -362,10 +415,10 @@ module.exports=async function testIntake(app) {
     assert.equal(before.pendingUnits,'2600000');assert.equal(before.owedUnits,'1600000');
     gas=true;await sweepOther();showOutgoing=true;await sweepOther();
     const reviewed=await liveSales(app,1);
-    assert.equal(reviewed.paidCents,5090);
+    assert.equal(reviewed.paidCents,issuePrice+100);
     assert.equal(reviewed.rows.find(r=>r.reference===otherOrder.reference).creditUnits,'1600000');
     assert.equal(reviewed.paidCount,2);assert.equal(reviewed.pendingUnits,'0');
-    assert.equal(reviewed.collectedUnits,'52500000');assert.equal(reviewed.owedUnits,'1600000');
+    assert.equal(reviewed.collectedUnits,String(issuePrice*10000+2600000));assert.equal(reviewed.owedUnits,'1600000');
     const timeline=reviewed.rows.find(r=>r.reference===otherOrder.reference).history;
     assert.deepEqual(timeline.map(e=>e.eventKind),['opened','review','approved','waiting_gas','signed','attempt','collected']);
     assert.equal(timeline.at(-1).details.creditUnits,'1600000');
@@ -389,11 +442,11 @@ module.exports=async function testIntake(app) {
     const released=await liveSales(app,1,'open',ref);
     assert.equal(released.rows[0].owner,undefined);
     assert.equal(released.owedUnits,'1600000');
-    assert.equal(released.paidCents,5090);
+    assert.equal(released.paidCents,issuePrice+100);
     assert.equal(postCount,2);
 
     process.env.SURF_PAID_PILOT_EMAIL=other.email;
-    failedOrder=await accountInvoices(app,other,'live-tron',{...input,nonce:nonce()});
+    failedOrder=await accountInvoices(app,other,'live-tron',{...flex,nonce:nonce()});
     row=await store.findOne({where:failedOrder});
     assert.equal(row.addressIndex,3);
     await checkLiveDeposit(app,row);
@@ -444,25 +497,29 @@ module.exports=async function testIntake(app) {
     assert.equal((await liveSales(app,1,'debt',failedOrder.reference)).count,0);
     if (hasLedger) {
       Object.assign(process.env,{
-        SURF_PAID_PILOT_EMAIL:owner.email, SURF_PAID_IZIPAY_TOPUP_ENABLED:'true',
+        SURF_PAID_PILOT_EMAIL:business?other.email:owner.email, SURF_PAID_IZIPAY_TOPUP_ENABLED:'true',
         SURF_IZIPAY_MAX_TOPUP_CENTS:'2500', SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS:'4000',
       });
       const topups = require('../dist/src/finance/live-card-topup');
-      const args = {cardReference:order.reference,grossCents:2000};
+      const args = {cardReference:order.reference,grossCents:load.gross};
+      if (business) {
+        await assert.rejects(accountInvoices(app,owner,'live-fund-quote',{...args,grossCents:2499}));
+        await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,nonce:nonce()}));
+      }
       await assert.rejects(accountInvoices(app,other,'live-fund-quote',args));
       await assert.rejects(accountInvoices(app,owner,'live-fund-quote',{...args,grossCents:499}));
       assert.deepEqual(await accountInvoices(app,owner,'live-fund-quote',args),{
-        customerCents:2000,creditCents:1940,feeCents:60,cardReference:order.reference,
+        customerCents:load.gross,creditCents:load.credit,feeCents:load.fee,cardReference:order.reference,
       });
       const movements = () => app.db.connection.withSchema('surf_customer_ledger').table('movements');
       async function receiveTopUp(incoming, outgoing) {
-        const request={...args,creditCents:1940,nonce:nonce()};
+        const request={...args,creditCents:load.credit,nonce:nonce()};
         topupOrder=await accountInvoices(app,owner,'live-fund',request);
         assert.deepEqual(await accountInvoices(app,owner,'live-fund',request),topupOrder);
         assert.equal(await accountInvoices(app,other,'view',topupOrder),null);
         await checkLiveDeposit(app,await store.findOne({where:topupOrder}));
         assert.equal((await accountInvoices(app,owner,'view',topupOrder)).purpose,'topup');
-        inboxId=incoming; treasuryTx=outgoing; amount=20000000;
+        inboxId=incoming; treasuryTx=outgoing; amount=load.gross*10000;
         await store.update({where:topupOrder,data:{nextCheckAt:new Date(0)}});
         row=await store.findOne({where:topupOrder});
         await checkLiveDeposit(app,row);
@@ -482,10 +539,22 @@ module.exports=async function testIntake(app) {
       assert.equal((await accountInvoices(app,owner,'view',topupOrder)).state,'topup_credited');
       const entries=await movements().where('order_ref',topupOrder.reference).orderBy('kind');
       assert.deepEqual(entries.map(entry=>[entry.kind,entry.currency,String(entry.amount_minor)]),[
-        ['card_funded','USD','1940'],['deposit','USDT','20000000'],['topup_provider_fee','USD','40'],
-        ['topup_settled','USDT','20000000'],['treasury','USDT','20000000'],
+        ['card_funded','USD',String(load.credit)],['deposit','USDT',String(load.gross*10000)],['topup_provider_fee','USD',String(load.provider-load.credit)],
+        ['topup_settled','USDT',String(load.gross*10000)],['treasury','USDT',String(load.gross*10000)],
       ]);
-      assert.equal((await accountInvoices(app,owner,'card-balance',order)).balanceCents,2985);
+      assert.equal((await accountInvoices(app,owner,'card-balance',order)).balanceCents,initialBalance+load.credit);
+      if (business) {
+        const portfolio=await accountInvoices(app,owner,'portfolio',{view:'summary'});
+        assert.equal(portfolio.liveCards[0].canTopUp,false);
+        assert.equal(portfolio.paidBusinessPriceUsd,null);
+        assert.equal(portfolio.liveCards.length,1);
+        assert.equal(portfolio.livePurchases.find(p => p.purpose === 'topup').creditCents,load.credit);
+        await assert.rejects(accountInvoices(app,owner,'live-fund-quote',args));
+        await assert.rejects(accountInvoices(app,owner,'live-fund',{...args,creditCents:load.credit,nonce:nonce()}));
+        assert.equal(topupPosts,1);
+        console.log('PASS: Business pilot, one $5 issue and one $25 load, $0.88 fee, $24.12 verified card balance');
+        return;
+      }
       const spentAt = Math.floor(fixtureObservation / 1000) + 1;
       const purchase = Buffer.from(JSON.stringify({id:'evt_fixture_purchase',type:'card.transaction',created:spentAt,
         data:{card_id:issuedId,transaction_id:'fixture_purchase',balance:900}}));
@@ -496,7 +565,7 @@ module.exports=async function testIntake(app) {
       await reconcilePaidCards(app);
       const stale = await accountInvoices(app,owner,'card-balance',order);
       assert.equal(stale.state,'stale');
-      assert.equal(stale.balanceCents,2985);
+      assert.equal(stale.balanceCents,initialBalance+load.credit);
       fixtureCardCents -= 500;
       fixtureObservation = (spentAt + 1) * 1000;
       const afterPurchase = await accountInvoices(app,owner,'card-balance',order);
@@ -523,7 +592,7 @@ module.exports=async function testIntake(app) {
     console.log('PASS: payment event timeline and reconciliation');
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, paid issuance, timeout recovery and legacy reconciliation');
   }finally{
-    for (const key of ['SURF_PAID_IZIPAY_ENABLED','SURF_PAID_PILOT_EMAIL','IZIPAY_FLEX_ISSUE_KEY','IZIPAY_FLEX_ISSUE_SIGNING_SECRET',
+    for (const key of ['SURF_BUSINESS_PILOT_ENABLED','SURF_BUSINESS_PILOT_SUBJECT','SURF_BUSINESS_PILOT_EMAIL','SURF_PAID_IZIPAY_ENABLED','SURF_PAID_PILOT_EMAIL','IZIPAY_FLEX_ISSUE_KEY','IZIPAY_FLEX_ISSUE_SIGNING_SECRET',
       'SURF_IZIPAY_MAX_ISSUE_CENTS','SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS','IZIPAY_FLEX_WEBHOOK_SECRET',
       'SURF_PAID_IZIPAY_TOPUP_ENABLED','SURF_IZIPAY_MAX_TOPUP_CENTS','SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS']) delete process.env[key];
     delete process.env.SURF_LIVE_SCHEDULER;
