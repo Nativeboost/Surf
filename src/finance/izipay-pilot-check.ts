@@ -17,21 +17,23 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
   if (now >= expires || expires - now > 900000) return null;
   const [, , last4, issue, rate, network] = parts;
   const local = app.db.query('api::flex-pilot-card.flex-pilot-card');
+  // A missing ledger grant can make a schema query throw. Preserve the other
+  // read-only evidence without treating an unknown count as an empty account.
   const [prior, existing, orders, schema, receiving, issuer] = await Promise.all([
-    local.findMany({ where: { last4, state:'issued' }, limit:2, select:['cardId','reference','frozen','ownerSubject'] }),
-    local.count({ where: { ownerSubject:subject } }),
+    local.findMany({ where: { last4, state:'issued' }, limit:2, select:['cardId','reference','frozen','ownerSubject'] }).catch(() => null),
+    local.count({ where: { ownerSubject:subject } }).catch(() => null),
     app.db.query('api::live-deposit.live-deposit').count({
       where: { $or:[{customerRef:subject},{customerEmail:email}] },
-    }),
+    }).catch(() => null),
     app.db.connection.raw(`SELECT
       to_regclass('surf_customer_ledger.movements') IS NOT NULL AND
       to_regclass('surf_customer_ledger.order_funds') IS NOT NULL AND
       EXISTS (SELECT FROM information_schema.columns WHERE table_schema='surf_customer_ledger'
-      AND table_name='card_balances' AND column_name='refresh_after') AS present`),
+      AND table_name='card_balances' AND column_name='refresh_after') AS present`).catch(() => null),
     receivingConfig(app).then(Boolean, () => false),
     readPilotAccount(previous, email),
   ]);
-  const old = prior.length === 1 ? prior[0] : null;
+  const old = prior?.length === 1 ? prior[0] : null;
   const card = issuer.prior?.length === 1 ? issuer.prior[0] : null;
   const terms = issuer.terms;
   return {
@@ -44,6 +46,6 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
     termsMatch:Boolean(terms && terms.issue === Number(issue) && terms.bps === Number(rate) &&
       terms.networkCents === Number(network)),
     issueFunds:terms?.funds === true, issueQuota:terms?.quota === true,
-    ledgerSchema:schema.rows[0]?.present === true, receiving,
+    ledgerSchema:schema?.rows[0]?.present === true, receiving,
   };
 }

@@ -8,6 +8,7 @@ The dashboard accepts simulated sales, Nile transfers and test top-ups only when
 
 - Set the private `SURF_BUSINESS_PILOT_EMAIL` binding on the production CMS Worker independently of issuer credentials. A verified match can see a pending $5 price and their account reference. Both the mobile plan selector and the one-time fee use that price. There is no pay action at this stage.
 - Compare the reference with the independent identity audit below. Pin `SURF_BUSINESS_PILOT_SUBJECT` only after verification. Either mismatched identifier blocks checkout. The email alone never authorizes a financial action.
+- A pinned owner sees the pending fee even if a registration address is still in the Flex+ invitation or the identity service varies the letter case. Resolve these conflicts before enabling payments. Changing the Flex+ invitation also changes who can sign up with an email code.
 - After the financial checks, a server quote replaces the pending offer. The enabled checkout must show one card and only 5.00 USDT on TRON mainnet. An unavailable quote, stale URL or out-of-date client must not create a simulated sale. Keep real orders and payment evidence accessible for reconciliation.
 
 ## Reconcile before enabling

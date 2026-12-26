@@ -47,7 +47,8 @@ export async function probePilot(storage, setting, read, now = Date.now()) {
 
 function publicFlags(result) {
     const fields = result?.cmsUnavailable === true
-      ? ["cmsUnavailable","liveKey","signingConfigured","balanceRead","cardListRead","rejected",
+      ? ["cmsUnavailable","cmsResponded","cmsNotFound","cmsNotReady","cmsInvalid",
+        "redirected","invalidJson","liveKey","signingConfigured","balanceRead","cardListRead","rejected",
         "forbidden","restricted","rateLimited","transportFailure","termsAvailable","priceMatch",
         "topUpMatch","issueFunds","issueQuota","suffixActive","priorEmailMatch","noIssuerDuplicate"]
       : ["balanceRead","cardListRead","priorLinked","noIssuerDuplicate","noLocalOrders",
@@ -58,7 +59,7 @@ function publicFlags(result) {
 
 // Emit from the scheduled event itself. RPC logs from a separate Durable
 // Object may be absent from a tail of the invoking Worker version.
-export async function reportPilot(run, log = console.info) {
+export async function reportPilot(run, log = console.info, bindings) {
   let status
   try {
     const result = await run()
@@ -66,6 +67,16 @@ export async function reportPilot(run, log = console.info) {
     status = publicFlags(result)
   } catch {
     status = { unavailable:true }
+  }
+  // Even if the CMS is unreachable, distinguish a conflicting signup invite
+  // from missing operator configuration. Never log identifiers or credentials.
+  if (bindings) {
+    const invited = bindings.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase()
+    const previous = bindings.SURF_FLEX_PILOT_EMAIL?.toLowerCase()
+    status.businessPinned = /^[^\s@]+@[^\s@]+$/.test(invited ?? '') &&
+      /^surf-account-[1-9]\d*$/.test(bindings.SURF_BUSINESS_PILOT_SUBJECT ?? '')
+    status.overlappingPaidInvite = !!invited && invited === bindings.SURF_PAID_PILOT_EMAIL?.toLowerCase()
+    status.separatePrior = !!previous && previous !== invited
   }
   log("Surf issuer readiness " + JSON.stringify(status))
 }

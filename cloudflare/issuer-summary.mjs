@@ -19,7 +19,7 @@ export async function readCmsSummary(secret, setting, forward) {
 
 // Only called by the one-shot diagnostic when the CMS cannot reconcile its
 // records. No local binding or permission to write can be inferred here.
-export async function issuerSummary(env, setting, now = Date.now()) {
+export async function issuerSummary(env, setting, now = Date.now(), cmsStatus = 0) {
   const parts = /^(\d{10}):(\d{4}):(\d{1,8}):(\d{1,4}):(\d{1,8})$/.exec(setting)
   if (!parts || +parts[1]*1000 <= now || +parts[1]*1000 > now+900000) throw Error()
   const [, , suffix, cost, bps, network] = parts
@@ -27,9 +27,12 @@ export async function issuerSummary(env, setting, now = Date.now()) {
   const secret = env.IZIPAY_FLEX_PILOT_SIGNING_SECRET
   const valid = /^izpk_live_\S+$/.test(token ?? '')
   const result = {
-    cmsUnavailable:true, liveKey:valid, signingConfigured:Boolean(secret?.trim()),
+    cmsUnavailable:true, cmsResponded:cmsStatus > 0, cmsNotFound:cmsStatus === 404,
+    cmsNotReady:cmsStatus === 503, cmsInvalid:cmsStatus === 200,
+    liveKey:valid, signingConfigured:Boolean(secret?.trim()),
     balanceRead:false, cardListRead:false, rejected:false, forbidden:false,
-    restricted:false, rateLimited:false, transportFailure:false, termsAvailable:false,
+    restricted:false, rateLimited:false, transportFailure:false, redirected:false, invalidJson:false,
+    termsAvailable:false,
     priceMatch:false, topUpMatch:false, issueFunds:false, issueQuota:false,
     suffixActive:false, priorEmailMatch:false, noIssuerDuplicate:false,
   }
@@ -50,6 +53,7 @@ export async function issuerSummary(env, setting, now = Date.now()) {
           "User-Agent":"SurfCards-IZIPAY/1.0","Accept":"application/json"},
       })
       if (response.status>=300 && response.status<400) {
+        result.redirected = true
         await response.body?.cancel()
         result.transportFailure = true
         return
@@ -57,7 +61,10 @@ export async function issuerSummary(env, setting, now = Date.now()) {
       result.rejected ||= response.status===401
       result.forbidden ||= response.status===403
       result.rateLimited ||= response.status===429
-      const body = await response.json()
+      const body = await response.json().catch(() => {
+        result.transportFailure = result.invalidJson = true
+        return null
+      })
       result.restricted ||= body?.error?.code==="ACCOUNT_RESTRICTED"
       if (response.ok && body?.success===true && body.data && typeof body.data==="object" &&
           !Array.isArray(body.data) && (body.data.sandbox===undefined || body.data.sandbox===false))
