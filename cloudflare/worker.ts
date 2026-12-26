@@ -118,13 +118,22 @@ export class SurfStrapi extends Container {
     ...(env.IZIPAY_LIVE_SIGNING_SECRET ? { IZIPAY_LIVE_SIGNING_SECRET: env.IZIPAY_LIVE_SIGNING_SECRET } : {}),
     ...(env.IZIPAY_CARD_KEY ? { IZIPAY_CARD_KEY: env.IZIPAY_CARD_KEY } : {}),
     ...(env.IZIPAY_CARD_SIGNING_SECRET ? { IZIPAY_CARD_SIGNING_SECRET: env.IZIPAY_CARD_SIGNING_SECRET } : {}),
-    ...(env.IZIPAY_FLEX_PILOT_KEY ? {
-      IZIPAY_FLEX_PILOT_KEY: env.IZIPAY_FLEX_PILOT_KEY,
-      IZIPAY_FLEX_PILOT_SIGNING_SECRET: env.IZIPAY_FLEX_PILOT_SIGNING_SECRET ?? '',
-      SURF_FLEX_PILOT_EMAIL: env.SURF_FLEX_PILOT_EMAIL ?? '',
-      SURF_FLEX_PILOT_OPEN: env.SURF_FLEX_PILOT_OPEN ?? '',
+    ...(env.IZIPAY_FLEX_PILOT_KEY ? { IZIPAY_FLEX_PILOT_KEY: env.IZIPAY_FLEX_PILOT_KEY,
+      IZIPAY_FLEX_PILOT_SIGNING_SECRET: env.IZIPAY_FLEX_PILOT_SIGNING_SECRET ?? '' } : {}),
+    ...(env.IZIPAY_FLEX_ISSUE_KEY ? {
+      IZIPAY_FLEX_ISSUE_KEY: env.IZIPAY_FLEX_ISSUE_KEY,
+      IZIPAY_FLEX_ISSUE_SIGNING_SECRET: env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET ?? '',
+      SURF_PAID_IZIPAY_ENABLED: env.SURF_PAID_IZIPAY_ENABLED ?? '',
+      SURF_PAID_IZIPAY_TOPUP_ENABLED: env.SURF_PAID_IZIPAY_TOPUP_ENABLED ?? '',
+      SURF_IZIPAY_MAX_TOPUP_CENTS: env.SURF_IZIPAY_MAX_TOPUP_CENTS ?? '',
+      SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS: env.SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS ?? '',
+      SURF_IZIPAY_MAX_ISSUE_CENTS: env.SURF_IZIPAY_MAX_ISSUE_CENTS ?? '',
+      SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS: env.SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS ?? '',
     } : {}),
+    ...(env.IZIPAY_FLEX_WEBHOOK_SECRET ? { IZIPAY_FLEX_WEBHOOK_SECRET: env.IZIPAY_FLEX_WEBHOOK_SECRET } : {}),
     SURF_PROVIDER_MODE: env.SURF_PROVIDER_MODE || "demo",
+    ...(env.SURF_CUSTOMER_LEDGER_ENABLED === "true" ? { SURF_CUSTOMER_LEDGER_ENABLED: "true" } : {}),
+    ...(env.SURF_PAID_PILOT_EMAIL ? { SURF_PAID_PILOT_EMAIL: env.SURF_PAID_PILOT_EMAIL } : {}),
     ...(env.SURF_PROVIDER_TOKEN ? { SURF_PROVIDER_TOKEN: env.SURF_PROVIDER_TOKEN } : {}),
     ...(env.TATUM_TESTNET_API_KEY ? { TATUM_TESTNET_API_KEY: env.TATUM_TESTNET_API_KEY } : {}),
     ...(env.TATUM_API_KEY ? { TATUM_API_KEY: env.TATUM_API_KEY } : {}),
@@ -149,6 +158,7 @@ interface SurfEnv {
   SCORECHAIN_TEST?: { checkOfacTron(): Promise<unknown> };
   SURF_VERSION: { id: string };
   TATUM_API_KEY?: string;
+  IZIPAY_FLEX_WEBHOOK_SECRET?: string;
   SURF_ISSUER_PILOT_TOKEN?: string;
   SURF_STRAPI: DurableObjectNamespace<SurfStrapi>;
   ISSUER_DEMO_LIMIT: { limit(input: {key: string}): Promise<{success: boolean}> };
@@ -183,16 +193,52 @@ async function serveCheckout(request: Request, app: DurableObjectStub<SurfStrapi
   return new Response(reply.ok ? reply.body : null, { status: reply.status, headers: resultHeaders });
 }
 
-async function boundedText(request: Request, limit: number) {
+async function boundedBytes(request: Request, limit: number) {
   const reader=request.body?.getReader();
   if (!reader) return null;
   const bytes=new Uint8Array(limit);
   let used=0;
   for (;;) {
     const {done,value}=await reader.read();
-    if(done) return new TextDecoder().decode(bytes.subarray(0,used));
+    if(done) return bytes.subarray(0,used);
     if(used+value.length>limit){await reader.cancel();return null;}
     bytes.set(value,used);used+=value.length;
+  }
+}
+async function boundedText(request: Request, limit: number) {
+  const bytes = await boundedBytes(request, limit);
+  return bytes ? new TextDecoder().decode(bytes) : null;
+}
+
+async function paidIssuerWebhook(request: Request, env: SurfEnv) {
+  const status = (code: number) => new Response(null, { status: code, headers: { 'Cache-Control':'no-store' } });
+  if (request.method !== 'POST') return status(405);
+  if (request.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') return status(415);
+  const signature = request.headers.get('X-Izipay-Signature') ?? '';
+  const timestamp = request.headers.get('X-Izipay-Timestamp') ?? '';
+  const event = request.headers.get('X-Izipay-Event') ?? '';
+  const secret = env.IZIPAY_FLEX_WEBHOOK_SECRET;
+  if (!secret) return status(404);
+  if (!/^[0-9a-f]{64}$/i.test(signature) || !/^\d{10}$/.test(timestamp) ||
+      !['card.issued','card.failed','card.transaction'].includes(event)) return status(401);
+  const created = Number(timestamp);
+  const now = Math.floor(Date.now()/1000);
+  if (created < now - 4*3600 || created > now+300) return status(401);
+  const body = await boundedBytes(request,65536);
+  if (!body) return status(413);
+  try {
+    const signatureBytes = Uint8Array.from(signature.match(/../g)!, byte=>parseInt(byte,16));
+    const key = await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+    if (!await crypto.subtle.verify('HMAC',key,signatureBytes,body)) return status(401);
+    const reply = await env.SURF_STRAPI.getByName('cms').fetch(new Request(
+      'https://cms.surf.cards/api/issuer-webhooks/izipay/paid-flex', {
+        method:'POST', body,
+        headers:{'Content-Type':'application/json','X-Izipay-Signature':signature,
+          'X-Izipay-Timestamp':timestamp,'X-Izipay-Event':event},
+      }));
+    return status(reply.status);
+  } catch {
+    return status(503);
   }
 }
 
@@ -216,6 +262,7 @@ async function demoAction(request:Request, env:SurfEnv) {
 async function issueVisitorInvoice(request: Request, env: SurfEnv) {
   const headers = { 'Cache-Control':'private, no-store', 'Referrer-Policy':'no-referrer' };
   const fail = (code: string, status: number) => Response.json({code}, {status, headers});
+  if (env.SURF_PROVIDER_MODE !== 'sandbox') return fail('unavailable', 404);
   if (request.method !== 'POST') return fail('method', 405);
   if (request.headers.get('Origin') !== 'https://surf.cards') return fail('origin', 403);
   const type = request.headers.get('Content-Type')?.split(';')[0];
@@ -259,14 +306,13 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
 async function accountInvoiceApi(request:Request, env:SurfEnv, action:string) {
   const headers={'Cache-Control':'private, no-store','Content-Type':'application/json'};
   const fail=(status:number)=>Response.json({status},{status,headers});
-  const flexPilotAction = action === 'flex-pilot-issue' || action === 'flex-pilot-status';
-  if (!flexPilotAction && !['list','view','create','live-tron','activate','test-card-details','nile','simulate','portfolio','fund','card-name','card-status','card-code','card-details'].includes(action)) return fail(404);
+  if (!['list','view','create','live-tron','live-fund','live-fund-quote','test-card-details','nile','simulate','portfolio','fund','card-name','card-status','card-code','card-details','card-balance'].includes(action)) return fail(404);
   if (request.method!=='POST') return fail(405);
   if (request.headers.get('Origin')!=='https://surf.cards') return fail(403);
   if (request.headers.get('Content-Type')?.split(';')[0]!=='application/json') return fail(415);
   const authorization=request.headers.get('Authorization') || '';
   if (!/^Bearer [A-Za-z0-9_.-]{16,4096}$/.test(authorization)) return fail(401);
-  const limiter=flexPilotAction || ['create','live-tron','activate','test-card-details','nile','simulate','fund','card-name','card-status','card-code','card-details'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
+  const limiter=['create','live-tron','live-fund','live-fund-quote','test-card-details','nile','simulate','fund','card-name','card-status','card-code','card-details'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
   const ip=request.headers.get('CF-Connecting-IP');
   if (!ip || !(await limiter.limit({key:'account-invoice:'+ip})).success) return fail(429);
   const body=await boundedText(request,1024);
@@ -316,6 +362,7 @@ export default {
     const url = new URL(request.url);
     const host = url.hostname;
     if (host === "surf.cards") {
+      if (url.pathname === '/dashboard/issuer-webhooks/izipay') return paidIssuerWebhook(request,env);
       if (['/register', '/register/', '/dashboard/email-code', '/dashboard/email-code/'].includes(url.pathname) &&
           ['GET', 'HEAD'].includes(request.method)) {
         const origin = await fetch(request);
@@ -425,7 +472,7 @@ export default {
     // The visitor endpoint is available only through the public route with its origin and rate checks.
     // Normalize the path before forwarding to Koa, which also accepts optional trailing slashes.
     const cmsPath = url.pathname.replace(/\/+$/, '');
-    if (cmsPath === '/internal-live-deposits' || cmsPath.startsWith('/internal-activation-') || cmsPath === '/api/card-activations/receive' || cmsPath.startsWith('/surf-account-invoices/') || cmsPath.startsWith('/api/auth/email-code/') || cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest' || cmsPath === '/surf-dashboard-issuer-demo') return new Response(null, {status:404});
+    if (cmsPath === '/internal-live-deposits' || cmsPath === '/api/issuer-webhooks/izipay/paid-flex' || cmsPath.startsWith('/internal-activation-') || cmsPath === '/api/card-activations/receive' || cmsPath.startsWith('/surf-account-invoices/') || cmsPath.startsWith('/api/auth/email-code/') || cmsPath === '/surf-nile-guest-invoice' || cmsPath === '/internal-nile-guest' || cmsPath === '/surf-dashboard-issuer-demo') return new Response(null, {status:404});
     if (request.method === "TRACE") {
       return new Response("Method not allowed", { status: 405 });
     }

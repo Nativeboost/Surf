@@ -46,6 +46,13 @@ export function receiptTransfers(receipt: Receipt, id: string, address: string) 
   });
 }
 
+export async function confirmedTransfers(id: string, recipient: string) {
+  if (!word.test(id)) throw new Error('Invalid mainnet transaction');
+  const receipt = await request<Receipt>('walletsolidity/gettransactioninfobyid', {value:id});
+  if (!receipt.id) throw new Error('Solid receipt is not available yet');
+  return receiptTransfers(receipt,id,recipient);
+}
+
 // Tatum history only supplies candidate hashes. Only a solid receipt can credit a payment.
 export async function transferHistory(address: string, since: number, outgoing = false) {
   const params = new URLSearchParams({ onlyConfirmed:'true', ...(outgoing ? {onlyFrom:'true'} : {onlyTo:'true'}),
@@ -69,9 +76,7 @@ export async function mainnetTransfers(address: string, openedAt: string, destin
   if (overflow) return { transfers, overflow: true };
   for (const id of ids) {
     if (!word.test(id)) throw new Error('Invalid mainnet transaction');
-    const receipt = await request<Receipt>('walletsolidity/gettransactioninfobyid', {value:id});
-    if (!receipt.id) throw new Error('Solid receipt is not available yet');
-    transfers.push(...receiptTransfers(receipt,id,destination ?? address));
+    transfers.push(...await confirmedTransfers(id,destination ?? address));
   }
   return { transfers: transfers.filter(t => t.at >= Date.parse(openedAt) && (!destination || t.from===addressHex(address))), overflow:false };
 }

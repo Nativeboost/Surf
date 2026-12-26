@@ -33,7 +33,7 @@ for (const scenario of cases) {
     }));
     const writes = [];
     const journal=[];
-    const app = { db: { transaction: async fn=>fn(), query: uid => ({
+    const app = { db: { transaction: async fn=>fn({}), query: uid => ({
       findOne: async ()=>({reference:'fixture',...writes.at(-1)}),
       create: async ({data})=>{assert.equal(uid,'api::payment-event.payment-event');journal.push(data)},
       updateMany: async ({ data }) => {

@@ -1,0 +1,200 @@
+import type { Core } from '@strapi/strapi';
+import { errors } from '@strapi/utils';
+import type { Buyer } from '../customer/invoice';
+import { amlConfig } from './amlbot';
+import { assertLedgerReady, ledgerEnabled, markIssuerBalanceForRefresh } from './customer-ledger';
+import { izipayPaidTopUp } from './issuers/izipay';
+import { cardRoute } from './issuers/registry';
+import {
+  confirmedOrderFunds, flexProduct, liveOrders, liveTopUpConfig, orderReference,
+  paidCheckout, paidTopUp, paidWebhookSecret, pilotCheckoutFor,
+} from './paid-card-policy';
+import { events, transition } from './payment-events';
+import { quoteTopUp } from './top-up';
+import { listTopUpTariffs } from './top-up-settings';
+
+const twoMinutes = 120_000;
+const confirmations = { checkoutKind: paidTopUp, paymentState: 'confirmed', sweepState: 'confirmed', amlStatus: 'clear' };
+const due = () => ({ issuerCheckAt: { $lte: new Date() } });
+const invalid = () => new errors.ValidationError('Live top-up unavailable. Check the amount and card.');
+
+export function canOfferLiveTopUp(app: Core.Strapi, buyer: Buyer) {
+  return Boolean(liveTopUpConfig(app) && pilotCheckoutFor(app, buyer) &&
+    process.env.TATUM_API_KEY?.trim() && amlConfig() && paidWebhookSecret());
+}
+
+async function targetCard(app: Core.Strapi, owner: string, reference: string) {
+  const row = await app.db.query(liveOrders).findOne({ where: {
+    reference, customerRef: owner, checkoutKind: paidCheckout, productSlug: flexProduct,
+    issuerProvider: 'izipay', paymentState: 'confirmed', issuerState: 'issued',
+  } });
+  if (!row?.issuerCardId || row.issuerNetwork !== 'mastercard' || !/^\d{4}$/.test(row.issuerLast4)) return null;
+  const { id } = cardRoute(row);
+  return { id, reference, last4: row.issuerLast4, network: 'mastercard' as const };
+}
+
+function providerNet(gross: bigint, bps: number, network: number) {
+  const rate = BigInt(bps);
+  return (gross * (10000n - rate) + 5000n) / 10000n - BigInt(network);
+}
+
+export function liveTopUpAmounts(amount: number, retailBps: number, providerBps: number, networkCents: number) {
+  const gross = BigInt(amount);
+  const { card: credit, fee } = quoteTopUp(gross, retailBps, 0);
+  // Invert the provider formula in integer cents. The minimum, liquidity and fee terms are independent.
+  const rate = 10000n - BigInt(providerBps);
+  const numerator = (credit + BigInt(networkCents)) * 10000n - 5000n;
+  const candidate = (numerator + rate - 1n) / rate;
+  const min = candidate < 500n ? 500n : candidate;
+  // Avoid half-cent ties where rounding the commission and rounding the credit diverge.
+  const providerAmount = (min * BigInt(providerBps)) % 10000n === 5000n ? min + 1n : min;
+  if (credit < 1n || providerAmount > gross || providerNet(providerAmount, providerBps, networkCents) !== credit) return null;
+  return { customerCents: amount, feeCents: Number(fee), creditCents: Number(credit), issuerCents: Number(providerAmount) };
+}
+
+export async function quoteLiveTopUp(app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>) {
+  const config = liveTopUpConfig(app);
+  const { cardReference, grossCents } = input;
+  if (!config || !canOfferLiveTopUp(app, buyer) || typeof cardReference !== 'string' || !orderReference.test(cardReference) ||
+      typeof grossCents !== 'number' || !Number.isSafeInteger(grossCents) || grossCents < 500 || grossCents > config.maxCents)
+    throw invalid();
+  await assertLedgerReady(app);
+  const card = await targetCard(app, buyer.subject, cardReference);
+  if (!card) throw invalid();
+  const [terms, tariffs] = await Promise.all([
+    izipayPaidTopUp().terms(card).catch(() => null), listTopUpTariffs(app, false),
+  ]);
+  const tariff = tariffs.find(row => row.purpose === 'virtual_top_up_v1');
+  if (!terms || !tariff) throw invalid();
+  const amount = liveTopUpAmounts(grossCents, tariff.retailBps, terms.bps, terms.networkCents);
+  if (!amount || terms.liquidityCents < amount.issuerCents) throw invalid();
+  return { ...amount, cardReference };
+}
+
+type FundingOrder = {
+  id: number; reference: string; customerRef: string; issuerAttemptAt: string;
+  topupCardReference: string; topupGrossCents: number; topupCreditCents: number; topupReceiptId?: string;
+};
+
+async function reserveSubmission(app: Core.Strapi, id: number, maximum: number, budget: number) {
+  const store = app.db.query(liveOrders);
+  return app.db.transaction(async ({ trx }) => {
+    // Serialize the budget and permanently consume this order's single submission slot before network I/O.
+    await trx.raw('SELECT pg_advisory_xact_lock(1735082348, 43)');
+    const where = { id, ...confirmations, ...due(), issuerState: 'not_requested', issuerAttemptAt: { $null: true } };
+    const row = await store.findOne({ where });
+    if (!row || !await confirmedOrderFunds(app, trx, row)) return null;
+    const midnight = new Date();
+    midnight.setUTCHours(0, 0, 0, 0);
+    const [{ used }] = await trx('surf_live_tron_deposits').where('checkout_kind', paidTopUp)
+      .whereNotNull('issuer_attempt_at').whereRaw('(issuer_attempt_at >= ? OR issuer_state <> ?)', [midnight, 'funded'])
+      .sum('topup_gross_cents as used');
+    if (row.totalCents > maximum || Number(used ?? 0) + row.topupGrossCents > budget) return null;
+    const issuerAttemptAt = new Date();
+    const result = await transition(app, row.id, 'topup_requested', { where, data: {
+      issuerAttemptAt, issuerState: 'issuing', issuerCheckAt: new Date(+issuerAttemptAt + twoMinutes),
+    } });
+    return result.count ? { ...row, issuerAttemptAt: issuerAttemptAt.toISOString() } as FundingOrder : null;
+  });
+}
+
+async function reconcileReceipt(app: Core.Strapi, row: FundingOrder, receiptId: string, attribution?: { actor: string }) {
+  const card = await targetCard(app, row.customerRef, row.topupCardReference);
+  if (!card) throw invalid();
+  const receipt = await izipayPaidTopUp().receipt(card.id, receiptId);
+  const attempt = Date.parse(row.issuerAttemptAt);
+  const created = Date.parse(receipt.createdAt);
+  const creditAt = receipt.creditedAt ? new Date(receipt.creditedAt) : null;
+  if (!Number.isFinite(attempt) || created < attempt - 5000 || created > attempt + twoMinutes ||
+      receipt.grossCents !== row.topupGrossCents || (creditAt && (+creditAt < created || +creditAt > Date.now() + 5000))) throw invalid();
+  const confirmed = receipt.state === 'credited' && receipt.netCents === row.topupCreditCents && creditAt !== null;
+  const pending = receipt.state === 'pending' && Date.now() - attempt < 24 * 60 * 60_000;
+  return app.db.transaction(async ({ trx }) => {
+    if (attribution) {
+      await trx.raw('SELECT pg_advisory_xact_lock(1735082345, hashtext(?))',[row.reference]);
+      const assignment = await app.db.query(events).findOne({ where: { reference: row.reference, eventKind: { $in: ['take','release'] } }, orderBy: { id: 'desc' } });
+      if (assignment?.eventKind !== 'take' || assignment.details?.actor !== attribution.actor) return false;
+    }
+    const where = { id: row.id, ...confirmations, issuerAttemptAt: row.issuerAttemptAt,
+      topupReceiptId: row.topupReceiptId ?? { $null: true },
+      issuerState: { $in: ['issuer_pending', 'issuer_review'] } };
+    const current = await app.db.query(liveOrders).findOne({ where });
+    if (!current || !await confirmedOrderFunds(app, trx, current)) return false;
+    const result = await transition(app, row.id, confirmed ? 'topup_credited' : pending ? 'topup_pending' : 'topup_review', {
+      where, data: {
+        topupReceiptId: receiptId, topupObservedCents: receipt.netCents,
+        issuerState: confirmed ? 'funded' : pending ? 'issuer_pending' : 'issuer_review',
+        issuerReviewReason: confirmed || pending ? null : 'topup_amount_or_status',
+        issuerCheckAt: pending ? new Date(Date.now() + twoMinutes) : null,
+        ...(confirmed ? { openOrderKey: null, issuerLoadCents: receipt.netCents } : {}),
+      },
+    }, attribution ?? {});
+    if (result.count && confirmed) await markIssuerBalanceForRefresh(trx, 'izipay:' + card.id, creditAt);
+    return Boolean(result.count);
+  });
+}
+
+export async function reconcileLiveCardTopUps(app: Core.Strapi) {
+  if (!ledgerEnabled(app)) return;
+  const store = app.db.query(liveOrders);
+  const config = liveTopUpConfig(app);
+  const rows = await store.findMany({ where: { ...confirmations, ...due(),
+    issuerState: { $in: config ? ['not_requested', 'issuing', 'issuer_pending'] : ['issuing', 'issuer_pending'] },
+  }, orderBy: [{ issuerCheckAt: 'asc' }, { id: 'asc' }], limit: 6 });
+  for (const row of rows) {
+    try {
+      if (row.issuerState === 'issuing') {
+        await transition(app, row.id, 'topup_submission_unknown', { where: { id: row.id, issuerState: 'issuing', ...due() },
+          data: { issuerState: 'issuer_review', issuerCheckAt: null, issuerReviewReason: 'topup_receipt_required' } });
+        continue;
+      }
+      if (row.issuerState === 'issuer_pending' && row.topupReceiptId) {
+        const checkAt = new Date(Date.now() + twoMinutes);
+        const claimed = await store.updateMany({ where: { id: row.id, issuerState: 'issuer_pending', ...due() }, data: { issuerCheckAt: checkAt } });
+        if (claimed.count) await reconcileReceipt(app, row, row.topupReceiptId);
+        continue;
+      }
+      if (!config || row.issuerState !== 'not_requested') continue;
+      const target = await targetCard(app, row.customerRef, row.topupCardReference);
+      if (!target) throw invalid();
+      const issuer = izipayPaidTopUp();
+      const terms = await issuer.terms(target);
+      if (terms.liquidityCents < row.topupGrossCents ||
+          providerNet(BigInt(row.topupGrossCents), terms.bps, terms.networkCents) !== BigInt(row.topupCreditCents)) {
+        await transition(app, row.id, 'topup_terms_review', { where: { id: row.id, issuerState: 'not_requested', ...due() },
+          data: { issuerCheckAt: new Date(Date.now() + 10 * 60_000), issuerReviewReason: 'topup_terms_or_liquidity' } });
+        continue;
+      }
+      const claim = await reserveSubmission(app, row.id, config.maxCents, config.dailyBudgetCents);
+      if (!claim) {
+        await store.updateMany({ where: { id: row.id, issuerState: 'not_requested', ...due() },
+          data: { issuerCheckAt: new Date(Date.now() + 10 * 60_000) } });
+        continue;
+      }
+      const receiptId = await issuer.submit(target.id, claim.topupGrossCents, claim.reference);
+      const saved = await transition(app, row.id, 'topup_receipt_received', {
+        where: { id: row.id, issuerState: { $in: ['issuing', 'issuer_review'] }, topupReceiptId: { $null: true } },
+        data: { topupReceiptId: receiptId, issuerState: 'issuer_pending', issuerCheckAt: new Date(Date.now() + twoMinutes) },
+      });
+      if (saved.count) await reconcileReceipt(app, { ...claim, topupReceiptId: receiptId }, receiptId);
+    } catch {
+      if (row.issuerState === 'issuer_pending' && Date.now() - Date.parse(row.issuerAttemptAt) > 24 * 60 * 60_000)
+        await transition(app, row.id, 'topup_receipt_unverified', { where: { id: row.id, issuerState: 'issuer_pending' },
+          data: { issuerState: 'issuer_review', issuerCheckAt: null, issuerReviewReason: 'topup_receipt_unverified' } });
+      // A lost response, crash or malformed receipt must never lead to another POST.
+      await store.updateMany({ where: { id: row.id, issuerState: 'not_requested', ...due() },
+        data: { issuerCheckAt: new Date(Date.now() + 10 * 60_000) } });
+      app.log.warn('IZIPAY top-up reconciliation deferred.');
+    }
+  }
+}
+
+export async function linkTopUpReceipt(app: Core.Strapi, reference: string, receiptId: unknown, actor: string) {
+  if (!ledgerEnabled(app) || !orderReference.test(reference) || typeof receiptId !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,96}$/.test(receiptId) || !/^admin:[1-9]\d*$/.test(actor)) throw invalid();
+  const row = await app.db.query(liveOrders).findOne({ where: { reference, ...confirmations, issuerState: 'issuer_review',
+    issuerAttemptAt: { $notNull: true }, issuerReviewReason: { $in: ['topup_receipt_required','topup_amount_or_status','topup_receipt_unverified'] } } });
+  if (!row || (row.topupReceiptId && row.topupReceiptId !== receiptId)) throw invalid();
+  if (!await reconcileReceipt(app, row, receiptId, { actor })) throw invalid();
+  return { reference };
+}

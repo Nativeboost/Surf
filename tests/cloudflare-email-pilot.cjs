@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
 const { sendLifecycleMail, UnknownDelivery } = require('../dist/src/customer/lifecycle-mail');
 const { cardNotice } = require('../dist/src/customer/activation-template');
 const originalFetch = global.fetch;
@@ -9,6 +10,14 @@ const app = {
 };
 const to = 'pilot@example.test';
 const message = { to, subject: 'test', text: 'text', html: '<p>text</p>' };
+function checkCardImage(html, name) {
+  const file = name + '-v3.png';
+  assert.ok(html.includes('src="https://api.surf.cards/email/' + file + '"'));
+  const image = readFileSync('public/email/' + file);
+  assert.equal(image.toString('hex', 0, 8), '89504e470d0a1a0a');
+  // Rendered at 3x the 260px slot in the email template.
+  assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [780, 492]);
+}
 Object.assign(process.env, {
   SURF_WELCOME_PREVIEW_TO: to, SURF_CF_EMAIL_ACCOUNT_ID: 'a'.repeat(32), SURF_CF_EMAIL_TOKEN: 'fixture-only',
 });
@@ -28,18 +37,18 @@ Object.assign(process.env, {
   await sendLifecycleMail(app, { ...message, to: 'receipt@example.test' }, 'funding');
   const invoice = 'live-' + 'a'.repeat(32);
   const business = await cardNotice('public', 'apple-google-pay', 'active', invoice);
-  assert.match(business.html, /business-v2.png/);
+  checkCardImage(business.html, 'business');
   assert.match(business.html, /Active · Ready for Apple Pay &amp; Google Pay/);
   assert.match(business.html, /href="https:\/\/surf.cards\/dashboard\/cards"/);
   assert.doesNotMatch(business.html, /{{|test card|simulat|flex-plus/i);
   for (const product of ['Flex','Virtual Card','virtual-card','Flex+']) {
     const flex = await cardNotice('public', product, 'active', invoice);
-    assert.match(flex.html, /flex-plus-v2.png/);
-    assert.doesNotMatch(flex.html + flex.text, /Apple Pay|Google Pay|business-v2/);
+    checkCardImage(flex.html, 'flex-plus');
+    assert.doesNotMatch(flex.html + flex.text, /Apple Pay|Google Pay|business-v/);
   }
   const testnet = await cardNotice('public', 'Apple & Google Pay', 'tron_nile', require('node:crypto').randomUUID());
   assert.match(testnet.text,/TRON Nile/);
-  assert.match(testnet.html,/business-v2.png/);
+  checkCardImage(testnet.html, 'business');
   assert.doesNotMatch(testnet.html,/Ready for Apple Pay/);
   await assert.rejects(cardNotice('public', 'unlisted', 'active', invoice));
   await assert.rejects(cardNotice('public', 'Business', 'active', '<script>'));

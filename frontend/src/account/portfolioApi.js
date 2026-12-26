@@ -43,13 +43,12 @@ export const portfolioApi = createApi({
           cards: cards.map(({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps}) =>
             ({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps})),
           catalog: catalog.map(({slug, name, priceUsd, retailBps}) => ({slug, name, priceUsd, retailBps})),
-          balanceCents, lastFundingReference,
-          ...(Array.isArray(data.liveCards) ? {liveCards:data.liveCards.map(({reference,productName,last4,network,status,providerMode,origin,cardId}) => ({reference,productName,last4,network,status,providerMode,origin,cardId}))} : {}),
-          ...(data.liveTronPilot === true ? { liveTronPilot:true, livePrices:data.livePrices || {}} : {}),
-          ...(['available', 'pending', 'issued', 'failed', 'review'].includes(data.flexPilot?.state)
-            ? { flexPilot: { state: data.flexPilot.state } } : {}),
-          ...(Array.isArray(data.livePurchases) ? {livePurchases:(data.livePurchases || []).map(({reference, productName, totalCents, paymentState}) =>
-              ({reference, productName, totalCents, paymentState})) } : {}),
+          balanceCents, lastFundingReference, orderFunds: data.orderFunds ?? null,
+          ...(Array.isArray(data.liveCards) ? {liveCards:data.liveCards.map(({reference,productName,last4,network,status,providerMode,origin,cardId,canReadBalance,canTopUp}) => ({reference,productName,last4,network,status,providerMode,origin,cardId,canReadBalance,canTopUp}))} : {}),
+          paidFlexPriceUsd: data.paidFlexPriceUsd ?? null,
+          sandboxFlexCheckout: data.sandboxFlexCheckout === true,
+          ...(Array.isArray(data.livePurchases) ? {livePurchases:data.livePurchases.map(({reference, productName, totalCents, state, purpose}) =>
+              ({reference, productName, totalCents, state, purpose})) } : {}),
         } }
       }
       return { data }

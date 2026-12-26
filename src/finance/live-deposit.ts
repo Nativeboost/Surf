@@ -1,8 +1,6 @@
 import { relayLiveNotices } from './activation-receipt';
-import { providerForProduct } from './issuers/registry';
-import { amlConfig, amlQueue, requiresAml, screenDeposit } from './amlbot';
-import { events, recordEvent, transition } from './payment-events';
-import { pilotPrice } from './pilot';
+import { amlQueue, screenDeposit } from './amlbot';
+import { events, recordEvent, transition, transferClaims, TransferAlreadyAllocated } from './payment-events';
 import { receivingConfig } from './receiving-wallet';
 import { invoiceQr } from './customer-invoice';
 import type { Core } from '@strapi/strapi';
@@ -14,140 +12,290 @@ import { checkMainnetReader, mainnetTransfers, transferHistory } from './tron-ma
 import { reconcileTreasury } from './tron-collection';
 import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
+import { flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp, pilotCheckoutFor } from './paid-card-policy';
+import { reconcilePaidCards } from './paid-card-issuance';
+import { assertLedgerReady } from './customer-ledger';
+import { canOfferLiveTopUp, quoteLiveTopUp, reconcileLiveCardTopUps } from './live-card-topup';
 
-const deposits = 'api::live-deposit.live-deposit';
 const treasury = 'api::treasury-wallet.treasury-wallet';
-const slugs = ['virtual-card', 'apple-google-pay'];
-const minute = 60000;
+const catalog = 'api::card-product.card-product';
+const minute = 60_000;
+const settlementGrace = 15 * minute;
+const invoiceLife = 30 * minute;
+const abandonedAddressAfter = 24 * 60 * minute;
 
-export async function createLiveDeposit(app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>) {
+async function flexPrice(app: Core.Strapi, minCents: number) {
+  const product = await app.db.query(catalog).findOne({
+    where: { slug: flexProduct, issuanceType: 'virtual', availability: 'available' },
+    select: ['slug', 'name', 'priceUsd'],
+  });
+  if (!product) return null;
+  const totalCents = purchaseCents(product.priceUsd);
+  return totalCents >= minCents ? { product, totalCents } : null;
+}
+
+export async function paidFlexPrice(app: Core.Strapi, buyer: Buyer) {
+  if (!pilotCheckoutFor(app, buyer)) return null;
+  const config = paidCheckoutConfig();
+  if (!config || !await receivingConfig(app)) return null;
+  if (app.db.dialect.client === 'postgres' && !await assertLedgerReady(app).then(() => true, () => false)) return null;
+  return (await flexPrice(app, config.maxFeeCents))?.product.priceUsd ?? null;
+}
+
+export async function createLiveDeposit(
+  app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>, kind: typeof paidCheckout | typeof paidTopUp = paidCheckout,
+) {
+  const topup = kind === paidTopUp;
+  const issuer = topup ? null : paidCheckoutConfig();
   const config = await receivingConfig(app);
-  if (!config || !slugs.includes(String(input.slug)) || input.quantity !== 1 ||
+  if (!pilotCheckoutFor(app, buyer) || !config || (topup ? !canOfferLiveTopUp(app, buyer) : !issuer || input.slug !== flexProduct || input.quantity !== 1) ||
       typeof input.nonce !== 'string' || !/^[a-f0-9]{32}$/.test(input.nonce))
-    throw new errors.ValidationError('Live payment pilot unavailable.');
+    throw new errors.ValidationError('Paid card checkout unavailable.');
+  const nonceParts = topup ? [buyer.subject, kind, input.nonce] : [buyer.subject, input.nonce];
   const reference = 'live-' + createHmac('sha256', app.config.get<string[]>('server.app.keys')[0])
-    .update(JSON.stringify([buyer.subject,input.nonce])).digest('hex').slice(0,32);
+    .update(JSON.stringify(nonceParts)).digest('hex').slice(0,32);
   const store = app.db.query(deposits);
-  const existing = await store.findOne({where:{reference,customerRef:buyer.subject}});
-  if (!existing) await checkMainnetReader();
+  const resultIfSaved = (saved: { reference: string; productSlug: string; totalCents: number; checkoutKind?: string;
+    topupCardReference?: string; topupCreditCents?: number }) => {
+    if (saved.checkoutKind !== kind || saved.productSlug !== flexProduct ||
+        (topup ? saved.totalCents !== input.grossCents || saved.topupCreditCents !== input.creditCents ||
+          saved.topupCardReference !== input.cardReference : saved.totalCents !== input.quotedCents))
+      throw new errors.ValidationError('Invoice parameters have changed or another order is still open.');
+    return {reference:saved.reference};
+  };
+  const previous = await store.findOne({where:{reference,customerRef:buyer.subject}});
+  if (previous) return resultIfSaved(previous);
+  const open = await store.findOne({where:{openOrderKey:buyer.subject}});
+  if (open) return resultIfSaved(open);
+  if (app.db.dialect.client === 'postgres') await assertLedgerReady(app);
+  const load = topup ? await quoteLiveTopUp(app,buyer,input) : null;
+  const issueQuote = issuer ? await flexPrice(app,issuer.maxFeeCents) : null;
+  if (topup ? !load || load.creditCents !== input.creditCents : !issueQuote || issueQuote.totalCents !== input.quotedCents)
+    throw new errors.ValidationError('Review the updated price.');
+  await checkMainnetReader();
+  const first = await deriveTronAddress(config.xpub,0);
+  const destination = config.treasury;
   return app.db.transaction(async ({trx}) => {
     if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
-    const saved = await store.findOne({where:{reference,customerRef:buyer.subject}});
-    if (saved) {
-      if (saved.productSlug !== input.slug || saved.totalCents !== input.quotedCents)
-        throw new errors.ValidationError('Invoice parameters have changed.');
-      return {reference};
+    const saved = await store.findOne({where:{reference,customerRef:buyer.subject}}) ??
+      await store.findOne({where:{openOrderKey:buyer.subject}});
+    if (saved) return resultIfSaved(saved);
+    let productName: string;
+    if (load) {
+      const target = await store.findOne({ where: { reference: load.cardReference, customerRef: buyer.subject,
+        checkoutKind: paidCheckout, issuerProvider: 'izipay', issuerState: 'issued', paymentState: 'confirmed' }, select: ['productName'] });
+      if (!target) throw new errors.ValidationError('Card unavailable.');
+      productName = target.productName;
+    } else {
+      if (app.db.dialect.client === 'postgres' && await store.findOne({where:{
+        checkoutKind:paidCheckout, customerRef:buyer.subject, issuerState:'issued',
+      },select:['id']})) throw new errors.ValidationError('The pilot card is already issued.');
+      const currentQuote = await flexPrice(app,issuer!.maxFeeCents);
+      if (!currentQuote || currentQuote.totalCents !== issueQuote!.totalCents)
+        throw new errors.ValidationError('Review the updated price.');
+      productName = currentQuote.product.name;
     }
-    if (requiresAml() && !amlConfig()) throw new errors.ValidationError('Live payment pilot unavailable.');
-    const product = await app.db.query('api::card-product.card-product').findOne({
-      where:{slug:input.slug,availability:'available'}});
-    if (!product) throw new errors.ValidationError('Card unavailable.');
-    const issuerProvider = providerForProduct(product.slug);
-    const price = pilotPrice(product, buyer.email);
-    if (price === null) throw new errors.ValidationError('Live payment pilot unavailable.');
-    const totalCents = purchaseCents(price);
-    if (totalCents !== input.quotedCents) throw new errors.ValidationError('Review the updated price.');
-    const xpub = config.xpub;
-    const first = await deriveTronAddress(xpub,0);
-    const destination = config.treasury;
     const pool = await app.db.query(treasury).findOne({where:{
-      active:true, asset:'USDT',network:'TRON', addressSource:'trust_wallet',publicAddress:destination}});
+      active:true,asset:'USDT',network:'TRON',addressSource:'trust_wallet',publicAddress:destination}});
     if (!pool || first.address===destination) throw new errors.ValidationError('Mainnet receiving account is not configured.');
     const latest = await store.findOne({orderBy:{addressIndex:'desc'},select:['addressIndex']});
     const index = (latest?.addressIndex ?? 0) + 1;
-    const { address } = await deriveTronAddress(xpub,index);
+    const { address } = await deriveTronAddress(config.xpub,index);
     if (await app.db.query(treasury).count({where:{publicAddress:address}}) ||
         await app.db.query('api::nile-receiver.nile-receiver').count({where:{address}}))
       throw new errors.ValidationError('Use a dedicated mainnet receiving account.');
-    const history = await transferHistory(address, 0);
-    if (history.overflow || history.ids.size) throw new errors.ValidationError('Receiving address needs review.');
     const now = Date.now();
-    const created=await store.create({data:{documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,receivingAccount:first.address,treasuryAddress:destination,
-      customerRef:buyer.subject,customerEmail:buyer.email,issuerProvider,productSlug:product.slug,productName:product.name,
-      totalCents,openedAt:new Date(now),expiresAt:new Date(now+30*minute),nextCheckAt:new Date(now),
-      ...(requiresAml() ? {amlStatus:'required'} : {}),
-      paymentState:'awaiting',issuerState:'not_requested'}});
-    await recordEvent(app,created.id,'opened');
+    const created = await store.create({data:{
+      documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,
+      receivingAccount:first.address,treasuryAddress:destination,customerRef:buyer.subject,customerEmail:buyer.email,
+      checkoutKind:kind,openOrderKey:buyer.subject,issuerProvider:'izipay',productSlug:flexProduct,productName,
+      ...(load ? { topupCardReference: load.cardReference, topupGrossCents: load.issuerCents, topupCreditCents: load.creditCents }
+        : { issuerFeeLimitCents: issuer!.maxFeeCents }),
+      totalCents:load?.customerCents ?? issueQuote!.totalCents,openedAt:new Date(now),expiresAt:new Date(now+invoiceLife),
+      nextCheckAt:new Date(now),amlStatus:'required',paymentState:'allocating',issuerState:'not_requested',
+    }});
+    await recordEvent(app,created.id,'address_reserved');
     return {reference};
   });
 }
 
 interface PendingDeposit {
   amlStatus?:string;
-  id: number; address: string; paymentState: string; totalCents: number;
-  openedAt: string; expiresAt: string;
+  checkoutKind?:string;
+  reference: string;
+  id:number; address:string; paymentState:string; totalCents:number;
+  openedAt:string; expiresAt:string;
+}
+
+async function prepareAddress(app: Core.Strapi, row: PendingDeposit) {
+  const store = app.db.query(deposits);
+  const now = Date.now();
+  const lease = new Date(now + minute);
+  const where = { id:row.id,paymentState:'allocating' };
+  const claim = await store.updateMany({where:{...where,nextCheckAt:{$lte:new Date(now)}},data:{nextCheckAt:lease}});
+  if (!claim.count) return;
+  const owned = { ...where, nextCheckAt: lease };
+  if (now - Date.parse(row.openedAt) >= abandonedAddressAfter) {
+    await transition(app,row.id,'address_setup_expired',{where:owned,data:{
+      paymentState:'expired',paymentReviewReason:'address_setup_expired',openOrderKey:null,nextCheckAt:null,
+    }});
+    return;
+  }
+  // The address stays private until checked. A spent reservation is never reused.
+  const history = await transferHistory(row.address,0);
+  if (history.overflow || history.ids.size) {
+    await transition(app,row.id,'address_unavailable',{where:owned,data:{
+      paymentState:'review',paymentReviewReason:'address_unavailable',openOrderKey:null,nextCheckAt:null,
+    }});
+    return;
+  }
+  const opened = Date.now();
+  await transition(app,row.id,'opened',{where:owned,data:{
+    paymentState:'awaiting',openedAt:new Date(opened),expiresAt:new Date(opened+invoiceLife),nextCheckAt:new Date(opened),
+  }});
 }
 
 export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
-  if (!process.env.TATUM_API_KEY || !['awaiting','expired'].includes(row.paymentState)) return;
+  if (!process.env.TATUM_API_KEY) return;
+  if (row.paymentState==='allocating') return prepareAddress(app,row);
+  if (!['awaiting','expired'].includes(row.paymentState)) return;
   const store = app.db.query(deposits);
   const now = Date.now();
-  // Claim one check before RPC so that polling tabs and background work can share it.
-  const claim = await store.updateMany({where:{id:row.id,paymentState:row.paymentState,nextCheckAt:{$lte:new Date(now)}},
-    data:{nextCheckAt:new Date(now+(row.paymentState==='expired'?60*minute:minute))}});
+  const isPaid = hasManagedIntake(row.checkoutKind);
+  const expires = Date.parse(row.expiresAt);
+  const lease = new Date(now + (row.paymentState==='expired' ? 60*minute : minute));
+  const original = {id:row.id,paymentState:row.paymentState};
+  const claim = await store.updateMany({where:{...original,nextCheckAt:{$lte:new Date(now)}},data:{nextCheckAt:lease}});
   if (!claim.count) return;
+  const where = { ...original, nextCheckAt: lease };
   const { transfers, overflow } = await mainnetTransfers(row.address,row.openedAt);
   const first = transfers[0];
-  const where = {id:row.id,paymentState:{$in:['awaiting','expired']}};
   if (!first && !overflow) {
-    if (row.paymentState==='awaiting' && Date.parse(row.expiresAt) <= now) await transition(app,row.id,'expired',{where:{...where,paymentState:'awaiting'},data:{paymentState:'expired'}});
+    if (row.paymentState==='awaiting' && expires + (isPaid ? settlementGrace : 0) <= now)
+      await transition(app,row.id,'expired',{where,data:{paymentState:'expired',openOrderKey:null}});
     return;
   }
   const exact = !overflow && transfers.length === 1 && first.units === BigInt(row.totalCents)*10000n &&
-    first.at <= Date.parse(row.expiresAt);
-  const queue = exact ? amlQueue(row,first.at) : {};
-  await transition(app,row.id,exact ? ('amlStatus' in queue ? 'aml_queued' : 'accepted') : 'review',{where,data:{
-    paymentState:exact?'received':'review', issuerState:'not_requested',
-    txId:first?.id, transferIndex:first?.index, receivedUnits: first?.units.toString(),
-    receivedAt:exact?new Date(first.at):null, sweepState:exact?'waiting':null, nextCheckAt:exact?new Date():null,...queue,
-  }},{overflow,transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))});
+    first.at <= expires && (!isPaid || row.paymentState === 'awaiting');
+  const reason = overflow ? 'incomplete_history' : transfers.length !== 1 ? 'multiple_transfers' :
+    first.at > expires || row.paymentState === 'expired' ? 'late_transfer' :
+    first.units < BigInt(row.totalCents)*10000n ? 'underpayment' : 'overpayment';
+  const queue = exact ? amlQueue({amlStatus:isPaid ? 'required' : row.amlStatus},first.at) : {};
+  try {
+    await transition(app,row.id,exact ? ('amlStatus' in queue ? 'aml_queued' : 'accepted') : 'review',{where,data:{
+      paymentState:exact?'received':'review',issuerState:'not_requested',
+      paymentReviewReason:exact?null:reason,txId:first?.id,transferIndex:first?.index,receivedUnits:first?.units.toString(),
+      receivedAt:exact?new Date(first.at):null,sweepState:exact?'waiting':null,nextCheckAt:exact?new Date():null,...queue,
+      ...(isPaid && exact ? {paymentAuditAt:new Date(now+60*minute)} : {}),
+    }},{overflow,transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))},
+    isPaid && exact ? {reference:row.reference,kind:'deposit',id:first.id,index:first.index} : undefined);
+  } catch (error) {
+    if (!(error instanceof TransferAlreadyAllocated)) throw error;
+    await transition(app,row.id,'receipt_conflict',{where,data:{
+      paymentState:'review',paymentReviewReason:'receipt_conflict',nextCheckAt:null,
+    }});
+  }
+}
+
+export function purchaseState(row: {
+  checkoutKind?: string; paymentState:string; issuerState:string; amlStatus?:string;
+  sweepState?:string; expiresAt:string; refundedAt?:string; issuerReviewReason?:string;
+}) {
+  if (row.refundedAt) return 'refunded';
+  if (!hasManagedIntake(row.checkoutKind)) return row.paymentState === 'confirmed' ? 'payment_received' : row.paymentState;
+  if (row.paymentState === 'confirmed' && row.checkoutKind === paidTopUp) {
+    if (row.issuerState === 'funded') return 'topup_credited';
+    return row.issuerState === 'issuer_review' ? 'topup_review' : 'topup_pending';
+  }
+  if (row.paymentState === 'confirmed')
+    return row.issuerReviewReason === 'missing_payment_evidence' ? 'issuer_review' :
+      row.issuerState === 'not_requested' ? 'issuer_pending' : row.issuerState;
+  if (row.paymentState === 'received')
+    return row.amlStatus === 'clear' ? 'treasury_pending' : 'aml_pending';
+  if (row.paymentState === 'awaiting' && Date.parse(row.expiresAt) <= Date.now()) return 'checking';
+  return row.paymentState;
 }
 
 export async function recentLiveDeposits(app: Core.Strapi, buyer: Buyer) {
-  return app.db.query(deposits).findMany({where:{customerRef:buyer.subject}, orderBy:{id:'desc'},limit:10,
-    select:['reference','productName','totalCents','paymentState','issuerState']});
+  const rows = await app.db.query(deposits).findMany({where:{customerRef:buyer.subject},orderBy:{id:'desc'},limit:10,
+    select:['reference','productSlug','productName','totalCents','paymentState','issuerState','checkoutKind','amlStatus','expiresAt','refundedAt','issuerReviewReason']});
+  return rows.map(({checkoutKind,amlStatus,expiresAt,refundedAt,issuerReviewReason,...row})=>({
+    ...row,purpose:checkoutKind === paidTopUp ? 'topup' : 'issue',state:purchaseState({...row,checkoutKind,amlStatus,expiresAt,refundedAt,issuerReviewReason}),
+  }));
 }
 
 export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: string) {
-  const where = {reference,customerRef:buyer.subject};
-  const store = app.db.query(deposits);
-  const row = await store.findOne({where});
+  const where = { reference,customerRef:buyer.subject };
+  const row = await app.db.query(deposits).findOne({ where });
   if (!row) return null;
-  await checkLiveDeposit(app,row).catch(() => app.log.warn('Mainnet payment verification deferred.'));
-  const current = await store.findOne({where});
-  const accepted=acceptedReceipt(app,current);
-  const activation = accepted && await app.db.query(activationUid).findOne({where:{reference, customerRef:buyer.subject}});
-  const state = accepted ? activation ? 'simulated_active' :
-    ['not_requested','issuer_pending'].includes(current.issuerState) ? 'payment_received' : current.issuerState :
-    current.paymentState==='received' && ['queued','checking','pending'].includes(current.amlStatus) ? 'received' :
-    ['received','confirmed'].includes(current.paymentState) ? 'review' :
-    current.paymentState === 'awaiting' && Date.parse(current.expiresAt)<=Date.now() ? 'expired' : current.paymentState;
-  return {reference,mode:'tron_mainnet',state,totalCents:current.totalCents,productName:current.productName,
-    quantity:1, network:'TRON',asset:'USDT',expiresAt:current.expiresAt,
-    address:state==='awaiting'?current.address:null, qr:state==='awaiting'?invoiceQr(current.address):undefined};
+  let state = purchaseState(row);
+  if (!hasManagedIntake(row.checkoutKind) && acceptedReceipt(app,row)) {
+    const activation = await app.db.query(activationUid).findOne({where:{reference,customerRef:buyer.subject}});
+    state = activation ? 'simulated_active' : 'payment_received';
+  }
+  const showAddress = state === 'awaiting' && hasManagedIntake(row.checkoutKind);
+  return {reference,mode:'tron_mainnet',state,totalCents:row.totalCents,productName:row.productName,
+    ...(row.checkoutKind === paidTopUp ? { purpose:'topup', cardReference:row.topupCardReference, creditCents:row.topupCreditCents } : {}),
+    quantity:1,network:'TRON',asset:'USDT',expiresAt:row.expiresAt,reviewReason:row.paymentReviewReason,
+    address:showAddress?row.address:null,qr:showAddress?invoiceQr(row.address):undefined};
 }
 
 export function registerLiveDeposits(app: Core.Strapi) {
   app.documents.use(async (ctx,next) => {
-    if ((ctx.uid === events || ctx.uid === deposits || ctx.uid === activationUid) && !['findOne','findFirst','findMany','count'].includes(ctx.action))
+    if ([events,deposits,activationUid,transferClaims,'api::flex-pilot-card.flex-pilot-card'].some(uid=>ctx.uid===uid) &&
+        !['findOne','findFirst','findMany','count'].includes(ctx.action))
       throw new errors.ValidationError('Live deposit records are maintained by the payment service.');
     return next();
   });
 }
 
-export async function reconcileLiveDeposits(app: Core.Strapi) {
-  if (process.env.TATUM_API_KEY) {
-    const due = await app.db.query(deposits).findMany({where:{
-      paymentState:{$in:['awaiting','expired']},nextCheckAt:{$lte:new Date()}},orderBy:{nextCheckAt:'asc'},limit:8});
-    const received = await app.db.query(deposits).findMany({where:{paymentState:'received',nextCheckAt:{$lte:new Date()}},orderBy:{nextCheckAt:'asc'},limit:8});
-    for (const row of received) {
-      if (row.amlStatus != null && row.amlStatus !== 'clear') {
-        await screenDeposit(app,row).catch(()=>app.log.warn('AML screening deferred.'));
-      } else {
-        await reconcileTreasury(app,row).catch(()=>app.log.warn('Mainnet collection deferred.'));
+async function checkAdditionalPayments(app: Core.Strapi) {
+  const store = app.db.query(deposits);
+  const now = new Date();
+  const rows = await store.findMany({where:{
+    checkoutKind:{$in:[...managedIntake]},paymentState:{$in:['received','confirmed']},paymentAuditAt:{$lte:now},
+  },orderBy:{paymentAuditAt:'asc'},limit:2});
+  for (const row of rows) {
+    try {
+      const next = new Date(now.getTime() + 60*minute);
+      const where = { id:row.id,paymentAuditAt:{$lte:now} };
+      if (!(await store.updateMany({where,data:{paymentAuditAt:next}})).count) continue;
+      const { transfers, overflow } = await mainnetTransfers(row.address,row.openedAt);
+      const additional = transfers.filter(t=>t.id!==row.txId || t.index!==row.transferIndex);
+      if (overflow || additional.length) {
+        await transition(app,row.id,'additional_payment_review',{
+          where:{id:row.id,paymentAuditAt:next},data:{additionalPaymentReview:true,paymentAuditAt:null},
+        },{overflow,transfers:additional.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))});
+      } else if (now.getTime()-Date.parse(row.openedAt)>7*24*60*minute) {
+        await store.updateMany({where:{id:row.id,paymentAuditAt:next},data:{paymentAuditAt:null}});
       }
+    } catch {
+      app.log.warn('Additional TRON transfer reconciliation deferred.');
     }
-    for (const row of due) await checkLiveDeposit(app,row).catch(()=>app.log.warn('Mainnet payment verification deferred.'));
-    await relayLiveNotices(app).catch(()=>app.log.warn('Card payment email relay deferred.'));
   }
+}
+
+export async function reconcileLiveDeposits(app: Core.Strapi) {
+  if (!process.env.TATUM_API_KEY) return;
+  const store = app.db.query(deposits);
+  const nextCheckAt = {$lte:new Date()};
+  const orderBy = [{nextCheckAt:'asc' as const},{id:'asc' as const}];
+  const [unpaid,expired,received] = await Promise.all([
+    store.findMany({where:{paymentState:{$in:['allocating','awaiting']},nextCheckAt},orderBy,limit:8}),
+    store.findMany({where:{paymentState:'expired',nextCheckAt},orderBy,limit:2}),
+    store.findMany({where:{paymentState:'received',nextCheckAt},orderBy,limit:8}),
+  ]);
+  for (const row of received) {
+    if (hasManagedIntake(row.checkoutKind) ? row.amlStatus !== 'clear' : row.amlStatus != null && row.amlStatus !== 'clear') {
+      await screenDeposit(app,row).catch(()=>app.log.warn('AML screening deferred.'));
+    } else {
+      await reconcileTreasury(app,row).catch(()=>app.log.warn('Mainnet collection deferred.'));
+    }
+  }
+  for (const row of [...unpaid,...expired])
+    await checkLiveDeposit(app,row).catch(()=>app.log.warn('Mainnet payment verification deferred.'));
+  await reconcileLiveCardTopUps(app).catch(()=>app.log.warn('Card top-up reconciliation deferred.'));
+  await reconcilePaidCards(app).catch(()=>app.log.warn('Paid card issuance reconciliation deferred.'));
+  await checkAdditionalPayments(app).catch(()=>app.log.warn('Additional TRON transfer queue unavailable.'));
+  await relayLiveNotices(app).catch(()=>app.log.warn('Card payment email relay deferred.'));
 }
