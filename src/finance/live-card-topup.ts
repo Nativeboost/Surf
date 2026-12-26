@@ -72,7 +72,7 @@ export async function quoteLiveTopUp(app: Core.Strapi, buyer: Buyer, input: Reco
     izipayPaidTopUp().terms(card).catch(() => null), listTopUpTariffs(app, false),
   ]);
   const tariff = tariffs.find(row => row.purpose === (business ? 'apple_google_top_up_v1' : 'virtual_top_up_v1'));
-  if (!terms || !tariff) throw invalid();
+  if (!terms || !tariff || (business && tariff.retailBps !== 350)) throw invalid();
   const amount = liveTopUpAmounts(grossCents, tariff.retailBps, terms.bps, terms.networkCents);
   if (!amount || terms.liquidityCents < amount.issuerCents) throw invalid();
   return { ...amount, cardReference };

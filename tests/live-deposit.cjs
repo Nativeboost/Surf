@@ -81,6 +81,7 @@ module.exports=async function testIntake(app) {
     let showIssuerCard = false, failedOrder, failAt, refundId;
     let topupPosts = 0, dropTopupResponse = false, topupOrder;
     let fixtureCardCents = initialBalance, businessCost = 6;
+    let liquidity = 59, networkFee = 0.10, priorCard = null;
     let fixtureObservation = Date.now();
     const fundingReceipts = new Map();
     const isoUtc = time => new Date(time).toISOString().slice(0,19).replace('T',' ');
@@ -92,7 +93,7 @@ module.exports=async function testIntake(app) {
         const path = new URL(url).pathname;
         assert.equal(init.headers.Authorization,'Bearer izpk_live_fixture');
         if (path.endsWith('/balance')) return Response.json({success:true,data:{
-          account_balance:{balance_usd:59},pricing:{mastercard_issue_usd:businessCost,mastercard_topup_commission_pct:2,visa_issue_usd:3,visa_topup_commission_pct:1.5,topup_network_fee_by_network:{trc20:0.1}},limits:{max_cards_per_day:50,cards_used_today:0},
+          account_balance:{balance_usd:liquidity},pricing:{mastercard_issue_usd:businessCost,mastercard_topup_commission_pct:2,visa_issue_usd:3,visa_topup_commission_pct:1.5,topup_network_fee_by_network:{trc20:networkFee}},limits:{max_cards_per_day:50,cards_used_today:0},
         }});
         if (path === '/api/v1/cards/'+issuedId+'/topup') {
           assert.equal(init.headers['X-Idempotency-Key'],topupOrder.reference);
@@ -127,6 +128,10 @@ module.exports=async function testIntake(app) {
           assert.equal(body.client_card_ref,issuedReference);
           if (postCount===1) throw Error('Fixture timed out after accepting the request');
           return Response.json({success:true,data:{card_id:issuedId,duplicate:true}});
+        }
+        if (business && path.endsWith('/cards') && !issuedReference) {
+          const cards = priorCard ? [priorCard] : [];
+          return Response.json({success:true,data:{page:1,total_pages:1,total:cards.length,cards}});
         }
         if (path.endsWith('/cards')) return Response.json({success:true,data:{cards:showIssuerCard ? [{
           card_id:issuedId,client_card_ref:issuedReference,cardholder_email:owner.email,
@@ -220,6 +225,19 @@ module.exports=async function testIntake(app) {
       await protectPaidOrderStates(app);
       await assert.rejects(accountInvoices(app,owner,'live-tron',input)); // Provider fee over ceiling
       businessCost=3;
+      liquidity=27.70; // One cent short of provider issue + load.
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      liquidity=59;
+      networkFee=1;
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      networkFee=0.10;
+      priorCard={card_id:'card_unlinked',cardholder_email:owner.email.toUpperCase(),issue_status:'paid_pending_issue'};
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      priorCard={...priorCard,issue_status:'issued',last4:'1111'};
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      priorCard=null;
+      assert.equal(postCount,0);
+      console.log('PASS: no invoice or issue when liquidity, fees or existing IZIPAY orders block the Business pilot');
       await assert.rejects(accountInvoices(app,owner,'live-tron',flex));
       await assert.rejects(accountInvoices(app,other,'live-tron',input));
       await assert.rejects(accountInvoices(app,{...owner,email:other.email},'live-tron',input));

@@ -13,10 +13,11 @@ import { reconcileTreasury } from './tron-collection';
 import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
 import { izipayPaidCard } from './issuers/izipay';
-import { businessProduct, liveOnly, pilotIssueCents, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp } from './paid-card-policy';
+import { businessProduct, liveOnly, pilotIssueCents, pilotLoadCents, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp } from './paid-card-policy';
 import { reconcilePaidCards } from './paid-card-issuance';
 import { assertLedgerReady } from './customer-ledger';
-import { canOfferLiveTopUp, quoteLiveTopUp, reconcileLiveCardTopUps } from './live-card-topup';
+import { listTopUpTariffs } from './top-up-settings';
+import { liveTopUpAmounts, canOfferLiveTopUp, quoteLiveTopUp, reconcileLiveCardTopUps } from './live-card-topup';
 
 const treasury = 'api::treasury-wallet.treasury-wallet';
 const catalog = 'api::card-product.card-product';
@@ -55,8 +56,14 @@ export async function businessPilotPrice(app: Core.Strapi, buyer: Buyer) {
   if (existing || await app.db.query('api::flex-pilot-card.flex-pilot-card').findOne({
     where: { ownerSubject: buyer.subject }, select: ['id'],
   })) return null;
-  return await izipayPaidCard(businessProduct).canIssue(Math.min(pilotIssueCents, config.maxFeeCents)).catch(() => false)
-    ? pilotIssueCents / 100 : null;
+  // Check the full pilot before asking for the first deposit. Requote the actual card before funding.
+  const tariff = (await listTopUpTariffs(app, false)).find(t => t.purpose === 'apple_google_top_up_v1');
+  if (!tariff || tariff.retailBps !== 350) return null;
+  const offer = await izipayPaidCard(businessProduct)
+    .businessOffer(buyer.email, Math.min(pilotIssueCents, config.maxFeeCents)).catch(() => null);
+  if (!offer) return null;
+  const load = liveTopUpAmounts(pilotLoadCents, tariff.retailBps, offer.bps, offer.networkCents);
+  return load && offer.liquidityCents >= offer.issueCents + load.issuerCents ? pilotIssueCents / 100 : null;
 }
 
 export async function createLiveDeposit(
