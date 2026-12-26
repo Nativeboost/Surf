@@ -723,6 +723,25 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
             go((Link ? addMoney : shop)+'?funded='+encodeURIComponent(saved.reference));
           },F.confirm || clsBtn,readOnlyFunding || !valid || cents<=fee))));
   }
+  // Use the signed-in catalog for display during a rolling CMS update.
+  // A list price is never accepted as a live quote.
+  function pendingPrice(product) {
+    if (!account?.liveOnly || !product) return null;
+    if (product.slug === 'apple-google-pay') return account.businessInvitation?.priceUsd;
+    if (product.slug !== 'virtual-card') return null;
+    if (account.pendingFlexPriceUsd != null) return account.pendingFlexPriceUsd;
+    const listed = account.businessInvitation && account.catalog.some(p=>p.slug==='apple-google-pay');
+    const price = Number(product.priceUsd);
+    return listed && Number.isFinite(price) && price > 0 ? price : null;
+  }
+  const checkPrices = portfolio?.refetch;
+  React.useEffect(() => {
+    if (!checkPrices || !buy || invoiceId || !account?.liveOnly || page !== 'cards') return;
+    const refresh = () => { if (!document.hidden) checkPrices(); };
+    refresh();
+    document.addEventListener('visibilitychange',refresh);
+    return () => document.removeEventListener('visibilitychange',refresh);
+  }, [buy, invoiceId, page, account?.liveOnly, checkPrices]);
   function checkout() {
     if (invoiceId && !invoice) return h('p',{role:'status'},'Loading invoice…');
     const product = account.catalog.find(p=>p.slug===buy);
@@ -736,17 +755,9 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const flex = buy === 'virtual-card';
     const offer = flex ? account.paidFlexPriceUsd : buy === 'apple-google-pay' && account.liveOnly ? account.paidBusinessPriceUsd : null;
     const paidPlan = offer != null;
-    const preview = flex ? account.pendingFlexPriceUsd : buy === 'apple-google-pay' ? account.businessInvitation?.priceUsd : null;
-    if (!invoiceId && !paidPlan && account.liveOnly && !sandbox && quantity === 1 && Number.isFinite(preview) && preview > 0) {
-      return h(React.Fragment,null,header('Review your order'),
-        h('div',{className:C.grid},
-          summary(product,'1 card','One-time fee','$'+currency(Math.round(preview*100)),null,
-            link('Back to cards',shop,C.backBtn)),
-          area('Payment',h('p',{role:'status',className:C.methodCard__sub},
-            portfolio?.isFetching ? 'Checking availability…' : 'Payments are temporarily unavailable. No invoice has been created.'),
-            act('Retry checkout',retry,clsBtn,portfolio?.isFetching))));
-    }
-    if (!sandbox && (invoiceId ? invoice.mode !== 'tron_mainnet' : !paidPlan))
+    const preview = pendingPrice(product);
+    const pending = !invoiceId && !paidPlan && !sandbox && quantity === 1 && Number.isFinite(preview) && preview > 0;
+    if (!sandbox && (invoiceId ? invoice.mode !== 'tron_mainnet' : !paidPlan && !pending))
       return h(React.Fragment,null,header('Checkout unavailable'),
         h('p',{role:'status'},'Payments are not available for this order. No transfer is required.'),
         link('Back to cards',shop,C.backBtn));
@@ -763,8 +774,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const paid = paidPlan && quantity === 1 && Number.isSafeInteger(liveCents) && liveCents > 0;
     if (!invoiceId && paidPlan && !paid) return h(React.Fragment,null,
       header('Card unavailable'),link('Back to cards',shop,C.backBtn));
-    const mainnet = {id:'live-tron',asset:'USDT',network:'TRON mainnet · TRC-20',badge:currency(invoice?.totalCents ?? liveCents)+' USDT',color:'#26a17b',symbol:'₮'};
+    const displayCents = pending ? Math.round(preview*100) : liveCents;
+    const mainnet = {id:'live-tron',asset:'USDT',network:'TRON mainnet · TRC-20',badge:currency(invoice?.totalCents ?? displayCents)+' USDT',color:'#26a17b',symbol:'₮'};
     const receive = async mode => {
+      if (pending || (mode === 'live-tron' && !paid)) return;
       const d=await submitOnce(mode,{slug:buy,quantity,...(mode==='live-tron'?{quotedCents:liveCents}:{})});
       if (mode === 'live-tron') onAccountChanged?.();
       go(shop+'?invoice='+encodeURIComponent(d.reference));
@@ -774,7 +787,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       method.network==='Polygon' ? {...method,network:'Arbitrum One'} : method);
     function methodTile(method, selected = false) {
       const mode=method.id==='live-tron'?'live-tron':method.id==='simulation'?'create':method.id==='usdt-trc20'?'nile':null;
-      const attrs=selected ? {} : {type:'button',disabled:busy || !mode,onClick:()=>run(()=>receive(mode)),title:mode?undefined:'Unavailable in sandbox'};
+      const attrs=selected ? {} : {type:'button',disabled:busy || !mode || pending,onClick:pending ? undefined : ()=>run(()=>receive(mode)),title:mode?undefined:'Unavailable in sandbox'};
       return h(selected?'div':'button',{...attrs,key:method.id,className:C.networkBtn+(selected?' '+C['networkBtn--selected']:'')},
         h('span',{className:C.networkBtn__left},h('span',{className:C.coinBadge,style:{background:method.color}},method.symbol),
           h('span',null,h('span',{className:C.networkBtn__asset},method.asset,method.badge && h('span',{className:C.lowFees},method.badge)),
@@ -785,8 +798,9 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     let body;
     if (!invoice) body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
       h('h2',{className:C.methodCard__title},'Choose payment method'),
-      h('p',{className:C.methodCard__sub},'Choose the asset and network for your invoice.'),
-      h('div',{className:C.networkGrid},(paid?[mainnet]:[simulation,...methods]).map(m=>methodTile(m))),
+      h('p',{className:C.methodCard__sub},paid || pending ? planFor(product).title+' · 1 card' : 'Choose the asset and network for your invoice.'),
+      h('div',{className:C.networkGrid},(paid || pending ? [mainnet] : [simulation,...methods]).map(m=>methodTile(m))),
+      pending ? h('p',{className:C.infoBanner,role:'status'},portfolio?.isFetching ? 'Checking availability…' : 'USDT payments are temporarily unavailable.') :
       h('p',{className:C.infoBanner},paid ? 'Send USDT on TRON. We issue your card after payment verification and settlement.' : 'Use simulated USDT or test USDT on TRON Nile. Your card activates after payment confirmation.'));
     else {
       const state = invoice.state;
@@ -814,8 +828,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
       h('p',{className:C.subtitle},invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : 'Choose the asset and network you’ll pay with.'),
       h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!complete),' — ',step('03 Done',complete))),
-      h('div',{className:C.grid},mobile && body,summary(invoice ?? product,topupInvoice ? 'Card top-up' : units+(units===1?' card':' cards'),topupInvoice ? 'Payment amount' : live || (!invoice && paid) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && paid ? liveCents : total),
-        topupInvoice ? 'The issuer credits your card after Surf verifies and receives the payment.' : live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
+      h('div',{className:C.grid,'data-payment':!invoice && (paid || pending) || undefined},mobile && body,summary(invoice ?? product,topupInvoice ? 'Card top-up' : units+(units===1?' card':' cards'),topupInvoice ? 'Payment amount' : live || (!invoice && (paid || pending)) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && (paid || pending) ? displayCents : total),
+        pending ? null : topupInvoice ? 'The issuer credits your card after Surf verifies and receives the payment.' : live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
   }
   const fundingNotice = query.has('funded') && account?.lastFundingReference===query.get('funded') &&
     h('div',{className:H.receiptNotice,role:'status'},
@@ -830,8 +844,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       const price = business ? account.paidBusinessPriceUsd : account.paidFlexPriceUsd;
       if (sandbox && price == null) return product;
       // Prices shown while setup is pending must never become checkout quotes.
-      const display = business ? invitation?.priceUsd :
-        account.liveOnly && product.slug === 'virtual-card' ? account.pendingFlexPriceUsd : null;
+      const display = pendingPrice(product);
       return {...product, priceUsd:price ?? display ?? null, singleCardOrder:true,
         reviewOnly:price == null && display != null, liveUnavailable:price == null && display == null};
     });

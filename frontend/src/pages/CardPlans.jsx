@@ -33,7 +33,7 @@ function planCaption(card, loading, browseOnly) {
 }
 
 function checkoutLabel(card, fallback) {
-  if (card.reviewOnly) return 'Review order →'
+  if (card.reviewOnly) return 'Continue →'
   return card.id === 'wallet' && card.singleCardOrder && card.priceUsd != null
     ? 'Continue to pay ' + usd.format(card.priceUsd) + ' →'
     : fallback
@@ -61,7 +61,9 @@ export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
   // A catalog without an account quote is still useful for comparing plans.
   // Never use the public list price as a payment amount.
   const browseOnly = Boolean(catalog) && !plans.some(available)
-  const selected = plans.find(card => card.id === selectedId && (browseOnly || available(card))) || plans.find(available)
+  const showPhysical = plans.some(card => card.singleCardOrder && available(card))
+  const canView = card => browseOnly || available(card) || (showPhysical && card.id === 'physical')
+  const selected = plans.find(card => card.id === selectedId && canView(card)) || plans.find(available)
   const updateQty = (id, delta) => {
     setQuantities((prev) => ({ ...prev, [id]: Math.max(1, Math.min(100, prev[id] + delta)) }))
   }
@@ -81,7 +83,7 @@ export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
           {plans.map(card => (
             <label key={card.id} className={styles.planChoice}>
               <input type="radio" name="card-plan" checked={selected?.id === card.id}
-                disabled={!browseOnly && !available(card)} onChange={() => setSelectedId(card.id)} />
+                disabled={!canView(card)} onChange={() => setSelectedId(card.id)} />
               <span>{card.id === 'physical' ? <>Physical<span className={styles.srOnly}> Crypto Card</span></> : card.title}</span>
               <small>{planCaption(card, !catalog && !onPreviewBuy, browseOnly)}</small>
             </label>
@@ -101,7 +103,10 @@ export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
               <PlanBenefits card={selected} compact />
             </details>
           </div>
-          {!browseOnly && <div className={styles.selectionTotal}>
+          {!browseOnly && selected.id === 'physical' && <div className={styles.selectionTotal}>
+            <span>Coming soon</span><strong>{usd.format(selected.priceUsd)}</strong>
+          </div>}
+          {!browseOnly && available(selected) && <div className={styles.selectionTotal}>
             {selected.singleCardOrder ? <span>Quantity · 1</span> : <label>Quantity <select value={quantity(selected)} onChange={event => setQuantities({...quantities, [selected.id]: Number(event.target.value)})}>
               {Array.from({length: 100}, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
             </select></label>}
