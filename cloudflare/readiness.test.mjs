@@ -71,3 +71,53 @@ test('the scheduled invocation emits a filtered RPC result, never a raw error or
   assert.deepEqual(messages.map(msg=>JSON.parse(msg.slice('Surf issuer readiness '.length))),
     [flags,{unavailable:true},{unavailable:true}])
 })
+
+test('issuer-only fallback limits requests, separates partial reads from CMS matches and redacts errors', async t => {
+  const { createHmac } = await import('node:crypto')
+  const { issuerSummary } = await import('./issuer-summary.mjs')
+  const { reportPilot } = await import('./readiness.mjs')
+  const env = {IZIPAY_FLEX_PILOT_KEY:'izpk_live_fixture',IZIPAY_FLEX_PILOT_SIGNING_SECRET:'sign-fixture',
+    SURF_FLEX_PILOT_EMAIL:'prior@example.invalid', SURF_BUSINESS_PILOT_EMAIL:'owner@example.invalid'}
+  const now=Date.now()
+  const setting=Math.floor(now/1000+300)+':1234:800:200:150'
+  const paths=[]
+  const account = {pricing:{mastercard_issue_usd:8, mastercard_topup_commission_pct:2,
+    topup_network_fee_by_network:{trc20:1.5}},limits:{max_cards_per_day:2,cards_used_today:1},account_balance:{balance_usd:9}}
+  const list = {page:1,total_pages:1,total:1,cards:[{card_id:'card_private',last4:'1234',issue_status:'issued',
+    payment_status:'paid',is_frozen:false,brand:'mastercard',cardholder_email:'PRIOR@example.invalid'}]}
+  let status=200
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    const path=url.slice('https://izipay.me'.length)
+    paths.push([url,init.method,init.redirect,init.headers["X-Signature"]===createHmac('sha256','sign-fixture')
+      .update([init.headers['X-Timestamp'],'GET',path,''].join('\n')).digest('hex')])
+    if(status===403) return Response.json({error:{code:"ACCOUNT_RESTRICTED",message:'private'}},{status})
+    if(status===500) throw Error('private')
+    return Response.json({success:true,data:path.endsWith('balance')?account:list})
+  })
+  await assert.rejects(issuerSummary(env,setting,now+310000))
+  await issuerSummary({...env,IZIPAY_FLEX_PILOT_KEY:'izpk_test_bad'},setting)
+  await issuerSummary({...env,IZIPAY_FLEX_PILOT_SIGNING_SECRET:''},setting)
+  assert.equal(paths.length,0)
+  const ok=await issuerSummary(env,setting)
+  assert.deepEqual(paths,[
+    ['https://izipay.me/api/v1/balance','GET','error',true],
+    ['https://izipay.me/api/v1/cards?limit=100&page=1','GET','error',true],
+  ])
+  for (const key of ['cmsUnavailable','priceMatch','topUpMatch','balanceRead','cardListRead','noIssuerDuplicate',
+    'priorEmailMatch','suffixActive','issueFunds','issueQuota']) assert.equal(ok[key],true)
+  const output=[]
+  await reportPilot(async()=>({...ok,private:'private',priorLinked:true}),line=>output.push(line))
+  assert.deepEqual(JSON.parse(output[0].slice('Surf issuer readiness '.length)),ok)
+  list.total=2
+  const partial=await issuerSummary(env,setting)
+  assert.equal(partial.noIssuerDuplicate,false)
+  assert.equal(partial.priorEmailMatch,false)
+  status=403
+  const restricted=await issuerSummary(env,setting)
+  assert.equal(restricted.restricted,true)
+  assert.equal(restricted.forbidden,true)
+  assert.equal(paths.length,5)
+  status=500
+  assert.equal((await issuerSummary(env,setting)).transportFailure,true)
+  assert.equal(paths.length,6)
+})

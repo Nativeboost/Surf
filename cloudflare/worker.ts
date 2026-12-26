@@ -8,6 +8,7 @@ import { riskSandbox } from '../src/finance/risk-sandbox';
  *
  * A separate Cron Trigger wakes the Nile monitor while invoices are outstanding.
  */
+import { issuerSummary } from "./issuer-summary.mjs";
 import { probePilot, probeRelease, reportPilot } from "./readiness.mjs";
 import { Container } from "@cloudflare/containers";
 import { env } from "cloudflare:workers";
@@ -27,7 +28,7 @@ export class SurfStrapi extends Container {
   }
 
   async checkPilot(setting: string) {
-    return probePilot(this.ctx.storage, setting, async () => {
+    const result = await probePilot(this.ctx.storage, setting, async () => {
       const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_JWT_SECRET), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
       const mac = await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("surf-izipay-readiness-v2/" + setting));
       const auth = Array.from(new Uint8Array(mac), b => b.toString(16).padStart(2,"0")).join("");
@@ -37,6 +38,8 @@ export class SurfStrapi extends Container {
       if (response.status !== 200) throw Error();
       return response.json();
     });
+    if (result?.unavailable) return issuerSummary(env, setting);
+    return result;
   }
 
   async runLiveDeposits(): Promise<void> {
