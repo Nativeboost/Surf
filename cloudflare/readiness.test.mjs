@@ -100,8 +100,8 @@ test('issuer-only fallback limits requests, separates partial reads from CMS mat
   assert.equal(paths.length,0)
   const ok=await issuerSummary(env,setting)
   assert.deepEqual(paths,[
-    ['https://izipay.me/api/v1/balance','GET','error',true],
-    ['https://izipay.me/api/v1/cards?limit=100&page=1','GET','error',true],
+    ['https://izipay.me/api/v1/balance','GET','manual',true],
+    ['https://izipay.me/api/v1/cards?limit=100&page=1','GET','manual',true],
   ])
   for (const key of ['cmsUnavailable','priceMatch','topUpMatch','balanceRead','cardListRead','noIssuerDuplicate',
     'priorEmailMatch','suffixActive','issueFunds','issueQuota']) assert.equal(ok[key],true)

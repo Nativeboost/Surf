@@ -62,6 +62,7 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   for (const {url,init} of calls) {
     assert.ok(['https://izipay.me/api/v1/balance','https://izipay.me/api/v1/cards?limit=100&page=1'].includes(url));
     assert.equal(init.method,'GET');
+    assert.equal(init.headers['User-Agent'],'SurfCards-IZIPAY/1.0');
     assert.equal(init.redirect,'error');
     assert.equal(init.headers.Authorization,'Bearer izpk_live_fixture');
     assert.match(init.headers['X-Signature'],/^[0-9a-f]{64}$/);
