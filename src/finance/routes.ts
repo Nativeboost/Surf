@@ -1,4 +1,5 @@
 import { riskSandbox } from './risk-sandbox';
+import { scorechainCoverage, scorechainPolicy } from './scorechain';
 import { protectIssuerEvents, webhookRoutes } from './issuers/webhooks';
 import { protectPlans } from './issuers/management';
 import { journalStatus, protectJournal } from './issuers/journal';
@@ -48,6 +49,14 @@ export function registerFinance(strapi: Core.Strapi) {
   strapi.server.routes({
     type: 'admin',
     routes: [
+      {
+        method:'POST', path:'/surf-finance/scorechain-coverage', info:{type:'admin'},
+        config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body = {policy:scorechainPolicy(), coverage:await scorechainCoverage()};
+        },
+      },
       {
         method:'POST', path:'/surf-finance/risk-sandbox', info:{type:'admin'},
         config:{policies:['admin::isAuthenticatedAdmin']},

@@ -37,6 +37,13 @@ module.exports = async ({ app, base, original, post }) => {
   const login = await post('/admin/login', credentials);
   assert.equal(login.status, 200);
   const editor = { authorization: 'Bearer ' + (await login.json()).data.token };
+  const coverage = '/surf-finance/scorechain-coverage';
+  assert.equal((await post(coverage, {})).status, 401);
+  assert.equal((await post(coverage, {}, editor)).status, 403);
+  const check = await post(coverage, {}, headers);
+  assert.equal(check.status, 200);
+  assert.match(check.headers.get('cache-control'), /no-store/);
+  assert.deepEqual(await check.json(), {policy:{state:'off',minimum:null},coverage:'missing_key'});
   await require('./issuer-webhooks.cjs')({ app, base, original, post, headers, editor });
   const plans = '/surf-finance/issuer-plans';
   assert.equal((await original(base + plans, { headers: editor })).status, 403);

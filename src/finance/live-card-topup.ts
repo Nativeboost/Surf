@@ -2,6 +2,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import type { Buyer } from '../customer/invoice';
 import { amlConfig } from './amlbot';
+import { scorechainPolicy } from './scorechain';
 import { assertLedgerReady, ledgerEnabled, markIssuerBalanceForRefresh } from './customer-ledger';
 import { izipayPaidTopUp } from './issuers/izipay';
 import { cardRoute } from './issuers/registry';
@@ -20,7 +21,7 @@ const invalid = () => new errors.ValidationError('Live top-up unavailable. Check
 
 export function canOfferLiveTopUp(app: Core.Strapi, buyer: Buyer) {
   const config = liveTopUpConfig(app);
-  return Boolean(config && pilotCheckoutFor(app, buyer) &&
+  return Boolean(config && scorechainPolicy().state !== 'incomplete' && pilotCheckoutFor(app, buyer) &&
     (pilotProduct(app, buyer) !== businessProduct || config.maxCents >= pilotLoadCents) &&
     process.env.TATUM_API_KEY?.trim() && amlConfig() && paidWebhookSecret());
 }

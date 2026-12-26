@@ -1,5 +1,6 @@
 import type { Core } from '@strapi/strapi';
 import { amlConfig, amlCleared, type ScreenedPayment } from './amlbot';
+import { scorechainPolicy } from './scorechain';
 import { transferClaims, transferKey, txHash } from './payment-events';
 import { ledgerEnabled, ledgerSchema } from './customer-ledger';
 import { emailIdentity } from '../customer/email-code';
@@ -85,6 +86,7 @@ export function issuanceConfig() {
 }
 
 export function paidCheckoutConfig() {
+  if (scorechainPolicy().state === 'incomplete') return null;
   return process.env.TATUM_API_KEY?.trim() && amlConfig() && paidWebhookSecret() ? issuanceConfig() : null;
 }
 

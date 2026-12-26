@@ -9,3 +9,5 @@ For a separate test CMS Worker only, add the service binding below to its isolat
     ]
 
 Tatum confirmation and AMLBot 12% are fixtures. The listed-address scenario always stays held, including an unexpected negative or missing response. Only a positive signal passes the control. No database writes, automatic checks, refunds or treasury actions. Run node --test tests/risk-sandbox.cjs after the backend build. This test covers the clearance gate, not live settlement.
+
+The [commercial Scorechain integration](scorechain-live.md) is separate from this sandbox and never uses this RPC.
