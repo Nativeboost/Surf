@@ -159,6 +159,8 @@
   cursor: pointer;
 }
 
+.networkBtn:only-child { grid-column: 1 / -1; }
+.networkBtn:disabled { cursor: default; }
 .networkBtn--selected {
   border-color: #6c53f5;
 }
@@ -649,6 +651,16 @@
   .continuePlan:hover { background: #543dd9; }
   .continuePlan:disabled { opacity: .55; cursor: default; }
   .methodCard, .summaryCard { padding: 16px; min-width: 0; }
+  .grid[data-payment] { gap: 14px; }
+  .grid[data-payment] .summaryCard { display: grid; grid-template-columns: minmax(82px, 34%) 1fr; column-gap: 14px; }
+  .grid[data-payment] .summaryCard__visual { grid-row: span 2; padding: 0; margin: 0; background: none; }
+  .grid[data-payment] .summaryCard__visual > [data-artwork] { width: 100%; }
+  .grid[data-payment] .summaryCard__title { font-size: 16px; align-self: end; }
+  .grid[data-payment] .summaryCard__meta { margin-bottom: 0; }
+  .grid[data-payment] :is(.summaryCard__fee,.summaryCard__note,.backBtn) { grid-column: 1 / -1; }
+  .grid[data-payment] .summaryCard__fee { margin-top: 14px; border-bottom: 0; }
+  .grid[data-payment] .summaryCard__fee strong { font-size: 18px; }
+  .grid[data-payment] .summaryCard__note { margin-top: 0; }
   .invoiceCol { min-width: 0; }
 }
 @media (max-width: 767px) and (max-height: 805px) {
