@@ -191,6 +191,8 @@
   color: var(--color-text);
   caret-color: var(--color-purple);
 }
+.limit { display: block; margin: 9px 0 16px; font-size: 13px; color: #595970; }
+.limit + .error { margin: -6px 0 16px; }
 .input::placeholder { color: #83839b; }
 .input[data-long] { font-size: clamp(17px, 8cqi, 30px); }
 .token {

@@ -1,5 +1,5 @@
 import { testCardDetails, testCards } from '../finance/manual-activation';
-import { cardBalance, cardRequisites, issuedCards } from '../finance/live-issuer';
+import { acknowledgeWallet, cardBalance, cardRequisites, issuedCards } from '../finance/live-issuer';
 import { businessPilotPrice, createLiveDeposit, liveInvoice, paidFlexPrice, recentLiveDeposits } from '../finance/live-deposit';
 import type { Core } from '@strapi/strapi';
 import { createHmac } from 'node:crypto';
@@ -41,6 +41,7 @@ export async function accountInvoices(
     return { customerCents, creditCents, feeCents, cardReference };
   }
   if (action === 'live-fund') return createLiveDeposit(app,buyer,input,paidTopUp);
+  if (action === 'wallet-acknowledge') return acknowledgeWallet(app, buyer, input.reference);
   if (action === 'card-balance') return cardBalance(app,buyer,input.reference,input.refresh === true);
   if (action === 'test-card-details') return testCardDetails(app,buyer,input.reference);
   if (action === 'card-code' || action === 'card-details') return cardRequisites(app,buyer,action,input);

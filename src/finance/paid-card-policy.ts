@@ -13,7 +13,16 @@ export const hasManagedIntake = (kind: unknown) => kind === paidCheckout || kind
 
 export const businessProduct = 'apple-google-pay';
 export const pilotIssueCents = 500;
-export const pilotLoadCents = 2500;
+export const businessRetailBps = 350;
+export const minTopUpCents = 500;
+
+// The opt-in requires both verified Business identifiers. The existing daily
+// budgets still apply to the full debit, including Surf's contribution.
+export function businessSubsidyLimit(app: Core.Strapi, buyer: Buyer) {
+  const raw = process.env.SURF_BUSINESS_SUBSIDY_MAX_CENTS ?? '';
+  return pilotProduct(app, buyer) === businessProduct && /^[1-9]\d{0,9}$/.test(raw) &&
+    Number(raw) <= 2147483647 ? Number(raw) : null;
+}
 
 // Only the pinned identity API supplies these fields. A partial match isolates
 // test data, but must NEVER authorize an invoice, issuance or top-up.
@@ -96,6 +105,9 @@ export type PaidEvidence = ScreenedPayment & {
   issuerProvider?: string;
   totalCents: number;
   issuerFeeLimitCents?: number;
+  surfSubsidyCents?: number | null;
+  topupGrossCents?: number;
+  topupCreditCents?: number;
   paymentState: string;
   sweepState?: string;
   treasuryTxId?: string;
@@ -105,8 +117,14 @@ export type PaidEvidence = ScreenedPayment & {
 };
 
 export function verifiedTreasuryPayment(row: PaidEvidence) {
-  const validProduct = row.productSlug === flexProduct ||
-    (row.productSlug === businessProduct && row.totalCents === (row.checkoutKind === paidCheckout ? pilotIssueCents : pilotLoadCents));
+  const subsidy = row.surfSubsidyCents ?? 0;
+  if (!Number.isSafeInteger(subsidy) || subsidy < 0 || (row.surfSubsidyCents != null && row.productSlug !== businessProduct))
+    return false;
+  const validProduct = row.productSlug === flexProduct || (row.productSlug === businessProduct &&
+    (row.checkoutKind === paidCheckout ? row.totalCents === pilotIssueCents :
+      row.totalCents >= minTopUpCents && Number.isSafeInteger(row.topupGrossCents) &&
+      Math.max(0, row.topupGrossCents! - row.totalCents) === subsidy &&
+      row.topupCreditCents === row.totalCents - Math.floor((row.totalCents * businessRetailBps + 5000) / 10000)));
   return hasManagedIntake(row.checkoutKind) && validProduct &&
     row.issuerProvider === 'izipay' && Number.isSafeInteger(row.totalCents) && row.totalCents > 0 &&
     row.paymentState === 'confirmed' && row.sweepState === 'confirmed' &&
@@ -119,7 +137,7 @@ export function verifiedTreasuryPayment(row: PaidEvidence) {
 
 export function releasablePayment(row: PaidEvidence) {
   return row.checkoutKind === paidCheckout && verifiedTreasuryPayment(row) &&
-    Number.isSafeInteger(row.issuerFeeLimitCents) && row.issuerFeeLimitCents! > 0 && row.totalCents >= row.issuerFeeLimitCents!;
+    Number.isSafeInteger(row.issuerFeeLimitCents) && row.issuerFeeLimitCents! > 0 && Math.max(0, row.issuerFeeLimitCents! - row.totalCents) === (row.surfSubsidyCents ?? 0);
 }
 
 export async function confirmedOrderFunds(app: Core.Strapi, trx: Core.Strapi['db']['connection'],
@@ -150,15 +168,29 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
       .whereRaw('conrelid = to_regclass(?)', [relation]).first();
     const previous = 'surf_paid_izipay_evidence_check';
     const revised = 'surf_paid_izipay_evidence_v2';
-    const upgrade = process.env.SURF_BUSINESS_PILOT_ENABLED === 'true' || await hasConstraint(table, revised);
-    const evidence = upgrade ? revised : previous;
+    const evidence = 'surf_paid_izipay_evidence_v3';
+    const topup = 'surf_izipay_topup_evidence_v2';
+    const subsidy = 'surf_business_subsidy_v1';
+    if (!await hasConstraint(table, subsidy)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
+      (surf_subsidy_cents IS NULL OR (
+        product_slug IS NOT DISTINCT FROM 'apple-google-pay' AND issuer_provider IS NOT DISTINCT FROM 'izipay'
+        AND checkout_kind IS NOT NULL AND checkout_kind IN ('paid_izipay','izipay_topup')
+        AND surf_subsidy_cents >= 0 AND total_cents IS NOT NULL
+        AND surf_subsidy_cents = greatest(0, (CASE WHEN checkout_kind = 'paid_izipay'
+          THEN issuer_fee_limit_cents ELSE topup_gross_cents END)::bigint - total_cents)
+      ))
+      AND (wallet_acknowledged_at IS NULL OR (wallet_prepared_at IS NOT NULL
+        AND wallet_acknowledged_at >= wallet_prepared_at))
+      AND (wallet_prepared_at IS NULL OR (checkout_kind IS NOT DISTINCT FROM 'paid_izipay'
+        AND product_slug IS NOT DISTINCT FROM 'apple-google-pay' AND issuer_state IS NOT DISTINCT FROM 'issued'))
+    )`, [table, subsidy]);
     if (!await hasConstraint(table, evidence)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
       checkout_kind IS DISTINCT FROM 'paid_izipay' OR (
         (product_slug IS NOT DISTINCT FROM 'virtual-card'
-          ${upgrade ? "OR (product_slug IS NOT DISTINCT FROM 'apple-google-pay' AND total_cents = 500)" : ''})
+          OR (product_slug IS NOT DISTINCT FROM 'apple-google-pay' AND total_cents = 500))
         AND issuer_provider IS NOT DISTINCT FROM 'izipay'
         AND total_cents IS NOT NULL AND issuer_fee_limit_cents IS NOT NULL
-        AND issuer_fee_limit_cents > 0 AND total_cents >= issuer_fee_limit_cents
+        AND issuer_fee_limit_cents > 0 AND total_cents::bigint + coalesce(surf_subsidy_cents, 0) >= issuer_fee_limit_cents
         AND aml_status IS NOT NULL AND issuer_state IS NOT NULL
         AND (issuer_state = 'not_requested' OR (
           payment_state IS NOT DISTINCT FROM 'confirmed' AND sweep_state IS NOT DISTINCT FROM 'confirmed'
@@ -176,20 +208,16 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
         ))
       )
     )`, [table, evidence]);
-    // Install and validate the replacement before removing the Flex-only constraint.
-    if (upgrade && await hasConstraint(table, previous)) await trx.raw('ALTER TABLE ?? DROP CONSTRAINT ??', [table, previous]);
-    const businessLoad = 'surf_business_pilot_load_amount';
-    if (upgrade && !await hasConstraint(table, businessLoad)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
-      checkout_kind IS DISTINCT FROM 'izipay_topup' OR product_slug IS DISTINCT FROM 'apple-google-pay'
-      OR total_cents IS NOT DISTINCT FROM 2500
-    )`, [table, businessLoad]);
-    const topup = 'surf_izipay_topup_evidence_check';
     if (!await hasConstraint(table, topup)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
       checkout_kind IS DISTINCT FROM 'izipay_topup' OR (
         topup_card_reference IS NOT NULL AND topup_card_reference <> reference
         AND topup_gross_cents IS NOT NULL AND topup_credit_cents IS NOT NULL
         AND topup_credit_cents > 0 AND topup_gross_cents >= 500
-        AND topup_credit_cents <= topup_gross_cents AND topup_gross_cents <= total_cents
+        AND total_cents IS NOT NULL AND topup_credit_cents <= topup_gross_cents
+        AND topup_gross_cents <= total_cents::bigint + coalesce(surf_subsidy_cents, 0)
+        AND (product_slug IS DISTINCT FROM 'apple-google-pay' OR (
+          total_cents >= 500 AND topup_credit_cents = total_cents - (total_cents::bigint * 350 + 5000) / 10000
+        ))
         AND issuer_state IN ('not_requested', 'issuing', 'issuer_pending', 'issuer_review', 'funded')
         AND (issuer_attempt_at IS NULL OR (
           payment_state IS NOT DISTINCT FROM 'confirmed' AND sweep_state IS NOT DISTINCT FROM 'confirmed'
@@ -204,6 +232,10 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
         ))
       )
     )`, [table, topup]);
+    // Only retire old checks after validating all replacements in this transaction.
+    for (const old of [previous, revised, 'surf_business_pilot_load_amount', 'surf_izipay_topup_evidence_check']) {
+      if (await hasConstraint(table, old)) await trx.raw('ALTER TABLE ?? DROP CONSTRAINT ??', [table, old]);
+    }
     const owner = 'surf_live_transfer_claim_owned';
     if (!await hasConstraint(claims, owner)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ??
       FOREIGN KEY (order_reference) REFERENCES ?? (reference)`, [claims, owner, table]);

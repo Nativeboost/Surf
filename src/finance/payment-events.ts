@@ -34,11 +34,17 @@ export async function recordEvent(app:Core.Strapi,id:number,eventKind:string,ext
   const {reference,paymentState,sweepState,totalCents,receivedUnits,txId,transferIndex,
     sweepTxId,treasuryTxId,treasuryTransferIndex,receivedAt,paidAt,overpayment,
     issuerState,issuerFeeCents,issuerReviewReason,refundTxId,refundedAt,topupReceiptId,topupObservedCents}=row;
+  const subsidy = row.surfSubsidyCents == null ? {} : {
+    reservedSubsidyCents: row.surfSubsidyCents,
+    ...(eventKind === 'issuer_issued' || eventKind === 'topup_credited' ? {
+      settledSubsidyCents: Math.max(0, (eventKind === 'issuer_issued' ? issuerFeeCents : row.topupGrossCents) - totalCents),
+    } : {}),
+  };
   await app.db.query(events).create({data:{documentId:randomUUID().replaceAll('-',''),reference,eventKind,
     details:{paymentState,sweepState,totalCents,receivedUnits,txId,transferIndex,sweepTxId,
       treasuryTxId,treasuryTransferIndex,receivedAt,paidAt,creditUnits:overpayment?.creditUnits,
       reviewer:overpayment?.actor,reviewedAt:overpayment?.at,issuerState,issuerFeeCents,
-      issuerReviewReason,refundTxId,refundedAt,topupReceiptId,topupObservedCents,...extra}}});
+      issuerReviewReason,refundTxId,refundedAt,topupReceiptId,topupObservedCents,...subsidy,...extra}}});
 }
 
 // Keep RPC outside the transaction. A lost conditional update cannot produce an event.

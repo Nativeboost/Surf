@@ -65,11 +65,12 @@ function IssuedBalance({React, reference, api, hidden, buttonClass}) {
     balance.pendingCents > 0 && h('p',null,'Top-up pending · ',amount.format(balance.pendingCents / 100)),refresh);
 }
 
-function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLink}) {
+function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLink, refresh}) {
   const h = React.createElement;
   const [challenge, setChallenge] = React.useState(null);
   const [wallet, setWallet] = React.useState(false);
   const [walletUntil, setWalletUntil] = React.useState(0);
+  const [prepared, setPrepared] = React.useState(false);
   const [code, setCode] = React.useState('');
   const [details, setDetails] = React.useState(null);
   const [message, setMessage] = React.useState('');
@@ -119,7 +120,7 @@ function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLi
       if (challenge || demo) {
         if (prepare) {
           if (!Number.isSafeInteger(data.walletUntil) || data.walletUntil <= Date.now()) throw new Error('Unavailable');
-          setWalletUntil(data.walletUntil);
+          setWalletUntil(data.walletUntil); setPrepared(true);
         }
         setDetails(data); setChallenge(null); setCode('');
       } else { setWallet(prepare); setChallenge(data.challenge); }
@@ -133,21 +134,42 @@ function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLi
       if (request.current === ac) { request.current = null; setBusy(false); }
     }
   }
+  async function acknowledge() {
+    if (request.current || document.hidden) return;
+    clear();
+    const ac = new AbortController();
+    request.current = ac;
+    setBusy(true);
+    try {
+      const result = await api('wallet-acknowledge', {reference:card.reference}, ac.signal);
+      if (result.acknowledged && !ac.signal.aborted) { setWalletUntil(0); refresh(); }
+    } catch {
+      if (!ac.signal.aborted) setMessage('Could not save your confirmation. Try again.');
+    } finally {
+      if (request.current === ac) { request.current = null; setBusy(false); }
+    }
+  }
   return h('article',{'data-tour':'issued',className:styles.methodCard},
     h('div',{className:styles.issuedHeading},artwork,
       h('div',null,h('h3',null,title),h('p',null,String(card.network || 'Card').toUpperCase()+' •••• '+cardSuffix(card,'••••')+' · '+card.status))),
     card.canReadBalance && h(IssuedBalance,{React,reference:card.reference,api,hidden,buttonClass:styles.changeMethodBtn}),
     fundingLink,
-    walletUntil > 0 && h('p',{role:'status'},'Open Apple Wallet → + → Debit or Credit Card. Enter the card manually by ',
+    walletUntil > 0 && !card.walletAcknowledged && h('p',{role:'status'},'Open Apple Wallet → + → Debit or Credit Card. Enter the card manually by ',
       new Date(walletUntil).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),
       '. Enter the issuer’s verification code only in Wallet.'),
+    card.canPrepareWallet && !card.walletAcknowledged && !challenge && h('div',{className:styles.walletSetup},
+      !walletUntil && h('p',null,prepared || card.walletPrepared
+        ? 'Confirm once your card appears in Apple Wallet.'
+        : 'Add your card to Apple Wallet before your first top-up.'),
+      (prepared || card.walletPrepared) && h('button',{type:'button',className:styles.walletConfirm,
+        disabled:busy,onClick:acknowledge},'I’ve added this card to Apple Wallet')),
     card.providerMode === 'simulation' && h('p',null,card.origin === 'gift' ? 'Gift · Test card' : 'Test card', ' · Demo details only'),
     details ? h('div',null,h('p',null,'Card number ',h('strong',null,details.pan.match(/.{1,4}/g).join(' '))),
       h('p',null,'Valid until ',h('strong',null,String(details.expMonth).padStart(2,'0')+' / '+details.expYear)),
       h('p',null,'CVV ',h('strong',null,details.cvv))) :
       card.status === 'active' && h('form',{onSubmit:submit},
-        !challenge && card.canPrepareWallet && !walletUntil && h('button',{type:'button',className:styles.changeMethodBtn,disabled:busy,
-          onClick:event=>submit(event,true)},'Set up Apple Pay'),
+        !challenge && card.canPrepareWallet && !card.walletAcknowledged && !walletUntil && h('button',{type:'button',className:styles.changeMethodBtn,disabled:busy,
+          onClick:event=>submit(event,true)},prepared || card.walletPrepared ? 'Restart Apple Pay setup' : 'Set up Apple Pay'),
         challenge && h('label',null,wallet ? 'Enter the Surf Card email code to start a 10-minute Apple Pay setup window' : 'Code sent to your email',h('input',{type:'text',inputMode:'numeric',autoComplete:'one-time-code',
           pattern:'[0-9]{6}',maxLength:6,required:true,value:code,onChange:e=>setCode(e.target.value.replace(/[^0-9]/g,''))})),
         h('button',{type:'submit',className:styles.changeMethodBtn,disabled:busy || Boolean(challenge && code.length!==6)},
@@ -517,6 +539,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   function liveCards() {
     return account?.liveCards?.length ? h('section',{className:H.cardsPanel,'aria-label':'My cards'},h('h2',{className:H.cardsPanel__title},'My cards'),
       account.liveCards.map(card=>h(IssuedCard,{key:user.id+'/'+card.reference,React,card,title:cardLabel(card),api,styles:C,hidden:hiddenAmounts,
+        refresh:()=>{ if (managed) onAccountChanged?.(); else retry(); },
         fundingLink:card.canTopUp && link('Add money',liveFundLink(card),C.changeMethodBtn),artwork:CardArtwork && cardArt(card,C.issuedArt,{issued:true})}))) : null;
   }
   function pendingOrderFunds() {
@@ -619,20 +642,22 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       editing && nameEditor(card));
   }
   function liveTopup(card) {
-    const pilot = account.liveOnly;
-    const value = pilot ? '25.00' : amount;
+    const value = amount;
+    const maximum = card.maxTopUpCents ?? 2147483647;
     const parts = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(value.trim());
     const cents = parts ? Number(parts[1])*100 + Number((parts[2] || '').padEnd(2,'0')) : 0;
-    const valid = Number.isSafeInteger(cents) && cents >= 500 && cents <= 2147483647;
+    const valid = Number.isSafeInteger(cents) && cents >= 500 && cents <= maximum;
     const quote = topupQuote?.cardReference === card.reference && topupQuote.customerCents === cents ? topupQuote : null;
     const input = {cardReference:card.reference,grossCents:cents};
     return h('div',{className:F.page},header('Add money','USDT · TRON mainnet'),
       h('section',{className:F.panel,'aria-label':'Top up a live card'},
         h('p',null,planFor(card).title,' · •••• ',card.last4),
         h('label',{className:F.field},h('span',null,'Amount in USDT'),
-          h('input',{className:F.input,type:'text',inputMode:'decimal',value,readOnly:pilot,disabled:busy,
+          h('input',{className:F.input,type:'text',inputMode:'decimal',value,placeholder:'0.00',disabled:busy,
+            'aria-invalid':amount && !valid ? 'true' : undefined,'aria-describedby':card.maxTopUpCents ? 'live-limit' : undefined,
             onChange:event=>{ setAmount(event.target.value); setTopupQuote(null); }})),
-        amount && !valid && h('p',{role:'status'},'Enter at least 5 USDT with up to two decimal places.'),
+        card.maxTopUpCents && h('small',{id:'live-limit',className:F.limit},'5–'+currency(maximum)+' USDT'+(account.liveOnly?' · 3.5% fee':'')),
+        amount && !valid && h('p',{role:'status',className:F.error},cents > maximum ? 'Amount exceeds the top-up limit.' : 'Enter at least 5 USDT with up to two decimal places.'),
         quote ? h(React.Fragment,null,
           h('dl',{className:F.breakdown},row('Top-up fee',currency(quote.feeCents)+' USDT'),row('Credit to card','$'+currency(quote.creditCents))),
           act('Create USDT invoice',async()=>{
@@ -659,7 +684,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const cards=account.cards;
     const card = query.has('fund') ? cards.find(c=>cardKey(c)===query.get('fund')) : cards.length===1 ? cards[0] : null;
     if (!card) {
-      const message = cards.length ? 'Choose a card to top up.' : account.liveCards?.length ? 'Top-ups are not available for these cards yet.' : 'Choose a card before adding money.';
+      const needsWallet = account.liveCards?.some(item=>item.canPrepareWallet && !item.walletAcknowledged);
+      const message = needsWallet ? 'Add your card to Apple Wallet and confirm in Cards first.' : cards.length ? 'Choose a card to top up.' : account.liveCards?.length ? 'Top-ups are not available for these cards yet.' : 'Choose a card before adding money.';
       const choices = cards.length
         ? h('ul',{className:F.choices,'aria-label':'Choose a card to top up'},cards.map(c => fundingCard(c)))
         : account.liveCards?.length ? link('View my cards',shop,H.quickBtn) : FirstCardPanel ? h(FirstCardPanel) : link('Get a new card',shop+'?step=plans',H.quickBtn);
@@ -768,7 +794,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           h('span',null,live?'Send the exact amount to this invoice address before it expires.':sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
         h('div',{className:C.waitingBar,role:'status'},state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state)),
         awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference+'paid';onAccountChanged?.();setReload(x=>x+1);},clsBtn),
-        ['issued','simulated_active'].includes(state) && link('View issued cards',shop,C.backBtn),
+        ['issued','simulated_active'].includes(state) && link(state==='issued' && account.liveOnly ? 'Set up Apple Pay in Cards' : 'View issued cards',shop,C.backBtn),
         state==='topup_credited' && link('View card balance','/dashboard',C.backBtn),
         state==='paid' && link('Go to Home','/dashboard',C.backBtn));
       body=h('div',{className:C.invoiceCol},selector,details);
@@ -804,14 +830,18 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         'Card orders are unavailable.',
         Number.isSafeInteger(user.id) && h('span',null,'Account ID · surf-account-'+user.id)),
       routeLink('/dashboard/support',C.supportLink,h(Icon,{name:'support',size:17}),'Contact support'));
-    return h(Catalog,{catalog, purchaseNotice:mobile && purchaseNotice,accountFooter:h('div',{'data-surf-owned':true},
+    const singleBusiness = account?.liveOnly && account.liveCards?.some(card=>card.canPrepareWallet);
+    const accountFooter = h('div',{'data-surf-owned':true},
       !mobile && purchaseNotice,
       error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       fundingNotice,
+      singleBusiness && liveCards(),
       account?.livePurchases?.length > 0 && area('Live payment invoices',account.livePurchases.map(p =>
         h('p',{key:p.reference},link((p.purpose === 'topup' ? 'Top-up' : planFor(p).title)+' · '+currency(p.totalCents)+' USDT · '+invoiceStatus(p.state),
           shop+'?invoice='+encodeURIComponent(p.reference),C.changeMethodBtn)))),
-      liveCards(),owned)});
+      !singleBusiness && liveCards(),owned);
+    if (singleBusiness) return h(Shell,null,accountFooter);
+    return h(Catalog,{catalog,purchaseNotice:mobile && purchaseNotice,accountFooter});
   }
   let content = null;
   if (account) content = page==='cards' && (invoiceId||buy) ? checkout() : funding ? topup() : home();

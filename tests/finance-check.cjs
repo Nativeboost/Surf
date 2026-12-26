@@ -4,6 +4,23 @@ const { networkStatus } = require('../dist/src/finance/network.js');
 const { readProvider } = require('../dist/src/finance/provider.js');
 require('./issuer-api.cjs');
 
+test('Business funding accepts every cent in the test range and charges only the retail fee', () => {
+  const { liveTopUpAmounts } = require('../dist/src/finance/live-card-topup');
+  // Test multiple fee rounding cycles and the transition from positive to zero subsidy.
+  for (let gross=500; gross<=100000; gross++) {
+    const quote = liveTopUpAmounts(gross,350,200,150,300);
+    assert.ok(quote, 'No quote for ' + gross);
+    assert.equal(quote.customerCents,gross);
+    assert.equal(quote.feeCents,Math.floor((gross*35+500)/1000));
+    assert.equal(quote.creditCents,gross-quote.feeCents);
+    assert.equal(quote.creditCents,quote.issuerCents-Math.floor((quote.issuerCents*2+50)/100)-150);
+    assert.ok(quote.issuerCents <= gross+300);
+  }
+  assert.equal(liveTopUpAmounts(1234,350,200,150),null);
+  assert.equal(liveTopUpAmounts(1234,350,200,150,133),null);
+  assert.equal(liveTopUpAmounts(1234,350,200,150,134).creditCents,1191);
+});
+
 test('network widget coalesces reads and recovers from an invalid RPC reply', async t => {
   delete process.env.TATUM_API_KEY;
   assert.equal((await networkStatus()).source, 'unconfigured');
