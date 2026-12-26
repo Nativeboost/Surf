@@ -2,6 +2,14 @@
 
 This branch is disabled by default. The demonstration uses an existing identity for a single Business purchase of 5 USDT and a single top-up of 25 USDT gross. The public prices, OTP registration policy, previous sponsored Flex+ cards and existing paid Flex+ invitation remain separate. No customer identifiers belong in the repository or the report.
 
+## Dashboard states before activation
+
+The dashboard accepts simulated sales, Nile transfers and test top-ups only when `SURF_PROVIDER_MODE=sandbox` and neither invitation identifier matches the caller. In other modes the server rejects test requests and omits test data without deleting it. A public catalog price does not authorize a live order.
+
+- Set the private `SURF_BUSINESS_PILOT_EMAIL` binding on the production CMS Worker independently of issuer credentials. A verified match can see a pending $5 price and their account reference. Both the mobile plan selector and the one-time fee use that price. There is no pay action at this stage.
+- Compare the reference with the independent identity audit below. Pin `SURF_BUSINESS_PILOT_SUBJECT` only after verification. Either mismatched identifier blocks checkout. The email alone never authorizes a financial action.
+- After the financial checks, a server quote replaces the pending offer. The enabled checkout must show one card and only 5.00 USDT on TRON mainnet. An unavailable quote, stale URL or out-of-date client must not create a simulated sale. Keep real orders and payment evidence accessible for reconciliation.
+
 ## Reconcile before enabling
 
 Run the operator check after compiling Strapi. Supply temporary, read-only database roles for the pinned identity service and CMS in `SURF_AUDIT_IDENTITY_URL` and `SURF_AUDIT_CMS_URL`. Use the reporting key `IZIPAY_LIVE_KEY` and its configured signing secret for the same IZIPAY business account. Provide the verified addresses in `SURF_AUDIT_EXISTING_EMAIL` and `SURF_BUSINESS_PILOT_EMAIL`. Supply the independently verified customer subject as `SURF_BUSINESS_PILOT_SUBJECT` in the operator process. Keep these values in the secret store.
@@ -14,7 +22,7 @@ The command looks up two unique, verified, unblocked identities. It uses read-on
 
 - Expect a unique active match under `existing`. A sponsored match uses the earlier pilot reference and ID. A paid match uses the order reference and the issuer ID stored with the provider prefix. A missing reference, multiple candidates or a partial match require operator review. Check the old pilot event log if needed. Never repair ownership using a suffix alone.
 - Expect `business_subject_matches` to be true. Review all real network orders and existing issuer cards before invitation. An existing or uncertain issuance requires reconciliation. The audit is a snapshot and does not reserve a slot or enable live traffic.
-- The business subject alone hides test sales, simulated top-ups, Nile orders and simulated activations in the CMS account API. Sign out and back in to clear a previously loaded portfolio. Removing the subject restores that history. Keep it set when disabling only financial actions.
+- The business subject alone hides test sales, simulated top-ups, Nile orders and simulated activations in the CMS account API. Sign out and back in to clear a previously loaded portfolio. Restoring a sandbox view requires a sandbox environment and no matching invitation identifier. Keep it set when disabling only financial actions.
 
 ## Financial controls
 

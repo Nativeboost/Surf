@@ -264,7 +264,7 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
   const row = await app.db.query(deposits).findOne({ where });
   if (!row) return null;
   let state = purchaseState(row);
-  if (!liveOnly(buyer) && !hasManagedIntake(row.checkoutKind) && acceptedReceipt(app,row)) {
+  if (process.env.SURF_PROVIDER_MODE === 'sandbox' && !liveOnly(buyer) && !hasManagedIntake(row.checkoutKind) && acceptedReceipt(app,row)) {
     const activation = await app.db.query(activationUid).findOne({where:{reference,customerRef:buyer.subject}});
     state = activation ? 'simulated_active' : 'payment_received';
   }

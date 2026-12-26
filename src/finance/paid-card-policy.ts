@@ -14,18 +14,31 @@ export const businessProduct = 'apple-google-pay';
 export const pilotIssueCents = 500;
 export const pilotLoadCents = 2500;
 
-// The subject comes from the pinned identity API, never from the request body.
-// Isolation stays on when the financial switch is turned off.
-export function liveOnly(buyer: Buyer) {
+// Only the pinned identity API supplies these fields. A partial match isolates
+// test data, but must NEVER authorize an invoice, issuance or top-up.
+function boundBusinessSubject(buyer: Buyer) {
   return /^surf-account-[1-9]\d*$/.test(buyer.subject) &&
     buyer.subject === process.env.SURF_BUSINESS_PILOT_SUBJECT;
 }
 
+export function liveOnly(buyer: Buyer) {
+  return boundBusinessSubject(buyer) ||
+    emailIdentity(process.env.SURF_BUSINESS_PILOT_EMAIL) === buyer.email;
+}
+
+// A verified email may see the personal price while an operator is binding
+// the account. Once pinned, both identifiers must agree even for display.
+export function businessInvitation(buyer: Buyer) {
+  return /^surf-account-[1-9]\d*$/.test(buyer.subject) &&
+    emailIdentity(process.env.SURF_BUSINESS_PILOT_EMAIL) === buyer.email &&
+    emailIdentity(process.env.SURF_PAID_PILOT_EMAIL) !== buyer.email &&
+    (!process.env.SURF_BUSINESS_PILOT_SUBJECT || boundBusinessSubject(buyer));
+}
+
 export function pilotProduct(app: Core.Strapi, buyer: Buyer) {
-  const invited = emailIdentity(process.env.SURF_BUSINESS_PILOT_EMAIL);
   const flex = emailIdentity(process.env.SURF_PAID_PILOT_EMAIL);
-  if (liveOnly(buyer) || invited === buyer.email) {
-    return liveOnly(buyer) && invited === buyer.email && invited !== flex &&
+  if (liveOnly(buyer)) {
+    return boundBusinessSubject(buyer) && businessInvitation(buyer) &&
       process.env.SURF_BUSINESS_PILOT_ENABLED === 'true' && ledgerEnabled(app)
       ? businessProduct : null;
   }

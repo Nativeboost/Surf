@@ -58,7 +58,46 @@ module.exports=async function testIntake(app) {
         SURF_BUSINESS_PILOT_EMAIL:owner.email, SURF_PAID_IZIPAY_TOPUP_ENABLED:'true',
         SURF_IZIPAY_MAX_TOPUP_CENTS:'2500', SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS:'4000',
       });
-      const safe=await accountInvoices(app,owner,'portfolio',{view:'summary'});
+      const summary = buyer => accountInvoices(app,buyer,'portfolio',{view:'summary'});
+      const { pilotProduct } = require('../dist/src/finance/paid-card-policy');
+      const testActions = ['create','nile','simulate','fund','test-card-details','card-name','card-status'];
+      const stranger = {subject:'surf-account-455',email:'ordinary@example.test'};
+      assert.equal((await summary(stranger)).businessInvitation,undefined);
+      const originalMode = process.env.SURF_PROVIDER_MODE;
+      try {
+        for (const mode of ['live','demo','']) {
+          process.env.SURF_PROVIDER_MODE=mode;
+          const ordinary=await summary(stranger);
+          assert.equal(ordinary.sandboxFlexCheckout,false);
+          assert.equal(ordinary.businessInvitation,undefined);
+          assert.equal(ordinary.paidBusinessPriceUsd,undefined);
+          for (const action of testActions) assert.equal(await accountInvoices(app,stranger,action,input),null);
+        }
+      } finally { process.env.SURF_PROVIDER_MODE=originalMode; }
+      process.env.SURF_BUSINESS_PILOT_ENABLED='true';
+      delete process.env.SURF_BUSINESS_PILOT_SUBJECT;
+      process.env.SURF_BUSINESS_PILOT_EMAIL=owner.email.toUpperCase();
+      const pending=await summary(owner);
+      assert.equal(pending.liveOnly,true);
+      assert.equal(pending.sandboxFlexCheckout,false);
+      assert.deepEqual(pending.businessInvitation,{priceUsd:5,accountRef:owner.subject});
+      assert.equal(pending.paidBusinessPriceUsd,null);
+      assert.equal(pilotProduct(app,owner),null);
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      for (const action of testActions) assert.equal(await accountInvoices(app,owner,action,input),null);
+      process.env.SURF_BUSINESS_PILOT_EMAIL=owner.email;
+      process.env.SURF_BUSINESS_PILOT_SUBJECT=owner.subject;
+      for (const mismatch of [{...owner,email:stranger.email},{...owner,subject:stranger.subject}]) {
+        const profile=await summary(mismatch);
+        assert.equal(profile.liveOnly,true);
+        assert.equal(profile.businessInvitation,null);
+        assert.equal(profile.paidBusinessPriceUsd,null);
+        assert.equal(pilotProduct(app,mismatch),null);
+      }
+      delete process.env.SURF_BUSINESS_PILOT_ENABLED;
+      const safe=await summary(owner);
+      assert.equal(safe.businessInvitation.priceUsd,5);
+      console.log('PASS: production rejects simulator and Nile, pending invitation cannot authorize live checkout');
       assert.equal(safe.liveOnly,true);
       assert.equal(safe.paidBusinessPriceUsd,null);
       assert.deepEqual(safe.cards,[]);
@@ -257,7 +296,10 @@ module.exports=async function testIntake(app) {
       await assert.rejects(accountInvoices(app,other,'live-tron',input));
       await assert.rejects(accountInvoices(app,{...owner,email:other.email},'live-tron',input));
       await assert.rejects(accountInvoices(app,{...owner,subject:other.subject},'live-tron',input));
-      assert.equal((await accountInvoices(app,owner,'portfolio',{})).paidBusinessPriceUsd,5);
+      const ready=await accountInvoices(app,owner,'portfolio',{});
+      assert.equal(ready.paidBusinessPriceUsd,5);
+      assert.equal(ready.businessInvitation,null);
+      await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quotedCents:5900}));
       assert.equal(await store.count({}),0);
     } else assert.equal(Number((await accountInvoices(app,owner,'portfolio',{})).paidFlexPriceUsd),49.90);
     await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quotedCents:100}));
@@ -596,6 +638,7 @@ module.exports=async function testIntake(app) {
         const portfolio=await accountInvoices(app,owner,'portfolio',{view:'summary'});
         assert.equal(portfolio.liveCards[0].canTopUp,false);
         assert.equal(portfolio.paidBusinessPriceUsd,null);
+        assert.equal(portfolio.businessInvitation,null);
         assert.equal(portfolio.liveCards.length,1);
         assert.equal(portfolio.livePurchases.find(p => p.purpose === 'topup').creditCents,load.credit);
         await assert.rejects(accountInvoices(app,owner,'live-fund-quote',args));

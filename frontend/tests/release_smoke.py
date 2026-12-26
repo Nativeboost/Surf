@@ -664,6 +664,7 @@ def check(browser, width, height):
     live_ref = 'live-' + 'a' * 32
     paid_order_state = None
     paid_checkout = False
+    business_offer = None
     issued_card = False
     live_funding_ref = 'live-' + 'b' * 32
     live_funding_state = 'awaiting'
@@ -787,6 +788,13 @@ def check(browser, width, height):
                 if expire_account:
                     expire_account = False
                     return reply({}, 401)
+                if business_offer:
+                    return reply(dict(
+                        cards=[], balanceCents=0, sandboxFlexCheckout=False,
+                        liveOnly=business_offer != 'uninvited',
+                        businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer == 'pending' else None,
+                        paidBusinessPriceUsd=5 if business_offer == 'ready' else None,
+                        catalog=[product,dict(name='Apple & Google Pay',slug='apple-google-pay',priceUsd=59,retailBps=350)]))
                 return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=97000 if funded else 0,
                                   paidFlexPriceUsd=49 if paid_checkout else None, sandboxFlexCheckout=not paid_checkout,
                                   cards=([dict(card, productName=saved_name, nickname=nicknames.get(1, ''), balanceCents=97000 if funded else 0)] if paid else []) +
@@ -1393,6 +1401,37 @@ def check(browser, width, height):
     expect(page.get_by_text('Available on card · $24.85')).to_be_visible()
     page.goto(origin + '/dashboard/cards')
     issued_card = False
+    # Production must not fall back to a $59 simulated Business order. Check
+    # both the mobile picker and the fee row, then the actual checkout route.
+    for business_offer in ['uninvited', 'pending', 'ready']:
+        page.goto(origin + '/dashboard/cards')
+        if width < 768:
+            plan = page.get_by_role('radio', name=re.compile('Business')).locator('..')
+            proceed_business = page.get_by_role('button', name='Checkout unavailable' if business_offer == 'uninvited' else 'Continue →')
+        else:
+            plan = page.locator('article[data-plan="wallet"]')
+            proceed_business = plan.get_by_role('button', name='Get a new card')
+        if business_offer == 'uninvited':
+            expect(plan).to_contain_text(re.compile('unavailable',re.I))
+            expect(proceed_business).to_be_disabled()
+        else:
+            expect(plan).to_contain_text('$5.00')
+            if width < 768:
+                expect(page.get_by_text('One-time fee',exact=False).filter(visible=True)).to_contain_text('$5.00')
+        expect(page.get_by_text('$59.00',exact=False).filter(visible=True)).to_have_count(0)
+        if business_offer == 'pending':
+            expect(page.get_by_text('Account ID · surf-account-7',exact=True).filter(visible=True)).to_be_visible()
+            expect(proceed_business).to_have_count(0)
+        if business_offer == 'ready':
+            proceed_business.click()
+            expect(methods.get_by_role('button')).to_have_count(1)
+            expect(methods.get_by_role('button')).to_contain_text('5.00 USDT')
+            expect(methods.get_by_role('button')).to_contain_text('TRON mainnet')
+        else:
+            page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
+            expect(page.get_by_role('heading',name='Checkout unavailable')).to_be_visible()
+        expect(page.get_by_text(re.compile('Simulation|Testnet|Nile',re.I)).filter(visible=True)).to_have_count(0)
+    business_offer = None
     paid_checkout = True
     paid_order_state = 'aml_pending'
     page.goto(origin + '/dashboard/cards')

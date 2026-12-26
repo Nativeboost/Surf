@@ -192,6 +192,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   const [legacyAccount, setAccount] = React.useState(null);
   const account = portfolio ? portfolio.currentData : legacyAccount;
   const managed = Boolean(portfolio);
+  const sandbox = account?.sandboxFlexCheckout === true && !account.liveOnly;
   const mounted = React.useRef(false);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [invoice, setInvoice] = React.useState(null);
@@ -535,7 +536,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const firstCard = !cards.length && !account.liveCards?.length;
     const balance = currency(account.balanceCents);
     const warm = () => { if (cards.length) warmHistory?.({}); };
-    const tabs = HomeTabs ? {invoices:account.liveOnly ? (account.livePurchases ?? []) : null,
+    const tabs = HomeTabs ? {invoices:sandbox ? null : (account.livePurchases ?? []),
       invoiceStatus,active:showActivity ? 1 : 0,select:selectHomeTab,warm,cards,planFor,currency,hidden:hiddenAmounts} : null;
     if (HomeTabs && showActivity) return h(HomeTabs,tabs);
     return h(HomeTabs || React.Fragment,tabs,
@@ -709,10 +710,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const flex = buy === 'virtual-card';
     const offer = flex ? account.paidFlexPriceUsd : buy === 'apple-google-pay' && account.liveOnly ? account.paidBusinessPriceUsd : null;
     const paidPlan = offer != null;
-    if (!invoiceId && account.liveOnly && !paidPlan)
-      return h(React.Fragment,null,header('Card unavailable'),link('Back to cards',shop,C.backBtn));
-    if (!invoiceId && flex && !paidPlan && !account.sandboxFlexCheckout)
-      return h(React.Fragment,null,header('Flex+ checkout unavailable'),link('Back to cards',shop,C.backBtn));
+    if (!sandbox && (invoiceId ? invoice.mode !== 'tron_mainnet' : !paidPlan))
+      return h(React.Fragment,null,header('Checkout unavailable'),
+        h('p',{role:'status'},'Payments are not available for this order. No transfer is required.'),
+        link('Back to cards',shop,C.backBtn));
     if (!invoiceId && paidPlan && quantity !== 1) return h(React.Fragment,null,
       header('Order one card at a time'),h('p',null,'Each card has its own payment address.'),
       link('Continue with one card',shop+'?'+new URLSearchParams({buy,quantity:'1'}),C.backBtn));
@@ -784,15 +785,24 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     h('div',{className:H.receiptNotice,role:'status'},
       h('span',{'aria-hidden':true},'✓'),h('div',null,h('strong',null,'Top up recorded'),
       h('p',null,'Your simulated balance is up to date. No funds were transferred.')));
-  if (page==='cards' && query.get('test')==='nile' && loc.hash) return h(Catalog);
+  if (sandbox && page==='cards' && query.get('test')==='nile' && loc.hash) return h(Catalog);
   if (page==='cards' && !funding && !invoiceId && !buy) {
     const owned = account?.cards.length ? cardList(account.cards,true) : null;
-    const catalog = account?.catalog.map(product=>
-      account.liveOnly ? {...product,priceUsd:product.slug === 'apple-google-pay' ? account.paidBusinessPriceUsd : null,singleCardOrder:true} :
-      product.slug === 'virtual-card' && (account.paidFlexPriceUsd != null || !account.sandboxFlexCheckout)
-        ? {...product,priceUsd:account.paidFlexPriceUsd,singleCardOrder:true}
-        : product);
+    const catalog = account?.catalog.map(product => {
+      const business = product.slug === 'apple-google-pay';
+      const price = business ? account.paidBusinessPriceUsd : account.paidFlexPriceUsd;
+      if (sandbox && price == null) return product;
+      // Prices shown while setup is pending must never become checkout quotes.
+      const pending = business && account.liveOnly && price == null ? account.businessInvitation : null;
+      return {...product, priceUsd:price ?? pending?.priceUsd ?? null, singleCardOrder:true,
+        pendingAccount:pending?.accountRef, liveUnavailable:price == null && !pending};
+    });
+    const unavailable = !sandbox && catalog && !account.liveCards?.length && !account.livePurchases?.length &&
+      !catalog.some(product => product.priceUsd != null);
     return h(Catalog,{catalog,accountFooter:h('div',{'data-surf-owned':true},
+      unavailable && !error && h('p',{role:'status',className:C.paymentStatus},
+        'Card purchases are not enabled for this account.',
+        Number.isSafeInteger(user.id) && h('span',null,'Account ID · surf-account-'+user.id)),
       error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       fundingNotice,
       account?.livePurchases?.length > 0 && area('Live payment invoices',account.livePurchases.map(p =>
