@@ -51,6 +51,10 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   await route(ctx,assert.fail);
   assert.deepEqual(ctx.body, { balanceRead:true, cardListRead:true, priorLinked:true, noIssuerDuplicate:true,
     noLocalOrders:true, invitation:true, termsMatch:true, issueFunds:true, issueQuota:true, ledgerSchema:true, receiving:false });
+  const blocked = async () => { throw Error('private'); };
+  const partial = await pilotCheck({db:{...app.db, connection:{raw:blocked},
+    query:()=>({count:blocked,findMany:blocked})},store:app.store},setting,now);
+  assert.deepEqual(partial,{...ctx.body,priorLinked:false,noLocalOrders:false,ledgerSchema:false});
   row.client_card_ref='unrelated';
   cards.push({...row,card_id:'card_second',issue_status:'pending',cardholder_email:process.env.SURF_BUSINESS_PILOT_EMAIL});
   const conflict=await pilotCheck(app,setting,now);

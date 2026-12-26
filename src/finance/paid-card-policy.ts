@@ -36,13 +36,21 @@ export function liveOnly(buyer: Buyer) {
     emailIdentity(process.env.SURF_BUSINESS_PILOT_EMAIL) === buyer.email;
 }
 
-// A verified email may see the personal price while an operator is binding
-// the account. Once pinned, both identifiers must agree even for display.
+// An overlapping Flex+ invitation must never grant a live Business order.
 export function businessInvitation(buyer: Buyer) {
   return /^surf-account-[1-9]\d*$/.test(buyer.subject) &&
     emailIdentity(process.env.SURF_BUSINESS_PILOT_EMAIL) === buyer.email &&
     emailIdentity(process.env.SURF_PAID_PILOT_EMAIL) !== buyer.email &&
     (!process.env.SURF_BUSINESS_PILOT_SUBJECT || boundBusinessSubject(buyer));
+}
+
+// Display only. A pinned, verified owner keeps their advertised price while
+// a conflicting Flex+ invitation or a casing difference is being resolved.
+// Do not use this predicate to issue a quote, invoice or card.
+export function canShowBusinessPrice(buyer: Buyer) {
+  if (!process.env.SURF_BUSINESS_PILOT_SUBJECT) return businessInvitation(buyer);
+  const invited = emailIdentity(process.env.SURF_BUSINESS_PILOT_EMAIL);
+  return boundBusinessSubject(buyer) && invited !== null && invited === emailIdentity(buyer.email);
 }
 
 export function pilotProduct(app: Core.Strapi, buyer: Buyer) {

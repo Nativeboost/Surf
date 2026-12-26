@@ -70,6 +70,12 @@ test('the scheduled invocation emits a filtered RPC result, never a raw error or
   await reportPilot(async()=>({unavailable:true,other:'private'}),log)
   assert.deepEqual(messages.map(msg=>JSON.parse(msg.slice('Surf issuer readiness '.length))),
     [flags,{unavailable:true},{unavailable:true}])
+  await reportPilot(async()=>flags,log,{
+    SURF_BUSINESS_PILOT_EMAIL:'private@example.invalid', SURF_PAID_PILOT_EMAIL:'PRIVATE@example.invalid',
+    SURF_BUSINESS_PILOT_SUBJECT:'surf-account-123', SURF_FLEX_PILOT_EMAIL:'previous@example.invalid',
+  })
+  assert.deepEqual(JSON.parse(messages.at(-1).slice('Surf issuer readiness '.length)),
+    {...flags,businessPinned:true,overlappingPaidInvite:true,separatePrior:true})
 })
 
 test('issuer-only fallback limits requests, separates partial reads from CMS matches and redacts errors', async t => {
@@ -91,6 +97,7 @@ test('issuer-only fallback limits requests, separates partial reads from CMS mat
     paths.push([url,init.method,init.redirect,init.headers["X-Signature"]===createHmac('sha256','sign-fixture')
       .update([init.headers['X-Timestamp'],'GET',path,''].join('\n')).digest('hex')])
     if(status===403) return Response.json({error:{code:"ACCOUNT_RESTRICTED",message:'private'}},{status})
+    if(status===502) return new Response('private',{status})
     if(status===500) throw Error('private')
     return Response.json({success:true,data:path.endsWith('balance')?account:list})
   })
@@ -120,4 +127,10 @@ test('issuer-only fallback limits requests, separates partial reads from CMS mat
   status=500
   assert.equal((await issuerSummary(env,setting)).transportFailure,true)
   assert.equal(paths.length,6)
+  status=502
+  const failure=await issuerSummary(env,setting,now,503)
+  assert.equal(failure.cmsNotReady,true)
+  assert.equal(failure.invalidJson,true)
+  assert.equal(failure.balanceRead,false)
+  assert.equal(JSON.stringify(failure).includes('private'),false)
 })

@@ -89,6 +89,19 @@ module.exports=async function testIntake(app) {
       for (const action of testActions) assert.equal(await accountInvoices(app,owner,action,input),null);
       process.env.SURF_BUSINESS_PILOT_EMAIL=owner.email;
       process.env.SURF_BUSINESS_PILOT_SUBJECT=owner.subject;
+      // A stale registration invite or case variation can no longer hide the
+      // pending fee. Neither qualifies as a live payment quote.
+      process.env.SURF_PAID_PILOT_EMAIL=owner.email;
+      process.env.SURF_BUSINESS_PILOT_ENABLED='true';
+      for (const buyer of [owner,{...owner,email:owner.email.toUpperCase()}]) {
+        const pendingOwner=await summary(buyer);
+        assert.deepEqual(pendingOwner.businessInvitation,{priceUsd:5,accountRef:owner.subject});
+        assert.equal(pendingOwner.paidBusinessPriceUsd,null);
+        assert.equal(pendingOwner.paidFlexPriceUsd,null);
+        assert.equal(pilotProduct(app,buyer),null);
+        await assert.rejects(accountInvoices(app,buyer,'live-tron',{...input,quotedCents:500}));
+      }
+      process.env.SURF_PAID_PILOT_EMAIL=other.email;
       for (const mismatch of [{...owner,email:stranger.email},{...owner,subject:stranger.subject}]) {
         const profile=await summary(mismatch);
         assert.equal(profile.liveOnly,true);

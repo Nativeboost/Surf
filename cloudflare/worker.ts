@@ -28,9 +28,14 @@ export class SurfStrapi extends Container {
   }
 
   async checkPilot(setting: string) {
+    let cmsStatus = 0;
     const result = await probePilot(this.ctx.storage, setting, () =>
-      readCmsSummary(env.ADMIN_JWT_SECRET, setting, (req: Request) => this.forwardReady(req)));
-    if (result?.unavailable) return issuerSummary(env, setting);
+      readCmsSummary(env.ADMIN_JWT_SECRET, setting, async (req: Request) => {
+        const response = await this.forwardReady(req);
+        cmsStatus = response.status;
+        return response;
+      }));
+    if (result?.unavailable) return issuerSummary(env, setting, Date.now(), cmsStatus);
     return result;
   }
 
@@ -371,7 +376,7 @@ export default {
     const app = env.SURF_STRAPI.getByName("cms");
     ctx.waitUntil(app.warmRelease(env.SURF_VERSION.id));
     const check = env.SURF_IZIPAY_PILOT_CHECK;
-    if (check) ctx.waitUntil(reportPilot(() => app.checkPilot(check)));
+    if (check) ctx.waitUntil(reportPilot(() => app.checkPilot(check), console.info, env));
     if (env.TATUM_API_KEY) ctx.waitUntil(app.runLiveDeposits());
     ctx.waitUntil(app.runPendingJob("nile"));
     ctx.waitUntil(app.runPendingJob("activation"));

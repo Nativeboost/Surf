@@ -8,7 +8,7 @@ import { customerInvoice, checkoutLink } from '../finance/customer-invoice';
 import { fundingStatus, fundingHistory, portfolio, renameCard, setSandboxCardStatus, simulateFunding } from './cards';
 import { openTestSale, settleTestSale } from '../finance/sales';
 import { quoteLiveTopUp } from '../finance/live-card-topup';
-import { businessInvitation, liveOnly, paidTopUp, pilotIssueCents } from '../finance/paid-card-policy';
+import { canShowBusinessPrice, liveOnly, paidTopUp, pilotIssueCents } from '../finance/paid-card-policy';
 import { customerOrderFunds } from '../finance/customer-ledger';
 
 export interface Buyer {
@@ -64,7 +64,7 @@ export async function accountInvoices(
       issuedCards(app,buyer), sandbox ? testCards(app,buyer) : [], recentLiveDeposits(app,buyer), paidFlexPrice(app,buyer), customerOrderFunds(app,buyer.subject),
       isolated ? businessPilotPrice(app,buyer) : null,
     ]);
-    const invitation = businessInvitation(buyer) && historical.length === 0 && !businessPrice
+    const invitation = canShowBusinessPrice(buyer) && historical.length === 0 && !businessPrice
       ? { priceUsd: pilotIssueCents / 100, accountRef: buyer.subject } : null;
     return {...data,orderFunds,liveCards:[...simulated,...historical],livePurchases,paidFlexPriceUsd:paidPriceUsd,sandboxFlexCheckout:sandbox,
       ...(isolated ? {liveOnly:true,paidBusinessPriceUsd:businessPrice, businessInvitation:invitation} : {})};
