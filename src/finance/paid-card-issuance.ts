@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
-import { businessProduct, pilotProduct, flexProduct, issuanceConfig, liveOrders, paidCheckout, releasablePayment, confirmedOrderFunds } from './paid-card-policy';
+import { businessProduct, businessSubsidyLimit, pilotProduct, flexProduct, issuanceConfig, liveOrders, paidCheckout, releasablePayment, confirmedOrderFunds } from './paid-card-policy';
 import { transition } from './payment-events';
 import { izipayPaidCard } from './issuers/izipay';
 import { storedCardId } from './issuers/registry';
@@ -178,8 +178,9 @@ export async function reconcilePaidCards(app: Core.Strapi) {
         await review('issuer_unavailable');
         continue;
       }
-      if (row.productSlug === businessProduct &&
-          pilotProduct(app, { subject: row.customerRef, email: row.customerEmail }) !== businessProduct) {
+      const owner = { subject: row.customerRef, email: row.customerEmail };
+      if (row.productSlug === businessProduct && (pilotProduct(app, owner) !== businessProduct ||
+          (row.surfSubsidyCents != null && row.surfSubsidyCents > (businessSubsidyLimit(app, owner) ?? -1)))) {
         await review('business_pilot_disabled');
         continue;
       }

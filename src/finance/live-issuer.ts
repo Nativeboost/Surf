@@ -5,7 +5,8 @@ import { errors } from '@strapi/utils';
 import type { Buyer } from '../customer/invoice';
 import { issueCode, redeemCardCode } from '../customer/email-code';
 import { inspectExistingFlexCard, izipayPaidCard, prepareIzipayWallet, readIzipayCardBalance } from './issuers/izipay';
-import { businessProduct, paidTopUp, pilotProduct, paidCheckout } from './paid-card-policy';
+import { transition } from './payment-events';
+import { businessProduct, liveTopUpConfig, pilotProduct, paidCheckout } from './paid-card-policy';
 import { canOfferLiveTopUp } from './live-card-topup';
 import { ledgerEnabled, syncIssuerCardBalance } from './customer-ledger';
 
@@ -16,7 +17,8 @@ const previousFlexUid = 'api::flex-pilot-card.flex-pilot-card';
 
 export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
   const product = pilotProduct(app, buyer);
-  const [cards, previous, loaded] = await Promise.all([app.db
+  const funding = liveTopUpConfig(app);
+  const [cards, previous] = await Promise.all([app.db
     .query(deposits)
     .findMany({
       where: {
@@ -32,15 +34,13 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
         'issuerNetwork',
         'issuerStatus',
         'issuerProvider',
-        'checkoutKind',
+        'checkoutKind', 'walletPreparedAt', 'walletAcknowledgedAt', 'customerEmail',
       ],
       orderBy: { id: 'desc' },
     }), app.db.query(previousFlexUid).findMany({
       where: { ownerSubject: buyer.subject, state: 'issued' },
       select: ['reference', 'last4', 'frozen'],
-    }), product === businessProduct && app.db.query(deposits).findOne({ where: {
-      customerRef: buyer.subject, productSlug: businessProduct, checkoutKind: paidTopUp, issuerState: 'funded',
-    }, select: ['id'] })]);
+    })]);
   return [...cards.map((c) => ({
     reference: c.reference,
     productName: c.productName,
@@ -49,8 +49,13 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
     status: c.issuerStatus,
     canReadBalance: ledgerEnabled(app) && c.issuerProvider === 'izipay',
     ...(product === businessProduct && c.productSlug === businessProduct && c.issuerStatus === 'active' &&
-      c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' ? {canPrepareWallet: true} : {}),
-    canTopUp: !loaded && c.productSlug === product && c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.issuerStatus === 'active' && canOfferLiveTopUp(app,buyer),
+      c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.customerEmail === buyer.email ? {
+        canPrepareWallet: true, walletPrepared: Boolean(c.walletPreparedAt),
+        walletAcknowledged: Boolean(c.walletAcknowledgedAt),
+      } : {}),
+    ...(funding && c.productSlug === product ? { maxTopUpCents: funding.maxCents } : {}),
+    canTopUp: (product !== businessProduct || Boolean(c.walletAcknowledgedAt && c.customerEmail === buyer.email)) &&
+      c.productSlug === product && c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.issuerStatus === 'active' && canOfferLiveTopUp(app,buyer),
   })), ...previous.map((c) => ({
     reference: c.reference, productName: 'Flex+', last4: c.last4,
     network: 'mastercard', status: c.frozen ? 'frozen' : 'active',
@@ -113,6 +118,28 @@ async function reserveWalletWindow(app: Core.Strapi) {
     await lock.set({key, value: now + 610_000});
     return true;
   });
+}
+
+// This records the owner's statement, not an Apple or issuer verification.
+export async function acknowledgeWallet(app: Core.Strapi, buyer: Buyer, reference: unknown) {
+  if (pilotProduct(app, buyer) !== businessProduct || typeof reference !== 'string' || !orderId.test(reference)) return null;
+  const where = {
+    reference, customerRef: buyer.subject, customerEmail: buyer.email, checkoutKind: paidCheckout,
+    productSlug: businessProduct, paymentState: 'confirmed', issuerProvider: 'izipay',
+    issuerState: 'issued', issuerStatus: 'active', issuerNetwork: 'mastercard',
+    walletPreparedAt: { $notNull: true },
+  };
+  const store = app.db.query(deposits);
+  const row = await store.findOne({ where, select: ['id', 'walletAcknowledgedAt'] });
+  if (!row) return null;
+  if (!row.walletAcknowledgedAt) {
+    const saved = await transition(app, row.id, 'wallet_owner_acknowledged', {
+      where: { ...where, id: row.id, walletAcknowledgedAt: { $null: true } },
+      data: { walletAcknowledgedAt: new Date() },
+    });
+    if (!saved.count && !await store.findOne({where: {...where, walletAcknowledgedAt: {$notNull:true}}})) return null;
+  }
+  return { acknowledged: true };
 }
 
 export async function cardRequisites(
@@ -182,5 +209,12 @@ export async function cardRequisites(
     throw new errors.ValidationError('Wallet setup unavailable.');
   const started = Date.now();
   await prepareIzipayWallet(binding.id);
+  if (!row.walletPreparedAt) {
+    const saved = await transition(app, row.id, 'wallet_prepared', {
+      where: { ...where, id: row.id, issuerCardId: row.issuerCardId, issuerStatus: 'active', walletPreparedAt: { $null: true } },
+      data: { walletPreparedAt: new Date() },
+    });
+    if (!saved.count) throw new errors.ValidationError('Wallet setup unavailable.');
+  }
   return { ...details, walletUntil: started + 600_000 };
 }

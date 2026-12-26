@@ -96,10 +96,15 @@ export async function customerOrderFunds(app: Core.Strapi, owner: string) {
 }
 
 export async function markIssuerBalanceForRefresh(
-  trx: Database, issuerCardRef: string, at: Date,
+  trx: Database, issuerCardRef: string, at: Date, newCredit = false,
 ) {
-  await trx.withSchema(ledgerSchema).table('card_balances').where('issuer_card_ref', issuerCardRef)
-    .whereRaw('(refresh_after IS NULL OR refresh_after < ?)', [at]).update({ refresh_after: at });
+  const balances = trx.withSchema(ledgerSchema).table('card_balances').where('issuer_card_ref', issuerCardRef);
+  if (newCredit) {
+    // Multiple receipts can share an issuer timestamp. Never reuse a pre-credit observation.
+    await balances.update({ refresh_after: trx.raw('greatest(refresh_after, observed_at, ?::timestamptz)', [at]) });
+  } else {
+    await balances.whereRaw('(refresh_after IS NULL OR refresh_after < ?)', [at]).update({ refresh_after: at });
+  }
 }
 
 export async function syncIssuerCardBalance(

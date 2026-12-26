@@ -126,6 +126,7 @@ export class SurfStrapi extends Container {
     ...(env.IZIPAY_FLEX_ISSUE_KEY ? {
       IZIPAY_FLEX_ISSUE_KEY: env.IZIPAY_FLEX_ISSUE_KEY,
       IZIPAY_FLEX_ISSUE_SIGNING_SECRET: env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET ?? '',
+      SURF_BUSINESS_SUBSIDY_MAX_CENTS: env.SURF_BUSINESS_SUBSIDY_MAX_CENTS ?? '',
       SURF_BUSINESS_PILOT_ENABLED: env.SURF_BUSINESS_PILOT_ENABLED ?? 'false',
       SURF_PAID_IZIPAY_ENABLED: env.SURF_PAID_IZIPAY_ENABLED ?? '',
       SURF_PAID_IZIPAY_TOPUP_ENABLED: env.SURF_PAID_IZIPAY_TOPUP_ENABLED ?? '',
@@ -313,13 +314,13 @@ async function issueVisitorInvoice(request: Request, env: SurfEnv) {
 async function accountInvoiceApi(request:Request, env:SurfEnv, action:string) {
   const headers={'Cache-Control':'private, no-store','Content-Type':'application/json'};
   const fail=(status:number)=>Response.json({status},{status,headers});
-  if (!['list','view','create','live-tron','live-fund','live-fund-quote','test-card-details','nile','simulate','portfolio','fund','card-name','card-status','card-code','card-details','card-balance'].includes(action)) return fail(404);
+  if (!['list','view','create','live-tron','live-fund','live-fund-quote','test-card-details','nile','simulate','portfolio','fund','card-name','card-status','card-code','card-details','wallet-acknowledge','card-balance'].includes(action)) return fail(404);
   if (request.method!=='POST') return fail(405);
   if (request.headers.get('Origin')!=='https://surf.cards') return fail(403);
   if (request.headers.get('Content-Type')?.split(';')[0]!=='application/json') return fail(415);
   const authorization=request.headers.get('Authorization') || '';
   if (!/^Bearer [A-Za-z0-9_.-]{16,4096}$/.test(authorization)) return fail(401);
-  const limiter=['create','live-tron','live-fund','live-fund-quote','test-card-details','nile','simulate','fund','card-name','card-status','card-code','card-details'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
+  const limiter=['create','live-tron','live-fund','live-fund-quote','test-card-details','nile','simulate','fund','card-name','card-status','card-code','card-details','wallet-acknowledge'].includes(action)?env.NILE_VISITOR_LIMIT:env.ISSUER_DEMO_LIMIT;
   const ip=request.headers.get('CF-Connecting-IP');
   if (!ip || !(await limiter.limit({key:'account-invoice:'+ip})).success) return fail(429);
   const body=await boundedText(request,1024);

@@ -198,6 +198,9 @@
       ],
       "private": true
     },
+    "surfSubsidyCents": { "type": "integer", "min": 0, "private": true },
+    "walletPreparedAt": { "type": "datetime", "private": true },
+    "walletAcknowledgedAt": { "type": "datetime", "private": true },
     "topupCardReference": { "type": "string", "private": true },
     "topupGrossCents": { "type": "integer", "min": 500, "private": true },
     "topupCreditCents": { "type": "integer", "min": 1, "private": true },

@@ -352,6 +352,19 @@
   align-items: center;
 }
 .issuedHeading .issuedArt { box-shadow: 0 6px 12px -5px #19184650; }
+.walletSetup p { margin: 16px 0 0; color: var(--color-muted); font-size: 14px; line-height: 1.45; }
+.walletConfirm {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  color: #fff;
+  background: #6045df;
+  font: 600 14px/1.4 var(--font-family);
+  cursor: pointer;
+}
+.walletConfirm:disabled { opacity: .55; cursor: default; }
 .issuedHeading h3 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
 .issuedHeading p { margin: 6px 0 0; font-size: 12px; color: var(--color-muted); }
 .methodCard:has(.issuedHeading) { padding: 14px; }

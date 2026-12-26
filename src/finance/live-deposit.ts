@@ -14,11 +14,11 @@ import { reconcileTreasury } from './tron-collection';
 import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
 import { izipayPaidCard } from './issuers/izipay';
-import { businessProduct, liveOnly, pilotIssueCents, pilotLoadCents, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp } from './paid-card-policy';
+import { businessProduct, liveOnly, pilotIssueCents, businessSubsidyLimit, businessRetailBps, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp } from './paid-card-policy';
 import { reconcilePaidCards } from './paid-card-issuance';
 import { assertLedgerReady } from './customer-ledger';
 import { listTopUpTariffs } from './top-up-settings';
-import { liveTopUpAmounts, canOfferLiveTopUp, quoteLiveTopUp, reconcileLiveCardTopUps } from './live-card-topup';
+import { canOfferLiveTopUp, quoteLiveTopUp, reconcileLiveCardTopUps } from './live-card-topup';
 
 const treasury = 'api::treasury-wallet.treasury-wallet';
 const catalog = 'api::card-product.card-product';
@@ -46,8 +46,9 @@ export async function paidFlexPrice(app: Core.Strapi, buyer: Buyer) {
   return (await issuePrice(app, config.maxFeeCents, flexProduct))?.product.priceUsd ?? null;
 }
 
-export async function businessPilotPrice(app: Core.Strapi, buyer: Buyer) {
-  if (pilotProduct(app, buyer) !== businessProduct ||
+async function businessIssueOffer(app: Core.Strapi, buyer: Buyer) {
+  const subsidyLimit = businessSubsidyLimit(app, buyer);
+  if (subsidyLimit === null ||
       !process.env.SURF_CARD_SMTP_URL?.trim() || !process.env.SURF_CARD_MAIL_FROM?.trim()) return null;
   const config = paidCheckoutConfig();
   if (!config || !await receivingConfig(app) || !canOfferLiveTopUp(app, buyer) ||
@@ -58,14 +59,15 @@ export async function businessPilotPrice(app: Core.Strapi, buyer: Buyer) {
   if (existing || await app.db.query('api::flex-pilot-card.flex-pilot-card').findOne({
     where: { ownerSubject: buyer.subject }, select: ['id'],
   })) return null;
-  // Check the full pilot before asking for the first deposit. Requote the actual card before funding.
+  // No top-up amount is chosen or reserved at purchase. Funding gets its own quote.
   const tariff = (await listTopUpTariffs(app, false)).find(t => t.purpose === 'apple_google_top_up_v1');
-  if (!tariff || tariff.retailBps !== 350) return null;
-  const offer = await izipayPaidCard(businessProduct)
-    .businessOffer(buyer.email, Math.min(pilotIssueCents, config.maxFeeCents)).catch(() => null);
-  if (!offer) return null;
-  const load = liveTopUpAmounts(pilotLoadCents, tariff.retailBps, offer.bps, offer.networkCents);
-  return load && offer.liquidityCents >= offer.issueCents + load.issuerCents ? pilotIssueCents / 100 : null;
+  if (!tariff || tariff.retailBps !== businessRetailBps || !await issuePrice(app, 0, businessProduct)) return null;
+  return izipayPaidCard(businessProduct)
+    .businessOffer(buyer.email, Math.min(pilotIssueCents + subsidyLimit, config.maxFeeCents)).catch(() => null);
+}
+
+export async function businessPilotPrice(app: Core.Strapi, buyer: Buyer) {
+  return await businessIssueOffer(app, buyer) ? pilotIssueCents / 100 : null;
 }
 
 export async function createLiveDeposit(
@@ -97,10 +99,12 @@ export async function createLiveDeposit(
   if (app.db.dialect.client === 'postgres') await assertLedgerReady(app);
   const load = topup ? await quoteLiveTopUp(app,buyer,input) : null;
   const business = product === businessProduct;
-  const feeLimit = Math.min(issuer?.maxFeeCents ?? 0, business ? pilotIssueCents : Number.MAX_SAFE_INTEGER);
-  if (!topup && business && !await businessPilotPrice(app, buyer))
-    throw new errors.ValidationError('Business issuance unavailable.');
-  const issueQuote = issuer ? await issuePrice(app,feeLimit,product) : null;
+  const offer = !topup && business ? await businessIssueOffer(app, buyer) : null;
+  if (!topup && business && !offer) throw new errors.ValidationError('Business issuance unavailable.');
+  // Freeze the actual issuer quote, never the entire subsidy allowance.
+  const feeLimit = offer?.issueCents ?? issuer?.maxFeeCents ?? 0;
+  const customerFloor = business ? pilotIssueCents : feeLimit;
+  const issueQuote = issuer ? await issuePrice(app,customerFloor,product) : null;
   if (topup ? !load || load.creditCents !== input.creditCents : !issueQuote || issueQuote.totalCents !== input.quotedCents)
     throw new errors.ValidationError('Review the updated price.');
   await checkMainnetReader();
@@ -115,17 +119,16 @@ export async function createLiveDeposit(
     if (load) {
       const target = await store.findOne({ where: { reference: load.cardReference, customerRef: buyer.subject,
         checkoutKind: paidCheckout, productSlug: product, issuerProvider: 'izipay',
-        issuerState: 'issued', paymentState: 'confirmed' }, select: ['productName'] });
-      if (business && await store.findOne({ where: { customerRef: buyer.subject,
-        productSlug: businessProduct, checkoutKind: paidTopUp, issuerState: 'funded' }, select: ['id'] }))
-        throw new errors.ValidationError('Pilot top-up already completed.');
+        issuerState: 'issued', paymentState: 'confirmed',
+        ...(business ? { customerEmail: buyer.email, issuerStatus: 'active', walletAcknowledgedAt: { $notNull: true } } : {}),
+      }, select: ['productName'] });
       if (!target) throw new errors.ValidationError('Card unavailable.');
       productName = target.productName;
     } else {
       if (app.db.dialect.client === 'postgres' && await store.findOne({where:{
         checkoutKind:paidCheckout, customerRef:buyer.subject, issuerState:'issued',
       },select:['id']})) throw new errors.ValidationError('The pilot card is already issued.');
-      const currentQuote = await issuePrice(app,feeLimit,product);
+      const currentQuote = await issuePrice(app,customerFloor,product);
       if (!currentQuote || currentQuote.totalCents !== issueQuote!.totalCents)
         throw new errors.ValidationError('Review the updated price.');
       productName = currentQuote.product.name;
@@ -145,6 +148,7 @@ export async function createLiveDeposit(
     if (policy.state === 'incomplete') throw new errors.ValidationError('Paid card checkout unavailable.');
     const created = await store.create({data:{
       scorechainMinimum: policy.minimum,
+      ...(business ? { surfSubsidyCents: Math.max(0, load ? load.issuerCents - load.customerCents : feeLimit - pilotIssueCents) } : {}),
       documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,
       receivingAccount:first.address,treasuryAddress:destination,customerRef:buyer.subject,customerEmail:buyer.email,
       checkoutKind:kind,openOrderKey:buyer.subject,issuerProvider:'izipay',productSlug:product,productName,

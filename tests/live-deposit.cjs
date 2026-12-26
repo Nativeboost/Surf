@@ -20,7 +20,7 @@ module.exports=async function testIntake(app) {
   if (business) assert.ok(hasLedger, 'Business must use the isolated Postgres fixture');
   const issuePrice = business ? 500 : 4990;
   const initialBalance = business ? 0 : 1045;
-  const load = business ? {gross:2500,fee:88,credit:2412,provider:2471} : {gross:2000,fee:60,credit:1940,provider:1980};
+  const load = business ? {gross:2500,fee:88,credit:2412,provider:2614} : {gross:2000,fee:60,credit:1940,provider:1980};
   const users=app.db.query('plugin::users-permissions.user');
   const recipient=await users.create({data:{documentId:nonce(),username:'gift-fixture',email:'other@example.test',confirmed:true,blocked:false}});
   const other={subject:'surf-account-'+recipient.id,email:recipient.email};
@@ -58,7 +58,7 @@ module.exports=async function testIntake(app) {
       Object.assign(process.env, {
         SURF_PAID_PILOT_EMAIL:other.email, SURF_BUSINESS_PILOT_SUBJECT:owner.subject,
         SURF_BUSINESS_PILOT_EMAIL:owner.email, SURF_PAID_IZIPAY_TOPUP_ENABLED:'true',
-        SURF_IZIPAY_MAX_TOPUP_CENTS:'2500', SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS:'4000',
+        SURF_IZIPAY_MAX_TOPUP_CENTS:business?'20000':'2500', SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS:business?'50000':'4000',
       });
       const summary = buyer => accountInvoices(app,buyer,'portfolio',{view:'summary'});
       const { pilotProduct } = require('../dist/src/finance/paid-card-policy');
@@ -198,7 +198,7 @@ module.exports=async function testIntake(app) {
           issue_status:failAt?'failed':'paid_pending_issue'}});
         assert.equal(path,'/api/v1/cards/'+issuedId);
         return Response.json({success:true,data:{card_id:issuedId,client_card_ref:issuedReference,
-          cardholder_email:owner.email,issue_status:'issued',payment_status:'paid',price_paid_usd:3,
+          cardholder_email:owner.email,issue_status:'issued',payment_status:'paid',price_paid_usd:business?businessCost:3,
           card:{last4:'1234',brand:'mastercard',is_frozen:false,number:business ? '5240000000001234' : '5378000000001234',cvv:'456',exp_month:'08',exp_year:'2030',
              balance:fixtureCardCents / 100,pending_topup:0,balance_source:'live',balance_synced_at:isoUtc(fixtureObservation)},
         }});
@@ -276,23 +276,30 @@ module.exports=async function testIntake(app) {
     if (business) {
       await assert.rejects(accountInvoices(app,owner,'live-tron',input));
       process.env.SURF_BUSINESS_PILOT_ENABLED='true';
-      // Exercise the upgrade of the existing Flex-only DB, then repeat as on container restart.
+      // An existing pilot DB still enforces the old fixed load. Exercise restart too.
+      await app.db.connection.raw("ALTER TABLE surf_live_tron_deposits ADD CONSTRAINT surf_business_pilot_load_amount CHECK (checkout_kind <> 'izipay_topup' OR product_slug <> 'apple-google-pay' OR total_cents = 2500)");
       const { protectPaidOrderStates } = require('../dist/src/finance/paid-card-policy');
       await protectPaidOrderStates(app);
       await protectPaidOrderStates(app);
       process.env.SURF_CARD_SMTP_URL='smtps://fixture:fixture@mail.example.invalid';
       process.env.SURF_CARD_MAIL_FROM='surf@pilot.invalid';
       await assert.rejects(accountInvoices(app,owner,'live-tron',input)); // Provider fee over ceiling
-      businessCost=3;
+      businessCost=8;
+      networkFee=1.50;
+      Object.assign(process.env,{SURF_IZIPAY_MAX_ISSUE_CENTS:'800', SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS:'1600'});
+      delete process.env.SURF_BUSINESS_SUBSIDY_MAX_CENTS;
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      process.env.SURF_BUSINESS_SUBSIDY_MAX_CENTS='299';
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      process.env.SURF_BUSINESS_SUBSIDY_MAX_CENTS='300';
       delete process.env.SURF_CARD_MAIL_FROM;
       await assert.rejects(accountInvoices(app,owner,'live-tron',input));
       process.env.SURF_CARD_MAIL_FROM='surf@pilot.invalid';
-      liquidity=27.70; // One cent short of provider issue + load.
+      liquidity=7.99;
       await assert.rejects(accountInvoices(app,owner,'live-tron',input));
-      liquidity=59;
-      networkFee=1;
-      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
-      networkFee=0.10;
+      liquidity=8; // No speculative charge or balance requirement for a future load.
+      assert.equal((await accountInvoices(app,owner,'portfolio',{})).paidBusinessPriceUsd,5);
+      liquidity=250;
       priorCard={card_id:'card_unlinked',cardholder_email:owner.email.toUpperCase(),issue_status:'paid_pending_issue'};
       await assert.rejects(accountInvoices(app,owner,'live-tron',input));
       priorCard={...priorCard,issue_status:'issued',last4:'1111'};
@@ -324,9 +331,16 @@ module.exports=async function testIntake(app) {
     await assert.rejects(accountInvoices(app,owner,'activate',order),/Invalid reference/);
     row=await store.findOne({where:order});
     assert.equal(row.issuerProvider,'izipay');
+    if (business) {
+      assert.equal(row.totalCents,500);
+      assert.equal(row.issuerFeeLimitCents,800);
+      assert.equal(row.surfSubsidyCents,300);
+      await assert.rejects(app.db.connection('surf_live_tron_deposits').where({id:row.id})
+        .update({surf_subsidy_cents:301}), /surf_business_subsidy_v1/);
+    }
     if (app.db.dialect.client==='postgres')
       await assert.rejects(app.db.connection('surf_live_tron_deposits')
-        .where({id:row.id}).update({issuer_state:'issuing'}),/surf_paid_izipay_evidence_(check|v2)/);
+        .where({id:row.id}).update({issuer_state:'issuing'}),/surf_paid_izipay_evidence_(check|v2|v3)/);
     assert.equal(row.address,(await derive(cfg.xpub,1)).address);assert.equal(row.treasuryAddress,treasury);
     assert.equal((await accountInvoices(app,owner,'view',order)).address,null);
     await checkLiveDeposit(app,row);
@@ -439,7 +453,7 @@ module.exports=async function testIntake(app) {
       const posted = await moves().where('order_ref',order.reference).orderBy('booked_at').orderBy('kind');
       assert.deepEqual(posted.map(row => [row.kind, row.currency, String(row.amount_minor)]), [
         ['deposit','USDT',String(issuePrice*10000)], ['treasury','USDT',String(issuePrice*10000)],
-        ['issue_revenue','USDT',String(issuePrice*10000)], ['issuer_fee','USD','300'],
+        ['issue_revenue','USDT',String(issuePrice*10000)], ['issuer_fee','USD',business?'800':'300'],
       ]);
       assert.ok(posted.every(row => row.owner_ref === owner.subject));
       await assert.rejects(moves().where('order_ref',order.reference).update('amount_minor','1'), /append-only/);
@@ -454,6 +468,10 @@ module.exports=async function testIntake(app) {
     assert.equal(await accountInvoices(app,other,'card-code',setup),null);
     if (business) {
       assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].canPrepareWallet,true);
+      const beforeWallet = {cardReference:order.reference,grossCents:load.gross};
+      assert.equal(await accountInvoices(app,owner,'wallet-acknowledge',order),null);
+      assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].canTopUp,false);
+      await assert.rejects(accountInvoices(app,owner,'live-fund-quote',beforeWallet));
       const mail=require('../dist/src/customer/card-detail-mail');
       const saved=mail.sendCardDetailCode;
       const codes=new Map();
@@ -476,6 +494,13 @@ module.exports=async function testIntake(app) {
         assert.deepEqual(Object.keys(success[0].value).sort(),['cvv','expMonth','expYear','pan','walletUntil']);
         await assert.rejects(accountInvoices(app,owner,'card-details',verify));
         assert.equal(walletRequests,1);
+        assert.equal(await accountInvoices(app,other,'wallet-acknowledge',order),null);
+        await assert.rejects(accountInvoices(app,owner,'live-fund-quote',beforeWallet));
+        const armed=(await accountInvoices(app,owner,'portfolio',{})).liveCards[0];
+        assert.equal(armed.walletPrepared,true);
+        assert.equal(armed.canTopUp,false);
+        for (let i=0;i<2;i++) assert.deepEqual(await accountInvoices(app,owner,'wallet-acknowledge',order),{acknowledged:true});
+        assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].walletAcknowledged,true);
         assert.equal(topupPosts,0);
         assert.equal(balanceDebits,1);
         console.log('PASS: owner-verified IZIPAY wallet preparation, separate email challenge, one signed POST and no debit');
@@ -619,12 +644,22 @@ module.exports=async function testIntake(app) {
     if (hasLedger) {
       Object.assign(process.env,{
         SURF_PAID_PILOT_EMAIL:business?other.email:owner.email, SURF_PAID_IZIPAY_TOPUP_ENABLED:'true',
-        SURF_IZIPAY_MAX_TOPUP_CENTS:'2500', SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS:'4000',
+        SURF_IZIPAY_MAX_TOPUP_CENTS:business?'20000':'2500', SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS:business?'50000':'4000',
       });
       const topups = require('../dist/src/finance/live-card-topup');
       const args = {cardReference:order.reference,grossCents:load.gross};
       if (business) {
-        await assert.rejects(accountInvoices(app,owner,'live-fund-quote',{...args,grossCents:2499}));
+        for (const [grossCents,credit] of [[500,482],[725,700],[1234,1191],[2499,2412],[4001,3861],[13183,12722]]) {
+          const quote=await accountInvoices(app,owner,'live-fund-quote',{...args,grossCents});
+          assert.equal(quote.creditCents,credit);
+          assert.equal(quote.feeCents,grossCents-credit);
+        }
+        for (const bad of [499,500.1,20001,'500',null]) await assert.rejects(accountInvoices(app,owner,'live-fund-quote',{...args,grossCents:bad}));
+        process.env.SURF_BUSINESS_SUBSIDY_MAX_CENTS='113';
+        await assert.rejects(accountInvoices(app,owner,'live-fund-quote',args));
+        process.env.SURF_BUSINESS_SUBSIDY_MAX_CENTS='300';
+        await assert.rejects(accountInvoices(app,owner,'live-fund',{...args,creditCents:load.gross,nonce:nonce(),surfSubsidyCents:9999}));
+        await assert.rejects(accountInvoices(app,{...owner,email:other.email},'live-fund-quote',args));
         await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,nonce:nonce()}));
       }
       await assert.rejects(accountInvoices(app,other,'live-fund-quote',args));
@@ -677,15 +712,46 @@ module.exports=async function testIntake(app) {
       assert.equal((await accountInvoices(app,owner,'card-balance',order)).balanceCents,initialBalance+load.credit);
       if (business) {
         const portfolio=await accountInvoices(app,owner,'portfolio',{view:'summary'});
-        assert.equal(portfolio.liveCards[0].canTopUp,false);
+        assert.equal(portfolio.liveCards[0].canTopUp,true);
         assert.equal(portfolio.paidBusinessPriceUsd,null);
         assert.equal(portfolio.businessInvitation,null);
         assert.equal(portfolio.liveCards.length,1);
         assert.equal(portfolio.livePurchases.find(p => p.purpose === 'topup').creditCents,load.credit);
+        const firstTopUp=topupOrder.reference;
+        assert.equal((await store.findOne({where:topupOrder})).surfSubsidyCents,114);
+        let expectedBalance=load.credit;
+        for (const [gross,credit,provider,tx,collection] of [
+          [1234,1191,1368,'3','4'], [4001,3861,4093,'5','6'], [13183,12722,13135,'7','8'],
+        ]) {
+          Object.assign(load,{gross,credit,fee:gross-credit,provider});
+          args.grossCents=gross;
+          await receiveTopUp(tx.repeat(64),collection.repeat(64));
+          assert.notEqual(topupOrder.reference,firstTopUp);
+          const paid=await store.findOne({where:topupOrder});
+          assert.equal(paid.issuerState,'funded');
+          assert.equal(paid.surfSubsidyCents,Math.max(0,provider-gross));
+          expectedBalance+=credit;
+          assert.equal((await accountInvoices(app,owner,'card-balance',order)).balanceCents,expectedBalance);
+        }
+        assert.equal(topupPosts,4);
+        assert.equal(balanceDebits,1);
+        const settled=await app.db.query('api::payment-event.payment-event').findMany({
+          where:{eventKind:{$in:['issuer_issued','topup_credited']}},orderBy:{id:'asc'},
+        });
+        assert.deepEqual(settled.map(e=>e.details.settledSubsidyCents),[300,114,134,92,0]);
+        for (const event of settled) {
+          const rows=await movements().where({owner_ref:owner.subject,order_ref:event.reference});
+          const receipt=rows.find(r=>['issue_revenue','topup_settled'].includes(r.kind));
+          const expense=rows.filter(r=>r.currency==='USD').reduce((total,r)=>total+Number(r.amount_minor),0);
+          assert.equal(Math.max(0,expense-Number(receipt.amount_minor)/10000),event.details.settledSubsidyCents);
+          assert.ok(event.details.settledSubsidyCents <= event.details.reservedSubsidyCents);
+        }
+        // Existing debits plus the next issuer debit exceed this daily budget.
+        process.env.SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS='30000';
         await assert.rejects(accountInvoices(app,owner,'live-fund-quote',args));
-        await assert.rejects(accountInvoices(app,owner,'live-fund',{...args,creditCents:load.credit,nonce:nonce()}));
-        assert.equal(topupPosts,1);
-        console.log('PASS: Business pilot, one $5 issue and one $25 load, $0.88 fee, $24.12 verified card balance');
+        process.env.SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS='50000';
+        assert.equal((await accountInvoices(app,owner,'live-fund-quote',args)).creditCents,load.credit);
+        console.log('PASS: one subsidised Business, Wallet acknowledgement, repeat variable loads, exact fees, no duplicate issuer debit');
         return;
       }
       const spentAt = Math.floor(fixtureObservation / 1000) + 1;
@@ -726,7 +792,7 @@ module.exports=async function testIntake(app) {
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, paid issuance, timeout recovery and legacy reconciliation');
   }finally{
     if (business) { delete process.env.SURF_CARD_MAIL_FROM; delete process.env.SURF_CARD_SMTP_URL; }
-    for (const key of ['SURF_BUSINESS_PILOT_ENABLED','SURF_BUSINESS_PILOT_SUBJECT','SURF_BUSINESS_PILOT_EMAIL','SURF_PAID_IZIPAY_ENABLED','SURF_PAID_PILOT_EMAIL','IZIPAY_FLEX_ISSUE_KEY','IZIPAY_FLEX_ISSUE_SIGNING_SECRET',
+    for (const key of ['SURF_BUSINESS_SUBSIDY_MAX_CENTS','SURF_BUSINESS_PILOT_ENABLED','SURF_BUSINESS_PILOT_SUBJECT','SURF_BUSINESS_PILOT_EMAIL','SURF_PAID_IZIPAY_ENABLED','SURF_PAID_PILOT_EMAIL','IZIPAY_FLEX_ISSUE_KEY','IZIPAY_FLEX_ISSUE_SIGNING_SECRET',
       'SURF_IZIPAY_MAX_ISSUE_CENTS','SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS','IZIPAY_FLEX_WEBHOOK_SECRET',
       'SURF_PAID_IZIPAY_TOPUP_ENABLED','SURF_IZIPAY_MAX_TOPUP_CENTS','SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS']) delete process.env[key];
     delete process.env.SURF_LIVE_SCHEDULER;
