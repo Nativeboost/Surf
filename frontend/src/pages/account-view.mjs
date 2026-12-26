@@ -68,6 +68,8 @@ function IssuedBalance({React, reference, api, hidden, buttonClass}) {
 function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLink}) {
   const h = React.createElement;
   const [challenge, setChallenge] = React.useState(null);
+  const [wallet, setWallet] = React.useState(false);
+  const [walletUntil, setWalletUntil] = React.useState(0);
   const [code, setCode] = React.useState('');
   const [details, setDetails] = React.useState(null);
   const [message, setMessage] = React.useState('');
@@ -76,10 +78,15 @@ function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLi
   const clear = React.useCallback(() => {
     request.current?.abort();
     request.current = null;
-    setBusy(false); setChallenge(null); setCode(''); setDetails(null); setMessage('');
+    setBusy(false); setChallenge(null); setCode(''); setDetails(null); setMessage(''); setWallet(false);
   }, []);
   React.useEffect(() => {
-    const onVisibility = () => { if (document.hidden) clear(); };
+    // Switching to email on mobile must not discard a pending challenge.
+    const onVisibility = () => {
+      if (!document.hidden) return;
+      if (challenge && !details && !request.current) setCode('');
+      else clear();
+    };
     document.addEventListener('visibilitychange',onVisibility);
     window.addEventListener('pagehide',clear);
     return () => {
@@ -87,13 +94,18 @@ function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLi
       document.removeEventListener('visibilitychange',onVisibility);
       window.removeEventListener('pagehide',clear);
     };
-  }, [clear]);
+  }, [clear, challenge, details]);
+  React.useEffect(() => {
+    if (!walletUntil) return;
+    const timer = setTimeout(() => setWalletUntil(0), Math.max(0, walletUntil - Date.now()));
+    return () => clearTimeout(timer);
+  }, [walletUntil]);
   React.useEffect(() => {
     if (!details) return;
     const timer = setTimeout(clear,30000);
     return () => clearTimeout(timer);
   }, [details,clear]);
-  async function submit(event) {
+  async function submit(event, prepare = wallet) {
     event.preventDefault();
     if (request.current || document.hidden) return;
     const ac = new AbortController();
@@ -102,14 +114,20 @@ function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLi
     try {
       const demo = card.providerMode === 'simulation';
       const data = await api(demo ? 'test-card-details' : challenge ? 'card-details' : 'card-code',
-        {reference:card.reference,...(challenge ? {challenge,code} : {})},ac.signal);
+        {reference:card.reference,...(prepare ? {prepareWallet:true} : {}),...(challenge ? {challenge,code} : {})},ac.signal);
       if (ac.signal.aborted || document.hidden) return;
-      if (challenge || demo) { setDetails(data); setChallenge(null); setCode(''); }
-      else setChallenge(data.challenge);
+      if (challenge || demo) {
+        if (prepare) {
+          if (!Number.isSafeInteger(data.walletUntil) || data.walletUntil <= Date.now()) throw new Error('Unavailable');
+          setWalletUntil(data.walletUntil);
+        }
+        setDetails(data); setChallenge(null); setCode('');
+      } else { setWallet(prepare); setChallenge(data.challenge); }
     } catch (error) {
       if (!ac.signal.aborted) {
         setCode('');
-        setMessage(challenge && error.status === 422 ? 'Check the code or request a new one.' : 'Card details are unavailable. Please try again.');
+        setMessage(prepare ? 'Apple Pay setup could not be confirmed. Check your email code. If a setup is pending, wait 10 minutes before trying again.' :
+          challenge && error.status === 422 ? 'Check the code or request a new one.' : 'Card details are unavailable. Please try again.');
       }
     } finally {
       if (request.current === ac) { request.current = null; setBusy(false); }
@@ -120,15 +138,20 @@ function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLi
       h('div',null,h('h3',null,title),h('p',null,String(card.network || 'Card').toUpperCase()+' •••• '+cardSuffix(card,'••••')+' · '+card.status))),
     card.canReadBalance && h(IssuedBalance,{React,reference:card.reference,api,hidden,buttonClass:styles.changeMethodBtn}),
     fundingLink,
+    walletUntil > 0 && h('p',{role:'status'},'Open Apple Wallet → + → Debit or Credit Card. Enter the card manually by ',
+      new Date(walletUntil).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),
+      '. Enter the issuer’s verification code only in Wallet.'),
     card.providerMode === 'simulation' && h('p',null,card.origin === 'gift' ? 'Gift · Test card' : 'Test card', ' · Demo details only'),
     details ? h('div',null,h('p',null,'Card number ',h('strong',null,details.pan.match(/.{1,4}/g).join(' '))),
       h('p',null,'Valid until ',h('strong',null,String(details.expMonth).padStart(2,'0')+' / '+details.expYear)),
       h('p',null,'CVV ',h('strong',null,details.cvv))) :
       card.status === 'active' && h('form',{onSubmit:submit},
-        challenge && h('label',null,'Code sent to your email',h('input',{type:'text',inputMode:'numeric',autoComplete:'one-time-code',
+        !challenge && card.canPrepareWallet && !walletUntil && h('button',{type:'button',className:styles.changeMethodBtn,disabled:busy,
+          onClick:event=>submit(event,true)},'Set up Apple Pay'),
+        challenge && h('label',null,wallet ? 'Enter the Surf Card email code to start a 10-minute Apple Pay setup window' : 'Code sent to your email',h('input',{type:'text',inputMode:'numeric',autoComplete:'one-time-code',
           pattern:'[0-9]{6}',maxLength:6,required:true,value:code,onChange:e=>setCode(e.target.value.replace(/[^0-9]/g,''))})),
         h('button',{type:'submit',className:styles.changeMethodBtn,disabled:busy || Boolean(challenge && code.length!==6)},
-          busy?'Please wait…':challenge?'Verify and show details':'Show card details')),
+          busy?'Please wait…':challenge?(wallet?'Verify and start setup':'Verify and show details'):'Show card details')),
     (details || challenge || busy) && h('button',{type:'button',className:styles.backBtn,onClick:clear},details?'Hide details':'Cancel'),
     message && h('p',{role:'alert'},message));
 }

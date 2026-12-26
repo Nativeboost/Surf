@@ -46,7 +46,8 @@ export async function paidFlexPrice(app: Core.Strapi, buyer: Buyer) {
 }
 
 export async function businessPilotPrice(app: Core.Strapi, buyer: Buyer) {
-  if (pilotProduct(app, buyer) !== businessProduct) return null;
+  if (pilotProduct(app, buyer) !== businessProduct ||
+      !process.env.SURF_CARD_SMTP_URL?.trim() || !process.env.SURF_CARD_MAIL_FROM?.trim()) return null;
   const config = paidCheckoutConfig();
   if (!config || !await receivingConfig(app) || !canOfferLiveTopUp(app, buyer) ||
       !await assertLedgerReady(app).then(() => true, () => false)) return null;

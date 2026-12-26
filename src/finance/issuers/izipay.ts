@@ -119,7 +119,7 @@ function funding(
 
 // Keys, not a base URL override, select the environment. Never forward a bearer
 // token to an alternative host or follow a provider redirect.
-function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'topup') {
+function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'topup' | 'wallet') {
   const credential = () => {
     const token = process.env[prefix + '_KEY'];
     if (
@@ -136,16 +136,20 @@ function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'top
   };
   async function call(
     resource: string,
-    body?: Record<string, unknown>,
+    body?: Record<string, unknown> | null,
     key?: string,
   ) {
     const token = apiKey();
     const secret = process.env[prefix + '_SIGNING_SECRET'];
-    if (body && !sandbox && !((liveWrite === 'issue' && resource === 'cards/issue') ||
+    // The wallet command is a bodyless POST. No code retrieval or forwarding.
+    const walletArm = body === null && liveWrite === 'wallet' &&
+      /^cards\/[A-Za-z0-9_-]{1,96}\/apple-pay-code$/.test(resource);
+    if (body === null && !walletArm) throw new Error('Invalid issuer command');
+    if (body !== undefined && !sandbox && !walletArm && !((liveWrite === 'issue' && resource === 'cards/issue') ||
       (liveWrite === 'topup' && /^cards\/[A-Za-z0-9_-]{1,96}\/topup$/.test(resource))))
       throw new Error('Live commands disabled');
     const path = '/api/v1/' + resource;
-    const raw = body === undefined ? undefined : JSON.stringify(body);
+    const raw = body === undefined ? undefined : body === null ? '' : JSON.stringify(body);
     const headers: Record<string, string> = {
       Authorization: 'Bearer ' + token,
     };
@@ -156,7 +160,7 @@ function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'top
       const ts = String(Math.floor(Date.now() / 1000));
       headers['X-Timestamp'] = ts;
       headers['X-Signature'] = createHmac('sha256', secret)
-        .update([ts, raw ? 'POST' : 'GET', path, raw ?? ''].join('\n'))
+        .update([ts, raw === undefined ? 'GET' : 'POST', path, raw ?? ''].join('\n'))
         .digest('hex');
     }
     const envelope = await requestJson(
@@ -299,11 +303,20 @@ export function izipayPaidCard(product: Product = 'virtual-card') {
         frozen: card.is_frozen, feeCents: cents(row.price_paid_usd),
       };
     },
-    async inspect(binding: Binding) {
+    async inspect(binding: Binding, walletOwner?: string) {
       const data = await call('cards/' + identifier(binding.id));
+      if (walletOwner !== undefined)
+        requireValue(product === 'apple-google-pay' && data.cardholder_email === walletOwner);
       return checkedCard(data, binding);
     },
   };
+}
+
+// Only the issuer delivers the verification code to the cardholder's email.
+export async function prepareIzipayWallet(id: string) {
+  const { call } = connection('IZIPAY_FLEX_ISSUE', false, 'wallet');
+  const result = await call('cards/' + identifier(id) + '/apple-pay-code', null);
+  requireValue(result.card_id === id && result.status === 'armed' && result.expires_in === 600);
 }
 
 export function izipayPaidTopUp() {

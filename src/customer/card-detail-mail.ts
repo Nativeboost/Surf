@@ -15,7 +15,7 @@ function createPool(raw: string) {
 
 let pool: { raw: string; transport: ReturnType<typeof createPool> } | undefined;
 
-export async function sendCardDetailCode(to: string, code: string, expiresAt: number, last4: string) {
+export async function sendCardDetailCode(to: string, code: string, expiresAt: number, last4: string, wallet = false) {
   const raw = process.env.SURF_CARD_SMTP_URL;
   const from = process.env.SURF_CARD_MAIL_FROM;
   if (!raw || !from) throw new Error('Card email delivery unavailable');
@@ -24,6 +24,6 @@ export async function sendCardDetailCode(to: string, code: string, expiresAt: nu
     pool?.transport.close();
     pool = { raw, transport };
   }
-  await pool.transport.sendMail({to,from,subject:'View your Surf Card details',
-    text:'Enter '+code+' to view the details of your card ending in '+last4+'. This code expires at '+new Date(expiresAt).toUTCString()+'.'});
+  await pool.transport.sendMail({to,from,subject:wallet ? 'Set up Apple Pay for your Surf Card' : 'View your Surf Card details',
+    text:'Enter '+code+(wallet ? ' in Surf Card to prepare Apple Pay and view your card ending in ' : ' to view the details of your card ending in ')+last4+'. This code expires at '+new Date(expiresAt).toUTCString()+'.'});
 }
