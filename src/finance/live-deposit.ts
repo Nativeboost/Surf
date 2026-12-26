@@ -14,7 +14,7 @@ import { reconcileTreasury } from './tron-collection';
 import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
 import { izipayPaidCard } from './issuers/izipay';
-import { businessProduct, liveOnly, pilotIssueCents, businessSubsidyLimit, businessRetailBps, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp } from './paid-card-policy';
+import { businessProduct, liveOnly, orderReference, pilotIssueCents, businessSubsidyLimit, businessRetailBps, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp } from './paid-card-policy';
 import { reconcilePaidCards } from './paid-card-issuance';
 import { assertLedgerReady } from './customer-ledger';
 import { listTopUpTariffs } from './top-up-settings';
@@ -39,11 +39,22 @@ async function issuePrice(app: Core.Strapi, minCents: number, slug: typeof flexP
 }
 
 export async function paidFlexPrice(app: Core.Strapi, buyer: Buyer) {
-  if (pilotProduct(app, buyer) !== flexProduct) return null;
+  if (pilotProduct(app, buyer, flexProduct) !== flexProduct) return null;
   const config = paidCheckoutConfig();
   if (!config || !await receivingConfig(app)) return null;
   if (app.db.dialect.client === 'postgres' && !await assertLedgerReady(app).then(() => true, () => false)) return null;
+  if (liveOnly(buyer) && (!process.env.SURF_CARD_SMTP_URL?.trim() || !process.env.SURF_CARD_MAIL_FROM?.trim() ||
+      !canOfferLiveTopUp(app, buyer, flexProduct) || await alreadyIssued(app, buyer) ||
+      !await izipayPaidCard(flexProduct).canIssueFirstFlex(buyer.email, config.maxFeeCents).catch(() => false))) return null;
   return (await issuePrice(app, config.maxFeeCents, flexProduct))?.product.priceUsd ?? null;
+}
+
+async function alreadyIssued(app: Core.Strapi, buyer: Buyer) {
+  return await app.db.query(deposits).findOne({where: {
+    customerRef: buyer.subject, issuerState: 'issued',
+  }, select:['id']}) || await app.db.query('api::flex-pilot-card.flex-pilot-card').findOne({
+    where: { ownerSubject: buyer.subject }, select: ['id'],
+  });
 }
 
 async function businessIssueOffer(app: Core.Strapi, buyer: Buyer) {
@@ -53,12 +64,7 @@ async function businessIssueOffer(app: Core.Strapi, buyer: Buyer) {
   const config = paidCheckoutConfig();
   if (!config || !await receivingConfig(app) || !canOfferLiveTopUp(app, buyer) ||
       !await assertLedgerReady(app).then(() => true, () => false)) return null;
-  const existing = await app.db.query(deposits).findOne({ where: {
-    customerRef: buyer.subject, issuerState: 'issued',
-  }, select: ['id'] });
-  if (existing || await app.db.query('api::flex-pilot-card.flex-pilot-card').findOne({
-    where: { ownerSubject: buyer.subject }, select: ['id'],
-  })) return null;
+  if (await alreadyIssued(app, buyer)) return null;
   // No top-up amount is chosen or reserved at purchase. Funding gets its own quote.
   const tariff = (await listTopUpTariffs(app, false)).find(t => t.purpose === 'apple_google_top_up_v1');
   if (!tariff || tariff.retailBps !== businessRetailBps || !await issuePrice(app, 0, businessProduct)) return null;
@@ -76,14 +82,18 @@ export async function createLiveDeposit(
   const topup = kind === paidTopUp;
   const issuer = topup ? null : paidCheckoutConfig();
   const config = await receivingConfig(app);
-  const product = pilotProduct(app, buyer);
-  if (!product || !config || (topup ? !canOfferLiveTopUp(app, buyer) : !issuer || input.slug !== product || input.quantity !== 1) ||
+  const store = app.db.query(deposits);
+  // Top-ups inherit the owned card's product, never a caller-supplied slug.
+  const target = topup && typeof input.cardReference === 'string' && orderReference.test(input.cardReference)
+    ? await store.findOne({where:{reference:input.cardReference,customerRef:buyer.subject,
+        checkoutKind:paidCheckout, issuerState:'issued'},select:['productSlug']}) : null;
+  const product = pilotProduct(app, buyer, topup ? target?.productSlug : input.slug);
+  if (!product || !config || (topup ? !target || !canOfferLiveTopUp(app, buyer, product) : !issuer || input.slug !== product || input.quantity !== 1) ||
       typeof input.nonce !== 'string' || !/^[a-f0-9]{32}$/.test(input.nonce))
     throw new errors.ValidationError('Paid card checkout unavailable.');
   const nonceParts = topup ? [buyer.subject, kind, input.nonce] : [buyer.subject, input.nonce];
   const reference = 'live-' + createHmac('sha256', app.config.get<string[]>('server.app.keys')[0])
     .update(JSON.stringify(nonceParts)).digest('hex').slice(0,32);
-  const store = app.db.query(deposits);
   const resultIfSaved = (saved: { reference: string; productSlug: string; totalCents: number; checkoutKind?: string;
     topupCardReference?: string; topupCreditCents?: number }) => {
     if (saved.checkoutKind !== kind || saved.productSlug !== product ||
@@ -99,6 +109,8 @@ export async function createLiveDeposit(
   if (app.db.dialect.client === 'postgres') await assertLedgerReady(app);
   const load = topup ? await quoteLiveTopUp(app,buyer,input) : null;
   const business = product === businessProduct;
+  if (!topup && !business && liveOnly(buyer) && !await paidFlexPrice(app, buyer))
+    throw new errors.ValidationError('Flex+ issuance unavailable.');
   const offer = !topup && business ? await businessIssueOffer(app, buyer) : null;
   if (!topup && business && !offer) throw new errors.ValidationError('Business issuance unavailable.');
   // Freeze the actual issuer quote, never the entire subsidy allowance.

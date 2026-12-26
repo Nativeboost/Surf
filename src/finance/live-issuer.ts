@@ -16,7 +16,6 @@ const previousFlexCard = /^surf-flex-pilot-[a-f0-9]{32}$/;
 const previousFlexUid = 'api::flex-pilot-card.flex-pilot-card';
 
 export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
-  const product = pilotProduct(app, buyer);
   const funding = liveTopUpConfig(app);
   const [cards, previous] = await Promise.all([app.db
     .query(deposits)
@@ -41,22 +40,26 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
       where: { ownerSubject: buyer.subject, state: 'issued' },
       select: ['reference', 'last4', 'frozen'],
     })]);
-  return [...cards.map((c) => ({
-    reference: c.reference,
-    productName: c.productName,
-    last4: c.issuerLast4,
-    network: c.issuerNetwork,
-    status: c.issuerStatus,
-    canReadBalance: ledgerEnabled(app) && c.issuerProvider === 'izipay',
-    ...(product === businessProduct && c.productSlug === businessProduct && c.issuerStatus === 'active' &&
-      c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.customerEmail === buyer.email ? {
-        canPrepareWallet: true, walletPrepared: Boolean(c.walletPreparedAt),
-        walletAcknowledged: Boolean(c.walletAcknowledgedAt),
-      } : {}),
-    ...(funding && c.productSlug === product ? { maxTopUpCents: funding.maxCents } : {}),
-    canTopUp: (product !== businessProduct || Boolean(c.walletAcknowledgedAt && c.customerEmail === buyer.email)) &&
-      c.productSlug === product && c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.issuerStatus === 'active' && canOfferLiveTopUp(app,buyer),
-  })), ...previous.map((c) => ({
+  return [...cards.map((c) => {
+    const product = pilotProduct(app, buyer, c.productSlug);
+    return {
+      slug: c.productSlug,
+      reference: c.reference,
+      productName: c.productName,
+      last4: c.issuerLast4,
+      network: c.issuerNetwork,
+      status: c.issuerStatus,
+      canReadBalance: ledgerEnabled(app) && c.issuerProvider === 'izipay',
+      ...(product === businessProduct && c.productSlug === businessProduct && c.issuerStatus === 'active' &&
+        c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.customerEmail === buyer.email ? {
+          canPrepareWallet: true, walletPrepared: Boolean(c.walletPreparedAt),
+          walletAcknowledged: Boolean(c.walletAcknowledgedAt),
+        } : {}),
+      ...(funding && c.productSlug === product ? { maxTopUpCents: funding.maxCents } : {}),
+      canTopUp: (product !== businessProduct || Boolean(c.walletAcknowledgedAt && c.customerEmail === buyer.email)) &&
+        c.productSlug === product && c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.issuerStatus === 'active' && canOfferLiveTopUp(app,buyer,c.productSlug),
+    };
+  }), ...previous.map((c) => ({
     reference: c.reference, productName: 'Flex+', last4: c.last4,
     network: 'mastercard', status: c.frozen ? 'frozen' : 'active',
     canReadBalance: ledgerEnabled(app),

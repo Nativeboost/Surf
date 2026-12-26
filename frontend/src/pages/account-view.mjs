@@ -656,7 +656,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           h('input',{className:F.input,type:'text',inputMode:'decimal',value,placeholder:'0.00',disabled:busy,
             'aria-invalid':amount && !valid ? 'true' : undefined,'aria-describedby':card.maxTopUpCents ? 'live-limit' : undefined,
             onChange:event=>{ setAmount(event.target.value); setTopupQuote(null); }})),
-        card.maxTopUpCents && h('small',{id:'live-limit',className:F.limit},'5–'+currency(maximum)+' USDT'+(account.liveOnly?' · 3.5% fee':'')),
+        card.maxTopUpCents && h('small',{id:'live-limit',className:F.limit},'5–'+currency(maximum)+' USDT'+(account.liveOnly?' · '+(hasWallet(card)?'3.5':'3')+'% fee':'')),
         amount && !valid && h('p',{role:'status',className:F.error},cents > maximum ? 'Amount exceeds the top-up limit.' : 'Enter at least 5 USDT with up to two decimal places.'),
         quote ? h(React.Fragment,null,
           h('dl',{className:F.breakdown},row('Top-up fee',currency(quote.feeCents)+' USDT'),row('Credit to card','$'+currency(quote.creditCents))),
@@ -736,6 +736,16 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const flex = buy === 'virtual-card';
     const offer = flex ? account.paidFlexPriceUsd : buy === 'apple-google-pay' && account.liveOnly ? account.paidBusinessPriceUsd : null;
     const paidPlan = offer != null;
+    const preview = flex ? account.pendingFlexPriceUsd : buy === 'apple-google-pay' ? account.businessInvitation?.priceUsd : null;
+    if (!invoiceId && !paidPlan && account.liveOnly && !sandbox && quantity === 1 && Number.isFinite(preview) && preview > 0) {
+      return h(React.Fragment,null,header('Review your order'),
+        h('div',{className:C.grid},
+          summary(product,'1 card','One-time fee','$'+currency(Math.round(preview*100)),null,
+            link('Back to cards',shop,C.backBtn)),
+          area('Payment',h('p',{role:'status',className:C.methodCard__sub},
+            portfolio?.isFetching ? 'Checking availability…' : 'Payments are temporarily unavailable. No invoice has been created.'),
+            act('Retry checkout',retry,clsBtn,portfolio?.isFetching))));
+    }
     if (!sandbox && (invoiceId ? invoice.mode !== 'tron_mainnet' : !paidPlan))
       return h(React.Fragment,null,header('Checkout unavailable'),
         h('p',{role:'status'},'Payments are not available for this order. No transfer is required.'),
@@ -794,7 +804,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           h('span',null,live?'Send the exact amount to this invoice address before it expires.':sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
         h('div',{className:C.waitingBar,role:'status'},state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state)),
         awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference+'paid';onAccountChanged?.();setReload(x=>x+1);},clsBtn),
-        ['issued','simulated_active'].includes(state) && link(state==='issued' && account.liveOnly ? 'Set up Apple Pay in Cards' : 'View issued cards',shop,C.backBtn),
+        ['issued','simulated_active'].includes(state) && link(state==='issued' && account.liveOnly && hasWallet(invoice) ? 'Set up Apple Pay in Cards' : 'View issued cards',shop,C.backBtn),
         state==='topup_credited' && link('View card balance','/dashboard',C.backBtn),
         state==='paid' && link('Go to Home','/dashboard',C.backBtn));
       body=h('div',{className:C.invoiceCol},selector,details);
@@ -820,9 +830,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       const price = business ? account.paidBusinessPriceUsd : account.paidFlexPriceUsd;
       if (sandbox && price == null) return product;
       // Prices shown while setup is pending must never become checkout quotes.
-      const pending = business ? invitation : null;
-      return {...product, priceUsd:price ?? pending?.priceUsd ?? null, singleCardOrder:true,
-        pendingAccount:pending?.accountRef, liveUnavailable:price == null && !pending};
+      const display = business ? invitation?.priceUsd :
+        account.liveOnly && product.slug === 'virtual-card' ? account.pendingFlexPriceUsd : null;
+      return {...product, priceUsd:price ?? display ?? null, singleCardOrder:true,
+        reviewOnly:price == null && display != null, liveUnavailable:price == null && display == null};
     });
     // A temporarily delisted product may still have an invitation. It can
     // display the personal fee but has no checkout route or live quote.
@@ -839,17 +850,17 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       h('div',{className:C.offerActions},
         act('Check price',retry,C.checkPrice,portfolio?.isFetching),
         routeLink('/dashboard/support',C.supportLink,'Contact support')));
-    const singleBusiness = account?.liveOnly && account.liveCards?.some(card=>card.canPrepareWallet);
+    const singlePilotCard = account?.liveOnly && account.liveCards?.length > 0;
     const accountFooter = h('div',{'data-surf-owned':true},
       !mobile && unavailable && purchaseNotice,
       error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       fundingNotice,
-      singleBusiness && liveCards(),
+      singlePilotCard && liveCards(),
       account?.livePurchases?.length > 0 && area('Live payment invoices',account.livePurchases.map(p =>
         h('p',{key:p.reference},link((p.purpose === 'topup' ? 'Top-up' : planFor(p).title)+' · '+currency(p.totalCents)+' USDT · '+invoiceStatus(p.state),
           shop+'?invoice='+encodeURIComponent(p.reference),C.changeMethodBtn)))),
-      !singleBusiness && liveCards(),owned);
-    if (singleBusiness) return h(Shell,null,accountFooter);
+      !singlePilotCard && liveCards(),owned);
+    if (singlePilotCard) return h(Shell,null,accountFooter);
     return h(Catalog,{catalog,purchaseNotice:(mobile || invitation) && purchaseNotice,accountFooter});
   }
   let content = null;

@@ -89,26 +89,30 @@ module.exports=async function testIntake(app) {
       for (const action of testActions) assert.equal(await accountInvoices(app,owner,action,input),null);
       process.env.SURF_BUSINESS_PILOT_EMAIL=owner.email;
       process.env.SURF_BUSINESS_PILOT_SUBJECT=owner.subject;
-      // A stale registration invite or case variation can no longer hide the
-      // pending fee. Neither qualifies as a live payment quote.
+      // Both choices can be reviewed before payments are enabled.
       process.env.SURF_PAID_PILOT_EMAIL=owner.email;
-      process.env.SURF_BUSINESS_PILOT_ENABLED='true';
+      process.env.SURF_BUSINESS_PILOT_ENABLED='false';
       for (const buyer of [owner,{...owner,email:owner.email.toUpperCase()}]) {
         const pendingOwner=await summary(buyer);
         assert.deepEqual(pendingOwner.businessInvitation,{priceUsd:5,accountRef:owner.subject});
         assert.equal(pendingOwner.paidBusinessPriceUsd,null);
         assert.equal(pendingOwner.paidFlexPriceUsd,null);
+        assert.equal(pendingOwner.pendingFlexPriceUsd,buyer.email === owner.email ? 49.90 : null);
+        await assert.rejects(accountInvoices(app,buyer,'live-tron',flex));
         assert.equal(pilotProduct(app,buyer),null);
         await assert.rejects(accountInvoices(app,buyer,'live-tron',{...input,quotedCents:500}));
       }
-      process.env.SURF_PAID_PILOT_EMAIL=other.email;
+      process.env.SURF_BUSINESS_PILOT_ENABLED='true';
       for (const mismatch of [{...owner,email:stranger.email},{...owner,subject:stranger.subject}]) {
         const profile=await summary(mismatch);
         assert.equal(profile.liveOnly,true);
         assert.equal(profile.businessInvitation,null);
+        assert.equal(profile.pendingFlexPriceUsd,null);
+        assert.equal(pilotProduct(app,mismatch,flex.slug),null);
         assert.equal(profile.paidBusinessPriceUsd,null);
         assert.equal(pilotProduct(app,mismatch),null);
       }
+      process.env.SURF_PAID_PILOT_EMAIL=other.email;
       delete process.env.SURF_BUSINESS_PILOT_ENABLED;
       const safe=await summary(owner);
       assert.equal(safe.businessInvitation.priceUsd,5);
@@ -332,6 +336,17 @@ module.exports=async function testIntake(app) {
       const ready=await accountInvoices(app,owner,'portfolio',{});
       assert.equal(ready.paidBusinessPriceUsd,5);
       assert.equal(ready.businessInvitation,null);
+      assert.equal(ready.paidFlexPriceUsd,null);
+      process.env.SURF_PAID_PILOT_EMAIL=owner.email;
+      const dual=await accountInvoices(app,owner,'portfolio',{view:'summary'});
+      assert.equal(Number(dual.paidFlexPriceUsd),49.90);
+      assert.equal(dual.paidBusinessPriceUsd,5);
+      assert.equal(dual.pendingFlexPriceUsd,null);
+      await assert.rejects(accountInvoices(app,owner,'live-tron',{...flex,quotedCents:500}));
+      priorCard={card_id:'card_unlinked',cardholder_email:owner.email,issue_status:'paid_pending_issue'};
+      await assert.rejects(accountInvoices(app,owner,'live-tron',flex));
+      priorCard=null;
+      process.env.SURF_PAID_PILOT_EMAIL=other.email;
       await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quotedCents:5900}));
       assert.equal(await store.count({}),0);
     } else assert.equal(Number((await accountInvoices(app,owner,'portfolio',{})).paidFlexPriceUsd),49.90);

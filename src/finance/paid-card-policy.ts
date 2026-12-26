@@ -36,16 +36,22 @@ export function liveOnly(buyer: Buyer) {
     emailIdentity(process.env.SURF_BUSINESS_PILOT_EMAIL) === buyer.email;
 }
 
-// An overlapping Flex+ invitation must never grant a live Business order.
+// The signup invitation alone never grants Business. Both products can be
+// selected only by the same fully pinned account with both invitations.
 export function businessInvitation(buyer: Buyer) {
   return /^surf-account-[1-9]\d*$/.test(buyer.subject) &&
     emailIdentity(process.env.SURF_BUSINESS_PILOT_EMAIL) === buyer.email &&
-    emailIdentity(process.env.SURF_PAID_PILOT_EMAIL) !== buyer.email &&
-    (!process.env.SURF_BUSINESS_PILOT_SUBJECT || boundBusinessSubject(buyer));
+    (boundBusinessSubject(buyer) || (!process.env.SURF_BUSINESS_PILOT_SUBJECT &&
+      emailIdentity(process.env.SURF_PAID_PILOT_EMAIL) !== buyer.email));
+}
+
+export function dualInvitation(buyer: Buyer) {
+  return boundBusinessSubject(buyer) && businessInvitation(buyer) &&
+    emailIdentity(process.env.SURF_PAID_PILOT_EMAIL) === buyer.email;
 }
 
 // Display only. A pinned, verified owner keeps their advertised price while
-// a conflicting Flex+ invitation or a casing difference is being resolved.
+// checkout is disabled or a casing difference is being resolved.
 // Do not use this predicate to issue a quote, invoice or card.
 export function canShowBusinessPrice(buyer: Buyer) {
   if (!process.env.SURF_BUSINESS_PILOT_SUBJECT) return businessInvitation(buyer);
@@ -53,13 +59,15 @@ export function canShowBusinessPrice(buyer: Buyer) {
   return boundBusinessSubject(buyer) && invited !== null && invited === emailIdentity(buyer.email);
 }
 
-export function pilotProduct(app: Core.Strapi, buyer: Buyer) {
+export function pilotProduct(app: Core.Strapi, buyer: Buyer, requested?: unknown) {
   const flex = emailIdentity(process.env.SURF_PAID_PILOT_EMAIL);
   if (liveOnly(buyer)) {
-    return boundBusinessSubject(buyer) && businessInvitation(buyer) &&
-      process.env.SURF_BUSINESS_PILOT_ENABLED === 'true' && ledgerEnabled(app)
-      ? businessProduct : null;
+    if (!boundBusinessSubject(buyer) || !businessInvitation(buyer) ||
+        process.env.SURF_BUSINESS_PILOT_ENABLED !== 'true' || !ledgerEnabled(app)) return null;
+    if (requested === flexProduct) return dualInvitation(buyer) ? flexProduct : null;
+    return requested === undefined || requested === businessProduct ? businessProduct : null;
   }
+  if (requested !== undefined && requested !== flexProduct) return null;
   return app.db.dialect.client !== 'postgres' || flex === buyer.email ? flexProduct : null;
 }
 

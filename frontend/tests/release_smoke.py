@@ -825,6 +825,8 @@ def check(browser, width, height):
                                         maxTopUpCents=20000)] if business_offer == 'issued' else [],
                         liveOnly=business_offer != 'uninvited',
                         businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'delisted') else None,
+                        pendingFlexPriceUsd=49.90 if business_offer == 'pending' else None,
+                        paidFlexPriceUsd=49.90 if business_offer == 'ready' else None,
                         paidBusinessPriceUsd=5 if business_offer == 'ready' else None,
                         catalog=[product] if business_offer == 'delisted' else [product,dict(name='Apple & Google Pay',slug='apple-google-pay',priceUsd=59,retailBps=350)]))
                 return reply(dict(catalog=[product, dict(name='Apple & Google Pay', slug='apple-google-pay', priceUsd=1)], balanceCents=97000 if funded else 0,
@@ -1463,16 +1465,40 @@ def check(browser, width, height):
             if width < 768:
                 expect(page.get_by_text('One-time fee',exact=False).filter(visible=True)).to_contain_text('$5.00')
         expect(page.get_by_text('$59.00',exact=False).filter(visible=True)).to_have_count(0)
-        if business_offer in ('pending', 'delisted'):
+        if business_offer == 'delisted':
             expect(page.get_by_text('Account ID · surf-account-7',exact=True).filter(visible=True)).to_be_visible()
             expect(proceed_business).to_have_count(0)
+        if business_offer in ('pending', 'ready'):
+            expect(plan.locator('del')).to_contain_text('$99')
+            flex_plan = (page.get_by_role('radio', name=re.compile('Flex')).locator('..') if width < 768
+                         else page.locator('article[data-plan="virtual"]'))
+            expect(flex_plan).to_contain_text('$49.90')
+            expect(page.get_by_text('Account ID · surf-account-7',exact=True).filter(visible=True)).to_have_count(0)
+            if width < 768:
+                flex_plan.get_by_role('radio').check()
+                expect(page.get_by_text('One-time fee',exact=False).filter(visible=True)).to_contain_text('$49.90')
+                plan.get_by_role('radio').check()
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+        if business_offer == 'pending':
+            review = page.get_by_role('button',name='Review order →',exact=True)
+            (review.filter(visible=True) if width < 768 else plan.get_by_role('button',name='Review order →')).click()
+            expect(page.get_by_role('heading',name='Review your order')).to_be_visible()
+            expect(page.get_by_text('$5.00',exact=True).filter(visible=True)).to_be_visible()
+            expect(methods).to_have_count(0)
+            page.goto(origin + '/dashboard/cards?buy=virtual-card&quantity=1')
+            expect(page.get_by_text('$49.90',exact=True).filter(visible=True)).to_be_visible()
+            expect(methods).to_have_count(0)
+            expect(page.get_by_role('button',name='Retry checkout')).to_be_visible()
         if business_offer == 'ready':
             expect(proceed_business).to_have_text('Continue to pay $5.00 →')
             proceed_business.click()
             expect(methods.get_by_role('button')).to_have_count(1)
             expect(methods.get_by_role('button')).to_contain_text('5.00 USDT')
             expect(methods.get_by_role('button')).to_contain_text('TRON mainnet')
-        else:
+            page.goto(origin + '/dashboard/cards?buy=virtual-card&quantity=1')
+            expect(methods.get_by_role('button')).to_have_count(1)
+            expect(methods.get_by_role('button')).to_contain_text('49.90 USDT')
+        elif business_offer != 'pending':
             page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
             if business_offer == 'delisted':
                 expect(page.get_by_role('link',name='Choose a card',exact=True)).to_be_visible()

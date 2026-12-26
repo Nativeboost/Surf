@@ -44,8 +44,10 @@ export const portfolioApi = createApi({
             ({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps})),
           catalog: catalog.map(({slug, name, priceUsd, retailBps}) => ({slug, name, priceUsd, retailBps})),
           balanceCents, lastFundingReference, orderFunds: data.orderFunds ?? null,
-          ...(Array.isArray(data.liveCards) ? {liveCards:data.liveCards.map(({reference,productName,last4,network,status,providerMode,origin,cardId,canReadBalance,canTopUp,canPrepareWallet,walletPrepared,walletAcknowledged,maxTopUpCents}) => ({reference,productName,last4,network,status,providerMode,origin,cardId,canReadBalance,canTopUp,canPrepareWallet,walletPrepared,walletAcknowledged,maxTopUpCents}))} : {}),
+          ...(Array.isArray(data.liveCards) ? {liveCards:data.liveCards.map(({reference,productName,slug,last4,network,status,providerMode,origin,cardId,canReadBalance,canTopUp,canPrepareWallet,walletPrepared,walletAcknowledged,maxTopUpCents}) => ({reference,productName,slug,last4,network,status,providerMode,origin,cardId,canReadBalance,canTopUp,canPrepareWallet,walletPrepared,walletAcknowledged,maxTopUpCents}))} : {}),
           liveOnly: data.liveOnly === true,
+          pendingFlexPriceUsd: data.liveOnly === true && data.paidFlexPriceUsd == null &&
+            Number.isFinite(data.pendingFlexPriceUsd) && data.pendingFlexPriceUsd > 0 ? data.pendingFlexPriceUsd : null,
           businessInvitation: data.liveOnly === true && data.paidBusinessPriceUsd == null &&
             Number.isFinite(data.businessInvitation?.priceUsd) && data.businessInvitation.priceUsd > 0 &&
             /^surf-account-[1-9]\d*$/.test(data.businessInvitation.accountRef)

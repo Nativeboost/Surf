@@ -27,10 +27,13 @@ function planCaption(card, loading, browseOnly) {
   if (card.id === 'physical') return usd.format(card.priceUsd) + ' · Soon'
   if (browseOnly) return card.id === 'wallet' ? '—' : 'Online'
   if (card.liveUnavailable) return 'Unavailable'
+  if (card.singleCardOrder && card.priceUsd > 0 && card.compareUsd > card.priceUsd)
+    return <><del>${card.compareUsd}</del> {usd.format(card.priceUsd)}</>
   return card.priceUsd === null ? 'List ' + usd.format(card.listPriceUsd) : usd.format(card.priceUsd)
 }
 
 function checkoutLabel(card, fallback) {
+  if (card.reviewOnly) return 'Review order →'
   return card.id === 'wallet' && card.singleCardOrder && card.priceUsd != null
     ? 'Continue to pay ' + usd.format(card.priceUsd) + ' →'
     : fallback
@@ -48,11 +51,12 @@ export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
     const price = Number(product?.priceUsd)
     const topUpFee = Number.isInteger(product?.retailBps) ? `${product.retailBps / 100}%` : card.topUpFee
     return { ...card, topUpFee, singleCardOrder: product?.singleCardOrder === true,
-      pendingAccount: product?.pendingAccount, liveUnavailable: Boolean(catalog && (!product || product.liveUnavailable)),
+      reviewOnly: product?.reviewOnly, pendingAccount: product?.pendingAccount,
+      liveUnavailable: Boolean(catalog && (!product || product.liveUnavailable)),
       priceUsd: Number.isFinite(price) && price > 0 ? price : null }
   })
   const available = card => card.id !== 'physical' && card.priceUsd !== null
-  const canBuy = card => available(card) && !card.pendingAccount && !card.liveUnavailable
+  const canContinue = card => available(card) && !card.pendingAccount && !card.liveUnavailable
   const quantity = card => card.singleCardOrder ? 1 : quantities[card.id]
   // A catalog without an account quote is still useful for comparing plans.
   // Never use the public list price as a payment amount.
@@ -64,7 +68,7 @@ export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
 
   function buy(id) {
     const plan = plans.find(card => card.id === id)
-    if (!plan || !canBuy(plan)) return
+    if (!plan || !canContinue(plan)) return
     if (onPreviewBuy) return onPreviewBuy(plan, quantities[id])
     navigate('/dashboard/cards?' + new URLSearchParams({ buy: plan.slug, quantity: String(quantity(plan)) }))
   }
@@ -106,7 +110,7 @@ export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
         </>}
         {browseOnly && (purchaseNotice || <p role="status" className={styles.paymentStatus}>New card purchases are unavailable.</p>)}
         {selected?.pendingAccount && purchaseNotice}
-        {selected && canBuy(selected) && (
+        {selected && canContinue(selected) && (
           <button className={styles.continuePlan} type="button" onClick={() => buy(selected.id)}>
             {checkoutLabel(selected, 'Continue →')}
           </button>
@@ -152,7 +156,7 @@ export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
               {card.pendingAccount ? purchaseNotice : <button
                 type="button"
                 className={`${styles.cardOption__btn} ${styles[`cardOption__btn--${card.variant}`]}`}
-                disabled={!canBuy(card)}
+                disabled={!canContinue(card)}
                 onClick={() => buy(card.id)}
               >
                 {checkoutLabel(card, 'Get a new card')}

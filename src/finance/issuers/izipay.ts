@@ -204,7 +204,14 @@ export async function reportingCardsFor(email: string) {
 }
 
 async function listedCardsFor(call: ReturnType<typeof connection>['call'], email: string) {
-  const matches: { id: string; ref: string | null; last4: string | null; active: boolean }[] = [];
+  const owner = email.toLowerCase();
+  return (await groupedCards(call, [owner])).get(owner)!;
+}
+
+// Read the issuer's paginated list once so both checks see the same cards.
+async function groupedCards(call: ReturnType<typeof connection>['call'], emails: string[]) {
+  type Match = {id:string; ref:string | null; last4:string | null; active:boolean};
+  const groups = new Map<string, Match[]>(emails.map(email => [email, []]));
   const seen = new Set<string>();
   for (let page = 1; page <= 50; page++) {
     const data = await call('cards?limit=100&page=' + page);
@@ -215,7 +222,8 @@ async function listedCardsFor(call: ReturnType<typeof connection>['call'], email
       const id = identifier(card.card_id);
       requireValue(!seen.has(id));
       seen.add(id);
-      if (text(card.cardholder_email).toLowerCase() !== email || card.issue_status === 'failed') continue;
+      const matches = groups.get(text(card.cardholder_email).toLowerCase());
+      if (!matches || card.issue_status === 'failed') continue;
       // Pending orders can lack a number. Keep them to prevent another issue request.
       const issued = card.issue_status === 'issued';
       matches.push({ id, ref: typeof card.client_card_ref === 'string' ? card.client_card_ref : null,
@@ -224,7 +232,7 @@ async function listedCardsFor(call: ReturnType<typeof connection>['call'], email
     }
     if (data.total_pages === page || data.total === 0) {
       requireValue(seen.size === data.total);
-      return matches;
+      return groups;
     }
   }
   throw new Error('Incomplete issuer report');
@@ -256,9 +264,9 @@ export async function readPilotAccount(previous: string, invited: string) {
           caps.issuedToday < caps.cardsPerDay) };
     } catch { return null; }
   })();
-  const prior = await listedCardsFor(call, previous).catch(() => null);
-  const invitedCards = prior && await listedCardsFor(call, invited).catch(() => null);
-  return { balanceRead:account !== null, prior, invited:invitedCards, terms };
+  const list = await groupedCards(call, [previous, invited]).catch(() => null);
+  return { balanceRead:account !== null, prior:list?.get(previous) ?? null,
+    invited:list?.get(invited) ?? null, terms };
 }
 
 export function izipayPaidCard(product: Product = 'virtual-card') {
@@ -276,6 +284,10 @@ export function izipayPaidCard(product: Product = 'virtual-card') {
   return {
     async canIssue(maxFeeCents: number) {
       return Boolean(await issueTerms(maxFeeCents));
+    },
+    async canIssueFirstFlex(email: string, maxFeeCents: number) {
+      return product === 'virtual-card' && Boolean(await issueTerms(maxFeeCents)) &&
+        (await listedCardsFor(call, email)).length === 0;
     },
     async businessOffer(email: string, maxFeeCents: number) {
       requireValue(product === 'apple-google-pay');
