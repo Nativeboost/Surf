@@ -8,7 +8,7 @@ import { customerInvoice, checkoutLink } from '../finance/customer-invoice';
 import { fundingStatus, fundingHistory, portfolio, renameCard, setSandboxCardStatus, simulateFunding } from './cards';
 import { openTestSale, settleTestSale } from '../finance/sales';
 import { quoteLiveTopUp } from '../finance/live-card-topup';
-import { canShowBusinessPrice, liveOnly, paidTopUp, pilotIssueCents } from '../finance/paid-card-policy';
+import { canShowBusinessPrice, dualInvitation, flexProduct, liveOnly, paidTopUp, pilotIssueCents } from '../finance/paid-card-policy';
 import { customerOrderFunds } from '../finance/customer-ledger';
 
 export interface Buyer {
@@ -66,8 +66,11 @@ export async function accountInvoices(
     ]);
     const invitation = canShowBusinessPrice(buyer) && historical.length === 0 && !businessPrice
       ? { priceUsd: pilotIssueCents / 100, accountRef: buyer.subject } : null;
+    const flexList = dualInvitation(buyer) && !historical.length && paidPriceUsd == null
+      ? Number(data.catalog.find(p => p.slug === flexProduct)?.priceUsd) : null;
     return {...data,orderFunds,liveCards:[...simulated,...historical],livePurchases,paidFlexPriceUsd:paidPriceUsd,sandboxFlexCheckout:sandbox,
-      ...(isolated ? {liveOnly:true,paidBusinessPriceUsd:businessPrice, businessInvitation:invitation} : {})};
+      ...(isolated ? {liveOnly:true,paidBusinessPriceUsd:businessPrice, businessInvitation:invitation,
+        pendingFlexPriceUsd: flexList && Number.isFinite(flexList) && flexList > 0 ? flexList : null} : {})};
   }
   if (action === 'live-tron') return createLiveDeposit(app,buyer,input);
   if (action === 'view' && typeof input.reference === 'string' && /^live-[0-9a-f]{32}$/.test(input.reference))

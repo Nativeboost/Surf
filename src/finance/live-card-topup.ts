@@ -8,7 +8,7 @@ import { izipayPaidTopUp } from './issuers/izipay';
 import { cardRoute } from './issuers/registry';
 import {
   businessProduct, businessSubsidyLimit, businessRetailBps, minTopUpCents, pilotProduct, confirmedOrderFunds, flexProduct, liveOrders, liveTopUpConfig, orderReference,
-  paidCheckout, paidTopUp, paidWebhookSecret, pilotCheckoutFor,
+  paidCheckout, paidTopUp, paidWebhookSecret,
 } from './paid-card-policy';
 import { events, transition } from './payment-events';
 import { quoteTopUp } from './top-up';
@@ -19,10 +19,11 @@ const confirmations = { checkoutKind: paidTopUp, paymentState: 'confirmed', swee
 const due = () => ({ issuerCheckAt: { $lte: new Date() } });
 const invalid = () => new errors.ValidationError('Live top-up unavailable. Check the amount and card.');
 
-export function canOfferLiveTopUp(app: Core.Strapi, buyer: Buyer) {
+export function canOfferLiveTopUp(app: Core.Strapi, buyer: Buyer, requested?: unknown) {
   const config = liveTopUpConfig(app);
-  return Boolean(config && scorechainPolicy().state !== 'incomplete' && pilotCheckoutFor(app, buyer) &&
-    (pilotProduct(app, buyer) !== businessProduct || businessSubsidyLimit(app, buyer) != null) &&
+  const product = pilotProduct(app, buyer, requested);
+  return Boolean(config && scorechainPolicy().state !== 'incomplete' && product &&
+    (product !== businessProduct || businessSubsidyLimit(app, buyer) != null) &&
     process.env.TATUM_API_KEY?.trim() && amlConfig() && paidWebhookSecret());
 }
 
@@ -71,12 +72,12 @@ async function usedFundingBudget(db: Core.Strapi['db']['connection']) {
 export async function quoteLiveTopUp(app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>) {
   const config = liveTopUpConfig(app);
   const { cardReference, grossCents } = input;
-  if (!config || !canOfferLiveTopUp(app, buyer) || typeof cardReference !== 'string' || !orderReference.test(cardReference) ||
+  if (!config || typeof cardReference !== 'string' || !orderReference.test(cardReference) ||
       typeof grossCents !== 'number' || !Number.isSafeInteger(grossCents) || grossCents < minTopUpCents || grossCents > config.maxCents)
     throw invalid();
   await assertLedgerReady(app);
   const card = await targetCard(app, buyer.subject, cardReference);
-  if (!card || card.productSlug !== pilotProduct(app, buyer)) throw invalid();
+  if (!card || !canOfferLiveTopUp(app, buyer, card.productSlug)) throw invalid();
   const business = card.productSlug === businessProduct;
   const limit = business ? businessSubsidyLimit(app, buyer) : 0;
   if (limit === null || (business && (!card.walletReady || card.customerEmail !== buyer.email))) throw invalid();

@@ -1,6 +1,6 @@
 # Business pilot and account reconciliation
 
-The pilot is disabled by default. One verified owner can buy one Business card for 5 USDT, add it to Apple Wallet and then choose a different amount for each top-up. There is no preset amount or lifetime top-up count. The public prices, OTP registration policy, previous sponsored Flex+ cards and existing paid Flex+ invitation remain separate. No customer identifiers belong in the repository or the report.
+The pilot is disabled by default. A verified owner can choose one pilot card. With both invitations, they can select Flex+ at its catalog price or buy Business for 5 USDT, add it to Apple Wallet and then choose a different amount for each top-up. There is no preset amount or lifetime top-up count. The public prices, OTP registration policy, previous sponsored Flex+ cards and existing paid Flex+ invitation remain separate. No customer identifiers belong in the repository or the report.
 
 ## Dashboard states before activation
 
@@ -8,7 +8,7 @@ The dashboard accepts simulated sales, Nile transfers and test top-ups only when
 
 - Set the private `SURF_BUSINESS_PILOT_EMAIL` binding on the production CMS Worker independently of issuer credentials. A verified match can see a pending $5 price and their account reference. Both the mobile plan selector and the one-time fee use that price. There is no pay action at this stage.
 - Compare the reference with the independent identity audit below. Pin `SURF_BUSINESS_PILOT_SUBJECT` only after verification. Either mismatched identifier blocks checkout. The email alone never authorizes a financial action.
-- A pinned owner sees the pending fee even if a registration address is still in the Flex+ invitation or the identity service varies the letter case. Resolve these conflicts before enabling payments. Changing the Flex+ invitation also changes who can sign up with an email code.
+- A pinned owner with both invitations can review either order before a quote is available. The order review cannot create an invoice. The Flex+ price comes from the catalog and only Business receives the subsidy. Changing the Flex+ invitation also changes who can sign up with an email code.
 - After the financial checks, a server quote replaces the pending offer. The enabled checkout must show one card and only 5.00 USDT on TRON mainnet. An unavailable quote, stale URL or out-of-date client must not create a simulated sale. Keep real orders and payment evidence accessible for reconciliation.
 
 ## Reconcile before enabling
@@ -27,7 +27,7 @@ The command looks up two unique, verified, unblocked identities. It uses read-on
 
 ## Financial controls
 
-Leave `SURF_BUSINESS_PILOT_ENABLED` off until the operational checks and AML approval are complete. Review the Postgres ledger migrations, Tatum reader, treasury, AML screening, signed webhooks and mail delivery described in [finance.md](finance.md). Confirm the live IZIPAY account, Apple Pay Mastercard program, card quota, TRC-20 pricing, issuer float and delivery of issuer codes to the cardholder. The dedicated pilot requires both verified owner identifiers and a separate Flex+ invitation if Flex+ is enabled. The two invitations cannot share an address.
+Leave `SURF_BUSINESS_PILOT_ENABLED` off until the operational checks and AML approval are complete. Review the Postgres ledger migrations, Tatum reader, treasury, AML screening, signed webhooks and mail delivery described in [finance.md](finance.md). Confirm the live IZIPAY account, Apple Pay Mastercard program, card quota, TRC-20 pricing, issuer float and delivery of issuer codes to the cardholder. Both verified owner identifiers and the Business switch are required for the pinned owner. Matching the Flex+ invitation as well allows a choice of products. The one-card rule still applies and funding follows the product of the issued card.
 
 1. Configure the maximum **Surf contribution** per order in `SURF_BUSINESS_SUBSIDY_MAX_CENTS`. A blank, zero or invalid value closes subsidised checkout. The limit is separate from the amount the owner pays. For example, an $8 issuer quote against a $5 retail price requires at least 300 cents of subsidy and `SURF_IZIPAY_MAX_ISSUE_CENTS` of at least 800. Verify actual fees with IZIPAY first. Issue and funding budgets must cover the full issuer debit.
 2. For issuance, enable the existing ledger, issuance and top-up gates only after preflight. The CMS checks for existing local and issuer orders, valid tariffs and a sufficient balance for the card alone. It never quotes or reserves a future load amount. The customer pays exactly 5 USDT. Issue only after payment, AML and treasury confirmation.

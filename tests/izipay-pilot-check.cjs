@@ -49,6 +49,7 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   assert.equal(calls.length,0);
   const ctx=request(auth);
   await route(ctx,assert.fail);
+  assert.equal(calls.filter(c => c.url.includes('/cards?')).length,1);
   assert.deepEqual(ctx.body, { balanceRead:true, cardListRead:true, priorLinked:true, noIssuerDuplicate:true,
     noLocalOrders:true, invitation:true, termsMatch:true, issueFunds:true, issueQuota:true, ledgerSchema:true, receiving:false });
   const blocked = async () => { throw Error('private'); };
