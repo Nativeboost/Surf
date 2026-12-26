@@ -6,7 +6,7 @@ import { assertLedgerReady, ledgerEnabled, markIssuerBalanceForRefresh } from '.
 import { izipayPaidTopUp } from './issuers/izipay';
 import { cardRoute } from './issuers/registry';
 import {
-  confirmedOrderFunds, flexProduct, liveOrders, liveTopUpConfig, orderReference,
+  businessProduct, pilotLoadCents, pilotProduct, confirmedOrderFunds, flexProduct, liveOrders, liveTopUpConfig, orderReference,
   paidCheckout, paidTopUp, paidWebhookSecret, pilotCheckoutFor,
 } from './paid-card-policy';
 import { events, transition } from './payment-events';
@@ -19,18 +19,20 @@ const due = () => ({ issuerCheckAt: { $lte: new Date() } });
 const invalid = () => new errors.ValidationError('Live top-up unavailable. Check the amount and card.');
 
 export function canOfferLiveTopUp(app: Core.Strapi, buyer: Buyer) {
-  return Boolean(liveTopUpConfig(app) && pilotCheckoutFor(app, buyer) &&
+  const config = liveTopUpConfig(app);
+  return Boolean(config && pilotCheckoutFor(app, buyer) &&
+    (pilotProduct(app, buyer) !== businessProduct || config.maxCents >= pilotLoadCents) &&
     process.env.TATUM_API_KEY?.trim() && amlConfig() && paidWebhookSecret());
 }
 
 async function targetCard(app: Core.Strapi, owner: string, reference: string) {
   const row = await app.db.query(liveOrders).findOne({ where: {
-    reference, customerRef: owner, checkoutKind: paidCheckout, productSlug: flexProduct,
+    reference, customerRef: owner, checkoutKind: paidCheckout, productSlug: { $in: [flexProduct, businessProduct] },
     issuerProvider: 'izipay', paymentState: 'confirmed', issuerState: 'issued',
   } });
   if (!row?.issuerCardId || row.issuerNetwork !== 'mastercard' || !/^\d{4}$/.test(row.issuerLast4)) return null;
   const { id } = cardRoute(row);
-  return { id, reference, last4: row.issuerLast4, network: 'mastercard' as const };
+  return { id, reference, productSlug: row.productSlug, last4: row.issuerLast4, network: 'mastercard' as const };
 }
 
 function providerNet(gross: bigint, bps: number, network: number) {
@@ -60,11 +62,16 @@ export async function quoteLiveTopUp(app: Core.Strapi, buyer: Buyer, input: Reco
     throw invalid();
   await assertLedgerReady(app);
   const card = await targetCard(app, buyer.subject, cardReference);
-  if (!card) throw invalid();
+  if (!card || card.productSlug !== pilotProduct(app, buyer)) throw invalid();
+  const business = card.productSlug === businessProduct;
+  if (business && (grossCents !== pilotLoadCents || await app.db.query(liveOrders).findOne({
+    where: { customerRef: buyer.subject, productSlug: businessProduct, checkoutKind: paidTopUp, issuerState: 'funded' },
+    select: ['id'],
+  }))) throw invalid();
   const [terms, tariffs] = await Promise.all([
     izipayPaidTopUp().terms(card).catch(() => null), listTopUpTariffs(app, false),
   ]);
-  const tariff = tariffs.find(row => row.purpose === 'virtual_top_up_v1');
+  const tariff = tariffs.find(row => row.purpose === (business ? 'apple_google_top_up_v1' : 'virtual_top_up_v1'));
   if (!terms || !tariff) throw invalid();
   const amount = liveTopUpAmounts(grossCents, tariff.retailBps, terms.bps, terms.networkCents);
   if (!amount || terms.liquidityCents < amount.issuerCents) throw invalid();
@@ -72,7 +79,7 @@ export async function quoteLiveTopUp(app: Core.Strapi, buyer: Buyer, input: Reco
 }
 
 type FundingOrder = {
-  id: number; reference: string; customerRef: string; issuerAttemptAt: string;
+  id: number; reference: string; productSlug: string; customerRef: string; issuerAttemptAt: string;
   topupCardReference: string; topupGrossCents: number; topupCreditCents: number; topupReceiptId?: string;
 };
 
@@ -100,7 +107,7 @@ async function reserveSubmission(app: Core.Strapi, id: number, maximum: number, 
 
 async function reconcileReceipt(app: Core.Strapi, row: FundingOrder, receiptId: string, attribution?: { actor: string }) {
   const card = await targetCard(app, row.customerRef, row.topupCardReference);
-  if (!card) throw invalid();
+  if (!card || card.productSlug !== row.productSlug) throw invalid();
   const receipt = await izipayPaidTopUp().receipt(card.id, receiptId);
   const attempt = Date.parse(row.issuerAttemptAt);
   const created = Date.parse(receipt.createdAt);
@@ -156,7 +163,9 @@ export async function reconcileLiveCardTopUps(app: Core.Strapi) {
       }
       if (!config || row.issuerState !== 'not_requested') continue;
       const target = await targetCard(app, row.customerRef, row.topupCardReference);
-      if (!target) throw invalid();
+      if (!target || target.productSlug !== row.productSlug || (row.productSlug === businessProduct &&
+          pilotProduct(app, { subject: row.customerRef, email: row.customerEmail }) !== businessProduct))
+        throw invalid();
       const issuer = izipayPaidTopUp();
       const terms = await issuer.terms(target);
       if (terms.liquidityCents < row.topupGrossCents ||

@@ -512,10 +512,11 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const firstCard = !cards.length && !account.liveCards?.length;
     const balance = currency(account.balanceCents);
     const warm = () => { if (cards.length) warmHistory?.({}); };
-    const tabs = HomeTabs ? {active:showActivity ? 1 : 0,select:selectHomeTab,warm,cards,planFor,currency,hidden:hiddenAmounts} : null;
+    const tabs = HomeTabs ? {invoices:account.liveOnly ? (account.livePurchases ?? []) : null,
+      invoiceStatus,active:showActivity ? 1 : 0,select:selectHomeTab,warm,cards,planFor,currency,hidden:hiddenAmounts} : null;
     if (HomeTabs && showActivity) return h(HomeTabs,tabs);
     return h(HomeTabs || React.Fragment,tabs,
-      mobile && showCardOffer && h('div',{className:H.cardOffer},
+      mobile && showCardOffer && !account.liveOnly && h('div',{className:H.cardOffer},
         firstCard
           ? routeLink(shop,H.compareCards,h(Icon,{name:'card',size:19}),'Compare cards and fees',h(Icon,{name:'arrow',size:16}))
           : routeLink(shop,H.moreWays,h('div',null,h('strong',null,'More ways to pay'),h('p',null,'Get a new card for your next plan.'),h('b',null,'Get a card →')),h(Icon,{name:'card',size:32})),
@@ -594,7 +595,9 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       editing && nameEditor(card));
   }
   function liveTopup(card) {
-    const parts = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(amount.trim());
+    const pilot = account.liveOnly;
+    const value = pilot ? '25.00' : amount;
+    const parts = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(value.trim());
     const cents = parts ? Number(parts[1])*100 + Number((parts[2] || '').padEnd(2,'0')) : 0;
     const valid = Number.isSafeInteger(cents) && cents >= 500 && cents <= 2147483647;
     const quote = topupQuote?.cardReference === card.reference && topupQuote.customerCents === cents ? topupQuote : null;
@@ -603,7 +606,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       h('section',{className:F.panel,'aria-label':'Top up a live card'},
         h('p',null,planFor(card).title,' · •••• ',card.last4),
         h('label',{className:F.field},h('span',null,'Amount in USDT'),
-          h('input',{className:F.input,type:'text',inputMode:'decimal',value:amount,disabled:busy,
+          h('input',{className:F.input,type:'text',inputMode:'decimal',value,readOnly:pilot,disabled:busy,
             onChange:event=>{ setAmount(event.target.value); setTopupQuote(null); }})),
         amount && !valid && h('p',{role:'status'},'Enter at least 5 USDT with up to two decimal places.'),
         quote ? h(React.Fragment,null,
@@ -681,10 +684,13 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       h('p',{role:'alert'},'Choose a whole number of cards from 1 to 100.'),
       link('Back to card plans',shop+'?step=plans',C.backBtn));
     const flex = buy === 'virtual-card';
-    const paidFlex = flex && account.paidFlexPriceUsd != null;
-    if (!invoiceId && flex && !paidFlex && !account.sandboxFlexCheckout)
+    const offer = flex ? account.paidFlexPriceUsd : buy === 'apple-google-pay' && account.liveOnly ? account.paidBusinessPriceUsd : null;
+    const paidPlan = offer != null;
+    if (!invoiceId && account.liveOnly && !paidPlan)
+      return h(React.Fragment,null,header('Card unavailable'),link('Back to cards',shop,C.backBtn));
+    if (!invoiceId && flex && !paidPlan && !account.sandboxFlexCheckout)
       return h(React.Fragment,null,header('Flex+ checkout unavailable'),link('Back to cards',shop,C.backBtn));
-    if (!invoiceId && paidFlex && quantity !== 1) return h(React.Fragment,null,
+    if (!invoiceId && paidPlan && quantity !== 1) return h(React.Fragment,null,
       header('Order one card at a time'),h('p',null,'Each card has its own payment address.'),
       link('Continue with one card',shop+'?'+new URLSearchParams({buy,quantity:'1'}),C.backBtn));
     const units=invoice?.quantity ?? quantity;
@@ -693,9 +699,9 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const topupInvoice = invoice?.purpose === 'topup';
     const sim=invoice?.mode==='simulation';
     const live = invoice?.mode==='tron_mainnet';
-    const liveCents = Math.round(Number(account.paidFlexPriceUsd)*100);
-    const paid = paidFlex && quantity === 1 && Number.isSafeInteger(liveCents) && liveCents > 0;
-    if (!invoiceId && paidFlex && !paid) return h(React.Fragment,null,
+    const liveCents = Math.round(Number(offer)*100);
+    const paid = paidPlan && quantity === 1 && Number.isSafeInteger(liveCents) && liveCents > 0;
+    if (!invoiceId && paidPlan && !paid) return h(React.Fragment,null,
       header('Card unavailable'),link('Back to cards',shop,C.backBtn));
     const mainnet = {id:'live-tron',asset:'USDT',network:'TRON mainnet · TRC-20',badge:currency(invoice?.totalCents ?? liveCents)+' USDT',color:'#26a17b',symbol:'₮'};
     const receive = async mode => {
@@ -743,10 +749,11 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         state==='paid' && link('Go to Home','/dashboard',C.backBtn));
       body=h('div',{className:C.invoiceCol},selector,details);
     }
+    const complete = live ? ['issued','topup_credited'].includes(invoice.state) : Boolean(invoice);
     const step=(label,active)=>h('span',{className:active?C['steps--active']:undefined},label);
     return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
       h('p',{className:C.subtitle},invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : 'Choose the asset and network you’ll pay with.'),
-      h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!invoice),' — ',step('03 Done',!!invoice))),
+      h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!complete),' — ',step('03 Done',complete))),
       h('div',{className:C.grid},mobile && body,summary(invoice ?? product,topupInvoice ? 'Card top-up' : units+(units===1?' card':' cards'),topupInvoice ? 'Payment amount' : live || (!invoice && paid) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && paid ? liveCents : total),
         topupInvoice ? 'The issuer credits your card after Surf verifies and receives the payment.' : live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
   }
@@ -758,6 +765,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   if (page==='cards' && !funding && !invoiceId && !buy) {
     const owned = account?.cards.length ? cardList(account.cards,true) : null;
     const catalog = account?.catalog.map(product=>
+      account.liveOnly ? {...product,priceUsd:product.slug === 'apple-google-pay' ? account.paidBusinessPriceUsd : null,singleCardOrder:true} :
       product.slug === 'virtual-card' && (account.paidFlexPriceUsd != null || !account.sandboxFlexCheckout)
         ? {...product,priceUsd:account.paidFlexPriceUsd,singleCardOrder:true}
         : product);

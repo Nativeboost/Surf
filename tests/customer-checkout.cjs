@@ -88,6 +88,7 @@ async function main() {
     for (const [slug,topUpFeePercent] of [['virtual-card',3],['apple-google-pay',3.5]])
       await catalogQuery.updateMany({where:{slug},data:{topUpFeePercent}});
     await require('./live-deposit.cjs')(app);
+    if (containerFixture && process.argv.includes('--business-pilot')) await require('./pilot-audit.cjs')(app);
     assert.equal(app.cron.jobs.filter((job) => job.name === 'customerWelcomeDelivery').length, 1);
     app.plugin('email').service('email').send = async (data) => {
       if (data.subject === 'Surf Card · Simulated top-up receipt') {
