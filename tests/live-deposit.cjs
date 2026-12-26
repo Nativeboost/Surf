@@ -79,6 +79,7 @@ module.exports=async function testIntake(app) {
     let paidChecks=0, polls=0, postCount=0, balanceDebits=0, issuedReference;
     const issuedId = 'card_paid_fixture';
     let showIssuerCard = false, failedOrder, failAt, refundId;
+    let walletRequests = 0;
     let topupPosts = 0, dropTopupResponse = false, topupOrder;
     let fixtureCardCents = initialBalance, businessCost = 6;
     let liquidity = 59, networkFee = 0.10, priorCard = null;
@@ -95,6 +96,15 @@ module.exports=async function testIntake(app) {
         if (path.endsWith('/balance')) return Response.json({success:true,data:{
           account_balance:{balance_usd:liquidity},pricing:{mastercard_issue_usd:businessCost,mastercard_topup_commission_pct:2,visa_issue_usd:3,visa_topup_commission_pct:1.5,topup_network_fee_by_network:{trc20:networkFee}},limits:{max_cards_per_day:50,cards_used_today:0},
         }});
+        if (path === '/api/v1/cards/'+issuedId+'/apple-pay-code') {
+          assert.equal(init.method,'POST');
+          assert.equal(init.body,'');
+          const expected = require('node:crypto').createHmac('sha256','fixture-signing')
+            .update([init.headers['X-Timestamp'],'POST',path,''].join('\n')).digest('hex');
+          assert.equal(init.headers['X-Signature'],expected);
+          walletRequests++;
+          return Response.json({success:true,data:{card_id:issuedId,status:'armed',expires_in:600}});
+        }
         if (path === '/api/v1/cards/'+issuedId+'/topup') {
           assert.equal(init.headers['X-Idempotency-Key'],topupOrder.reference);
           assert.deepEqual(JSON.parse(init.body),{amount:load.provider/100,pay_currency:'balance',network:'trc20'});
@@ -142,7 +152,7 @@ module.exports=async function testIntake(app) {
         assert.equal(path,'/api/v1/cards/'+issuedId);
         return Response.json({success:true,data:{card_id:issuedId,client_card_ref:issuedReference,
           cardholder_email:owner.email,issue_status:'issued',payment_status:'paid',price_paid_usd:3,
-          card:{last4:'1234',brand:'mastercard',is_frozen:false,number:business ? '5240000000001234' : '5378000000001234',cvv:'456',
+          card:{last4:'1234',brand:'mastercard',is_frozen:false,number:business ? '5240000000001234' : '5378000000001234',cvv:'456',exp_month:'08',exp_year:'2030',
              balance:fixtureCardCents / 100,pending_topup:0,balance_source:'live',balance_synced_at:isoUtc(fixtureObservation)},
         }});
       }
@@ -223,8 +233,13 @@ module.exports=async function testIntake(app) {
       const { protectPaidOrderStates } = require('../dist/src/finance/paid-card-policy');
       await protectPaidOrderStates(app);
       await protectPaidOrderStates(app);
+      process.env.SURF_CARD_SMTP_URL='smtps://fixture:fixture@mail.example.invalid';
+      process.env.SURF_CARD_MAIL_FROM='surf@pilot.invalid';
       await assert.rejects(accountInvoices(app,owner,'live-tron',input)); // Provider fee over ceiling
       businessCost=3;
+      delete process.env.SURF_CARD_MAIL_FROM;
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      process.env.SURF_CARD_MAIL_FROM='surf@pilot.invalid';
       liquidity=27.70; // One cent short of provider issue + load.
       await assert.rejects(accountInvoices(app,owner,'live-tron',input));
       liquidity=59;
@@ -363,6 +378,40 @@ module.exports=async function testIntake(app) {
     }
     assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].last4,'1234');
     assert.equal((await accountInvoices(app,other,'portfolio',{})).liveCards.length,0);
+    const setup={reference:order.reference,prepareWallet:true};
+    assert.equal(await accountInvoices(app,other,'card-code',setup),null);
+    if (business) {
+      assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].canPrepareWallet,true);
+      const mail=require('../dist/src/customer/card-detail-mail');
+      const saved=mail.sendCardDetailCode;
+      const codes=new Map();
+      mail.sendCardDetailCode=async(to,code,expires,suffix,wallet)=>{
+        assert.equal(to,owner.email);assert.equal(suffix,'1234');codes.set(wallet,code);
+      };
+      try {
+        const normal=await accountInvoices(app,owner,'card-code',order);
+        const basic={...order,challenge:normal.challenge,code:codes.get(false)};
+        await assert.rejects(accountInvoices(app,owner,'card-details',{...basic,prepareWallet:true}));
+        assert.equal((await accountInvoices(app,owner,'card-details',basic)).walletUntil,undefined);
+        const wallet=await accountInvoices(app,owner,'card-code',setup);
+        assert.equal(walletRequests,0);
+        const verify={...setup,challenge:wallet.challenge,code:codes.get(true)};
+        assert.equal(await accountInvoices(app,other,'card-details',verify),null);
+        const replies=await Promise.allSettled([1,2].map(()=>accountInvoices(app,owner,'card-details',verify)));
+        const success=replies.filter(reply=>reply.status==='fulfilled');
+        assert.equal(success.length,1);
+        assert.ok(success[0].value.walletUntil>Date.now()+580000);
+        assert.deepEqual(Object.keys(success[0].value).sort(),['cvv','expMonth','expYear','pan','walletUntil']);
+        await assert.rejects(accountInvoices(app,owner,'card-details',verify));
+        assert.equal(walletRequests,1);
+        assert.equal(topupPosts,0);
+        assert.equal(balanceDebits,1);
+        console.log('PASS: owner-verified IZIPAY wallet preparation, separate email challenge, one signed POST and no debit');
+      } finally { mail.sendCardDetailCode=saved; }
+    } else {
+      assert.equal(await accountInvoices(app,owner,'card-code',setup),null);
+      assert.equal(walletRequests,0);
+    }
     assert.equal((await liveSales(app,1)).paidCents,issuePrice);
     const paidClaims=await app.db.query('api::live-transfer-claim.live-transfer-claim').findMany({where:{orderReference:order.reference}});
     assert.equal(paidClaims.length,2);
@@ -592,6 +641,7 @@ module.exports=async function testIntake(app) {
     console.log('PASS: payment event timeline and reconciliation');
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, paid issuance, timeout recovery and legacy reconciliation');
   }finally{
+    if (business) { delete process.env.SURF_CARD_MAIL_FROM; delete process.env.SURF_CARD_SMTP_URL; }
     for (const key of ['SURF_BUSINESS_PILOT_ENABLED','SURF_BUSINESS_PILOT_SUBJECT','SURF_BUSINESS_PILOT_EMAIL','SURF_PAID_IZIPAY_ENABLED','SURF_PAID_PILOT_EMAIL','IZIPAY_FLEX_ISSUE_KEY','IZIPAY_FLEX_ISSUE_SIGNING_SECRET',
       'SURF_IZIPAY_MAX_ISSUE_CENTS','SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS','IZIPAY_FLEX_WEBHOOK_SECRET',
       'SURF_PAID_IZIPAY_TOPUP_ENABLED','SURF_IZIPAY_MAX_TOPUP_CENTS','SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS']) delete process.env[key];

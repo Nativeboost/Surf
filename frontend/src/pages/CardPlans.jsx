@@ -82,7 +82,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
             {selected.singleCardOrder ? <span>Quantity · 1</span> : <label>Quantity <select value={quantity(selected)} onChange={event => setQuantities({...quantities, [selected.id]: Number(event.target.value)})}>
               {Array.from({length: 100}, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
             </select></label>}
-            <span>One-time fee <strong>{usd.format(selected.priceUsd * quantity(selected))}</strong></span>
+            <span>One-time fee {selected.id === 'wallet' && selected.singleCardOrder && selected.priceUsd < selected.listPriceUsd && <del>{usd.format(selected.compareUsd)}</del>} <strong>{usd.format(selected.priceUsd * quantity(selected))}</strong></span>
           </div>
         </>}
         <button disabled={!selected} className={styles.continuePlan} type="button" onClick={() => buy(selected.id)}>Continue →</button>
@@ -105,7 +105,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
               <p className={styles.cardOption__sub}>{card.id === 'physical' ? 'Metal card for everyday use' : card.subtitle}</p>
               <div className={styles.cardOption__priceRow}>
                 <strong>{usd.format(card.priceUsd ?? card.listPriceUsd)}</strong>
-                {card.compareUsd > card.priceUsd && card.priceUsd === card.listPriceUsd &&
+                {card.priceUsd !== null && card.compareUsd > card.priceUsd && (card.priceUsd === card.listPriceUsd || card.singleCardOrder) &&
                   <del>{usd.format(card.compareUsd)}</del>}
                 <span>/ {card.id === 'physical' ? 'Coming soon' : card.priceUsd === null ? 'List price' : 'one-time'}</span>
               </div>

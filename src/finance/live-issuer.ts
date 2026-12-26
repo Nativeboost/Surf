@@ -4,7 +4,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import type { Buyer } from '../customer/invoice';
 import { issueCode, redeemCardCode } from '../customer/email-code';
-import { inspectExistingFlexCard, izipayPaidCard, readIzipayCardBalance } from './issuers/izipay';
+import { inspectExistingFlexCard, izipayPaidCard, prepareIzipayWallet, readIzipayCardBalance } from './issuers/izipay';
 import { businessProduct, paidTopUp, pilotProduct, paidCheckout } from './paid-card-policy';
 import { canOfferLiveTopUp } from './live-card-topup';
 import { ledgerEnabled, syncIssuerCardBalance } from './customer-ledger';
@@ -48,6 +48,8 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
     network: c.issuerNetwork,
     status: c.issuerStatus,
     canReadBalance: ledgerEnabled(app) && c.issuerProvider === 'izipay',
+    ...(product === businessProduct && c.productSlug === businessProduct && c.issuerStatus === 'active' &&
+      c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' ? {canPrepareWallet: true} : {}),
     canTopUp: !loaded && c.productSlug === product && c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.issuerStatus === 'active' && canOfferLiveTopUp(app,buyer),
   })), ...previous.map((c) => ({
     reference: c.reference, productName: 'Flex+', last4: c.last4,
@@ -97,14 +99,35 @@ export async function cardBalance(app: Core.Strapi, buyer: Buyer, reference: unk
     () => readIzipayCardBalance(binding, purpose),force);
 }
 
+// IZIPAY can match only one wallet request at a time per merchant. Reserve before
+// network I/O and retain the hold on timeout. Never record the code or card data.
+async function reserveWalletWindow(app: Core.Strapi) {
+  if (app.db.dialect.client !== 'postgres') return false;
+  return app.db.transaction(async ({trx}) => {
+    await trx.raw('SELECT pg_advisory_xact_lock(1735082348, 46)');
+    const lock = app.store({ type: 'core', name: 'surf-izipay-wallet' });
+    const key = 'next-request-at';
+    const until = await lock.get({key});
+    const now = Date.now();
+    if (until != null && (!Number.isSafeInteger(until) || Number(until) > now)) return false;
+    await lock.set({key, value: now + 610_000});
+    return true;
+  });
+}
+
 export async function cardRequisites(
   app: Core.Strapi, buyer: Buyer, action: string, input: Record<string, unknown>,
 ) {
   const owned = await ownedCard(app, buyer, input.reference);
   if (!owned) return null;
   const { row, store, where, provider, previous, binding } = owned;
+  const wallet = input.prepareWallet === true;
+  if (wallet && (previous || provider !== 'izipay' || row.checkoutKind !== paidCheckout ||
+      row.productSlug !== businessProduct || row.issuerNetwork !== 'mastercard' ||
+      row.issuerStatus !== 'active' || row.customerEmail !== buyer.email ||
+      pilotProduct(app, buyer) !== businessProduct)) return null;
   const purpose = JSON.stringify([
-    'card-details',
+    wallet ? 'business-wallet-setup' : 'card-details',
     buyer.subject,
     row.reference,
     row.issuerCardId,
@@ -115,7 +138,7 @@ export async function cardRequisites(
       buyer.email,
       buyer.subject,
       (to, code, expiresAt) =>
-        sendCardDetailCode(to, code, expiresAt, row.issuerLast4),
+        sendCardDetailCode(to, code, expiresAt, row.issuerLast4, wallet),
       purpose,
     );
     if (!challenge) throw new errors.ValidationError('Try again later.');
@@ -137,7 +160,9 @@ export async function cardRequisites(
     throw new errors.ValidationError('Invalid or expired code.');
   const inspect = previous ? inspectExistingFlexCard :
     row.checkoutKind === paidCheckout ? izipayPaidCard().inspect : adapterFor(provider, 'live', 'customer').inspect;
-  const card = await inspect(binding);
+  const card = wallet
+    ? await izipayPaidCard(businessProduct).inspect(binding, buyer.email)
+    : await inspect(binding);
   const result = await store.updateMany(previous ? {
     where: { ...where, cardId: row.issuerCardId, last4: row.issuerLast4 },
     data: { frozen: card.status === 'frozen' },
@@ -151,5 +176,11 @@ export async function cardRequisites(
     data: { issuerStatus: card.status },
   });
   if (result.count !== 1 || card.status !== 'active') return null;
-  return card.reveal();
+  const details = await card.reveal();
+  if (!wallet) return details;
+  if (!details.pan.startsWith('5240') || !await reserveWalletWindow(app))
+    throw new errors.ValidationError('Wallet setup unavailable.');
+  const started = Date.now();
+  await prepareIzipayWallet(binding.id);
+  return { ...details, walletUntil: started + 600_000 };
 }
