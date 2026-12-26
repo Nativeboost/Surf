@@ -321,7 +321,7 @@ function ComparisonSection() {
               <tr key={feature}>
                 <th scope="row">
                   <Icon className={styles.comparison__icon} name={icon} size={19} />
-                  {feature}
+                  <TableLabel>{feature}</TableLabel>
                 </th>
                 <td><span className={styles.comparison__positive}><CheckMark circle />{surf}</span></td>
                 <td><TableLabel>{standard}</TableLabel></td>
@@ -353,7 +353,9 @@ function PricingCard({ card }) {
         <h3 id={'plan-' + card.id} className={styles.pricingCard__title}>{card.title}</h3>
         {card.badge && <PlanBadge className={styles.pricingCard__badge}>{card.badge}</PlanBadge>}
       </div>
-      <p className={styles.pricingCard__description}>{card.subtitle}</p>
+      <p className={styles.pricingCard__description}>
+        {card.id === 'physical' ? <TableLabel>{card.subtitle}</TableLabel> : card.subtitle}
+      </p>
       <div className={styles.pricingCard__priceRow}>
         <strong className={styles.pricingCard__price}>{usd.format(card.priceUsd)}</strong>
         {card.compareUsd ? <del className={styles.pricingCard__compare}>{usd.format(card.compareUsd)}</del> : null}
@@ -390,6 +392,10 @@ function PricingSection({ standalone = false }) {
 }
 
 const compactLabels = {
+  'Identity verification': 'Verification',
+  'Daily spending limit': 'Daily limit',
+  'Digital wallets supported': 'Digital wallets',
+  'Premium metal card for everyday spend': 'Premium metal card',
   'PHYSICAL CRYPTO CARD': 'PHYSICAL CARD',
   'Passport and utility bill': 'Passport & utility bill',
   'One-time issuance fee': 'Issuance fee',

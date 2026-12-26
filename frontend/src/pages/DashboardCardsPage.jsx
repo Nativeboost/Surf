@@ -7,7 +7,7 @@ import { networks } from './cardNetworks.js'
 
 import CardPlans from './CardPlans.jsx'
 
-export default function DashboardCardsPage({ accountFooter = null, catalog }) {
+export default function DashboardCardsPage({ accountFooter = null, catalog, purchaseNotice }) {
   const [step, setStep] = useState(1)
   const [selected, setSelected] = useState(null)
   const [selection, setSelection] = useState(null)
@@ -58,7 +58,7 @@ export default function DashboardCardsPage({ accountFooter = null, catalog }) {
           <button className={styles.backBtn} type="button" onClick={() => { setSelected(null); setStep(1) }}>← Back to cards</button>
         </aside>}
 
-        {(import.meta.env.VITE_DESIGN_PREVIEW !== true || step === 1) ? <CardPlans catalog={catalog} onPreviewBuy={onPreviewBuy} /> : !selected ? (
+        {(import.meta.env.VITE_DESIGN_PREVIEW !== true || step === 1) ? <CardPlans catalog={catalog} onPreviewBuy={onPreviewBuy} purchaseNotice={purchaseNotice} /> : !selected ? (
           <section className={styles.methodCard} aria-label="Choose payment method">
             <h2 className={styles.methodCard__title}>Choose payment method</h2>
             <p className={styles.methodCard__sub}>Match the asset and network to your sending wallet.</p>

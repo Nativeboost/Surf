@@ -22,6 +22,14 @@ function PlanBenefits({ card, compact = false }) {
   )
 }
 
+function planCaption(card, loading, browseOnly) {
+  if (loading) return '—'
+  if (card.id === 'physical') return usd.format(card.priceUsd) + ' · Soon'
+  if (browseOnly) return card.id === 'wallet' ? 'Tap to pay' : 'Online'
+  if (card.liveUnavailable) return 'Unavailable'
+  return card.priceUsd === null ? 'List ' + usd.format(card.listPriceUsd) : usd.format(card.priceUsd)
+}
+
 function PaymentStatus({ accountRef }) {
   return (
     <p className={styles.paymentStatus} role="status">
@@ -31,7 +39,7 @@ function PaymentStatus({ accountRef }) {
   )
 }
 
-export default function CardPlans({ onPreviewBuy, catalog }) {
+export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
   const navigate = useNavigate()
   const mobilePlan = useRef(null)
   const [quantities, setQuantities] = useState({ virtual: 1, wallet: 1, physical: 1 })
@@ -49,7 +57,10 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
   const available = card => card.id !== 'physical' && card.priceUsd !== null
   const canBuy = card => available(card) && !card.pendingAccount && !card.liveUnavailable
   const quantity = card => card.singleCardOrder ? 1 : quantities[card.id]
-  const selected = plans.find(card => card.id === selectedId && available(card)) || plans.find(available)
+  // A catalog without an account quote is still useful for comparing plans.
+  // Never use the public list price as a payment amount.
+  const browseOnly = Boolean(catalog) && !plans.some(available)
+  const selected = plans.find(card => card.id === selectedId && (browseOnly || available(card))) || plans.find(available)
   const updateQty = (id, delta) => {
     setQuantities((prev) => ({ ...prev, [id]: Math.max(1, Math.min(100, prev[id] + delta)) }))
   }
@@ -69,20 +80,19 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
           {plans.map(card => (
             <label key={card.id} className={styles.planChoice}>
               <input type="radio" name="card-plan" checked={selected?.id === card.id}
-                disabled={!available(card)} onChange={() => setSelectedId(card.id)} />
+                disabled={!browseOnly && !available(card)} onChange={() => setSelectedId(card.id)} />
               <span>{card.id === 'physical' ? <>Physical<span className={styles.srOnly}> Crypto Card</span></> : card.title}</span>
-              <small>{!catalog && !onPreviewBuy ? '—' : card.liveUnavailable ? 'Unavailable' : <>{card.priceUsd === null && 'List '}{usd.format(card.priceUsd ?? card.listPriceUsd)}{card.id === 'physical' && ' · Soon'}</>}</small>
+              <small>{planCaption(card, !catalog && !onPreviewBuy, browseOnly)}</small>
             </label>
           ))}
         </fieldset>
         {!selected && !catalog && <p role="status">Loading card prices…</p>}
-        {!selected && catalog && <div className={styles.cardPreview}><CardArtwork variant="wallet" preview /></div>}
         {selected && <>
           <div className={styles.cardPreview} key={selected.id}>
             <CardArtwork variant={selected.id} preview />
           </div>
           <div className={styles.selectionSummary}>
-            <strong aria-live="polite">{selected.id === 'wallet' ? selected.subtitle : 'Online payments'}</strong>
+            <strong aria-live="polite">{selected.id === 'physical' ? 'Premium metal card' : selected.id === 'wallet' ? selected.subtitle : 'Online payments'}</strong>
             <details key={selected.id} onToggle={event => {
               if (event.currentTarget.open) mobilePlan.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
             }}>
@@ -90,17 +100,20 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
               <PlanBenefits card={selected} compact />
             </details>
           </div>
-          <div className={styles.selectionTotal}>
+          {!browseOnly && <div className={styles.selectionTotal}>
             {selected.singleCardOrder ? <span>Quantity · 1</span> : <label>Quantity <select value={quantity(selected)} onChange={event => setQuantities({...quantities, [selected.id]: Number(event.target.value)})}>
               {Array.from({length: 100}, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
             </select></label>}
             <span>One-time fee {selected.id === 'wallet' && selected.singleCardOrder && selected.priceUsd < selected.listPriceUsd && <del>{usd.format(selected.compareUsd)}</del>} <strong>{usd.format(selected.priceUsd * quantity(selected))}</strong></span>
-          </div>
+          </div>}
         </>}
-        {selected?.pendingAccount ? <PaymentStatus accountRef={selected.pendingAccount} /> :
-          <button disabled={!selected || !canBuy(selected)} className={styles.continuePlan} type="button" onClick={() => buy(selected.id)}>
-            {catalog && !selected ? 'Checkout unavailable' : 'Continue →'}
-          </button>}
+        {browseOnly && (purchaseNotice || <p role="status" className={styles.paymentStatus}>New card purchases are unavailable.</p>)}
+        {selected?.pendingAccount && <PaymentStatus accountRef={selected.pendingAccount} />}
+        {selected && canBuy(selected) && (
+          <button className={styles.continuePlan} type="button" onClick={() => buy(selected.id)}>
+            Continue →
+          </button>
+        )}
       </div>
       <div className={styles.cardsGrid}>
           {plans.map((card) => (

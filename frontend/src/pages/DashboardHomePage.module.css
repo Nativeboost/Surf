@@ -804,9 +804,9 @@ main:has(.mobileCards) { padding-top: 10px; }
   .balanceCard, .cardsPanel, .emptyState { max-width: 736px; }
 }
 @media (max-width: 767px) {
-  .balanceCard__actions .actionCircle:first-child {
-    background: linear-gradient(110deg, #7651ff, #5935da);
-    color: white;
+  .balanceCard__actions .actionCircle:active {
+    background: #e3defb;
+    color: #4933b9;
   }
 }
 
