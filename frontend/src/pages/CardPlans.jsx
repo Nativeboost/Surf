@@ -22,6 +22,15 @@ function PlanBenefits({ card, compact = false }) {
   )
 }
 
+function PaymentStatus({ accountRef }) {
+  return (
+    <p className={styles.paymentStatus} role="status">
+      Your Business offer is pending. Payments are not available yet.
+      <span>Account ID · {accountRef}</span>
+    </p>
+  )
+}
+
 export default function CardPlans({ onPreviewBuy, catalog }) {
   const navigate = useNavigate()
   const mobilePlan = useRef(null)
@@ -34,9 +43,11 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
     const price = Number(product?.priceUsd)
     const topUpFee = Number.isInteger(product?.retailBps) ? `${product.retailBps / 100}%` : card.topUpFee
     return { ...card, topUpFee, singleCardOrder: product?.singleCardOrder === true,
+      pendingAccount: product?.pendingAccount, liveUnavailable: Boolean(catalog && (!product || product.liveUnavailable)),
       priceUsd: Number.isFinite(price) && price > 0 ? price : null }
   })
   const available = card => card.id !== 'physical' && card.priceUsd !== null
+  const canBuy = card => available(card) && !card.pendingAccount && !card.liveUnavailable
   const quantity = card => card.singleCardOrder ? 1 : quantities[card.id]
   const selected = plans.find(card => card.id === selectedId && available(card)) || plans.find(available)
   const updateQty = (id, delta) => {
@@ -45,7 +56,7 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
 
   function buy(id) {
     const plan = plans.find(card => card.id === id)
-    if (!plan || !available(plan)) return
+    if (!plan || !canBuy(plan)) return
     if (onPreviewBuy) return onPreviewBuy(plan, quantities[id])
     navigate('/dashboard/cards?' + new URLSearchParams({ buy: plan.slug, quantity: String(quantity(plan)) }))
   }
@@ -60,11 +71,12 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
               <input type="radio" name="card-plan" checked={selected?.id === card.id}
                 disabled={!available(card)} onChange={() => setSelectedId(card.id)} />
               <span>{card.id === 'physical' ? <>Physical<span className={styles.srOnly}> Crypto Card</span></> : card.title}</span>
-              <small>{card.priceUsd === null && 'List '}{usd.format(card.priceUsd ?? card.listPriceUsd)}{card.id === 'physical' && ' · Soon'}</small>
+              <small>{!catalog && !onPreviewBuy ? '—' : card.liveUnavailable ? 'Unavailable' : <>{card.priceUsd === null && 'List '}{usd.format(card.priceUsd ?? card.listPriceUsd)}{card.id === 'physical' && ' · Soon'}</>}</small>
             </label>
           ))}
         </fieldset>
-        {!selected && <p role="status">{catalog ? 'No cards are available for purchase.' : 'Loading card prices…'}</p>}
+        {!selected && !catalog && <p role="status">Loading card prices…</p>}
+        {!selected && catalog && <div className={styles.cardPreview}><CardArtwork variant="wallet" preview /></div>}
         {selected && <>
           <div className={styles.cardPreview} key={selected.id}>
             <CardArtwork variant={selected.id} preview />
@@ -85,7 +97,10 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
             <span>One-time fee {selected.id === 'wallet' && selected.singleCardOrder && selected.priceUsd < selected.listPriceUsd && <del>{usd.format(selected.compareUsd)}</del>} <strong>{usd.format(selected.priceUsd * quantity(selected))}</strong></span>
           </div>
         </>}
-        <button disabled={!selected} className={styles.continuePlan} type="button" onClick={() => buy(selected.id)}>Continue →</button>
+        {selected?.pendingAccount ? <PaymentStatus accountRef={selected.pendingAccount} /> :
+          <button disabled={!selected || !canBuy(selected)} className={styles.continuePlan} type="button" onClick={() => buy(selected.id)}>
+            {catalog && !selected ? 'Checkout unavailable' : 'Continue →'}
+          </button>}
       </div>
       <div className={styles.cardsGrid}>
           {plans.map((card) => (
@@ -104,10 +119,12 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
               </div>
               <p className={styles.cardOption__sub}>{card.id === 'physical' ? 'Metal card for everyday use' : card.subtitle}</p>
               <div className={styles.cardOption__priceRow}>
+                {!catalog && !onPreviewBuy ? <span>—</span> : card.liveUnavailable ? <span>Checkout unavailable</span> : <>
                 <strong>{usd.format(card.priceUsd ?? card.listPriceUsd)}</strong>
                 {card.priceUsd !== null && card.compareUsd > card.priceUsd && (card.priceUsd === card.listPriceUsd || card.singleCardOrder) &&
                   <del>{usd.format(card.compareUsd)}</del>}
                 <span>/ {card.id === 'physical' ? 'Coming soon' : card.priceUsd === null ? 'List price' : 'one-time'}</span>
+                </>}
               </div>
               <PlanBenefits card={card} />
               <div className={styles.cardOption__qtyRow}>
@@ -122,14 +139,14 @@ export default function CardPlans({ onPreviewBuy, catalog }) {
                   </div>
                 </>}
               </div>
-              <button
+              {card.pendingAccount ? <PaymentStatus accountRef={card.pendingAccount} /> : <button
                 type="button"
                 className={`${styles.cardOption__btn} ${styles[`cardOption__btn--${card.variant}`]}`}
-                disabled={!available(card)}
+                disabled={!canBuy(card)}
                 onClick={() => buy(card.id)}
               >
                 Get a new card
-              </button>
+              </button>}
             </article>
           ))}
       </div>

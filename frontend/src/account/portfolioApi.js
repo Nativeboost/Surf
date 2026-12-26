@@ -46,6 +46,10 @@ export const portfolioApi = createApi({
           balanceCents, lastFundingReference, orderFunds: data.orderFunds ?? null,
           ...(Array.isArray(data.liveCards) ? {liveCards:data.liveCards.map(({reference,productName,last4,network,status,providerMode,origin,cardId,canReadBalance,canTopUp,canPrepareWallet}) => ({reference,productName,last4,network,status,providerMode,origin,cardId,canReadBalance,canTopUp,canPrepareWallet}))} : {}),
           liveOnly: data.liveOnly === true,
+          businessInvitation: data.liveOnly === true && data.paidBusinessPriceUsd == null &&
+            Number.isFinite(data.businessInvitation?.priceUsd) && data.businessInvitation.priceUsd > 0 &&
+            /^surf-account-[1-9]\d*$/.test(data.businessInvitation.accountRef)
+            ? { priceUsd:data.businessInvitation.priceUsd, accountRef:data.businessInvitation.accountRef } : null,
           paidBusinessPriceUsd: data.liveOnly === true ? data.paidBusinessPriceUsd ?? null : null,
           paidFlexPriceUsd: data.paidFlexPriceUsd ?? null,
           sandboxFlexCheckout: data.sandboxFlexCheckout === true,
