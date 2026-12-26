@@ -39,11 +39,29 @@ export async function probePilot(storage, setting, read, now = Date.now()) {
   if (!claimed) return
   try {
     const result = await read()
+    return publicFlags(result)
+  } catch {
+    return { unavailable:true }
+  }
+}
+
+function publicFlags(result) {
     const fields = ["balanceRead","cardListRead","priorLinked","noIssuerDuplicate","noLocalOrders",
       "invitation","termsMatch","issueFunds","issueQuota","ledgerSchema","receiving"]
     if (!result || !fields.every(field => typeof result[field] === "boolean")) throw Error()
     return Object.fromEntries(fields.map(field => [field,result[field]]))
+}
+
+// Emit from the scheduled event itself. RPC logs from a separate Durable
+// Object may be absent from a tail of the invoking Worker version.
+export async function reportPilot(run, log = console.info) {
+  let status
+  try {
+    const result = await run()
+    if (result === undefined) return
+    status = publicFlags(result)
   } catch {
-    return { unavailable:true }
+    status = { unavailable:true }
   }
+  log("Surf issuer readiness " + JSON.stringify(status))
 }

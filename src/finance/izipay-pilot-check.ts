@@ -5,9 +5,9 @@ import { receivingConfig } from './receiving-wallet';
 import { businessInvitation } from './paid-card-policy';
 
 // Only an operator can stage a short-lived check in the CMS Worker. Inputs are
-// never taken from a browser, URL or request body. This is not a payment gate.
-export async function pilotCheck(app: Core.Strapi, now = Date.now()) {
-  const parts = /^(\d{10}):(\d{4}):(\d{1,8}):(\d{1,4}):(\d{1,8})$/.exec(process.env.SURF_IZIPAY_PILOT_CHECK ?? '');
+// authenticated by a dedicated HMAC over the short-lived setting. This is not a payment gate.
+export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.now()) {
+  const parts = /^(\d{10}):(\d{4}):(\d{1,8}):(\d{1,4}):(\d{1,8})$/.exec(setting);
   const email = emailIdentity(process.env.SURF_BUSINESS_PILOT_EMAIL);
   const previous = emailIdentity(process.env.SURF_FLEX_PILOT_EMAIL);
   const subject = process.env.SURF_BUSINESS_PILOT_SUBJECT ?? '';
