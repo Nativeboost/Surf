@@ -1,0 +1,49 @@
+import type { Core } from '@strapi/strapi';
+import { emailIdentity } from '../customer/email-code';
+import { readPilotAccount } from './issuers/izipay';
+import { receivingConfig } from './receiving-wallet';
+import { businessInvitation } from './paid-card-policy';
+
+// Only an operator can stage a short-lived check in the CMS Worker. Inputs are
+// never taken from a browser, URL or request body. This is not a payment gate.
+export async function pilotCheck(app: Core.Strapi, now = Date.now()) {
+  const parts = /^(\d{10}):(\d{4}):(\d{1,8}):(\d{1,4}):(\d{1,8})$/.exec(process.env.SURF_IZIPAY_PILOT_CHECK ?? '');
+  const email = emailIdentity(process.env.SURF_BUSINESS_PILOT_EMAIL);
+  const previous = emailIdentity(process.env.SURF_FLEX_PILOT_EMAIL);
+  const subject = process.env.SURF_BUSINESS_PILOT_SUBJECT ?? '';
+  if (!parts || !email || !previous || previous === email ||
+      !/^surf-account-[1-9]\d*$/.test(subject) || app.db.dialect.client !== 'postgres') return null;
+  const expires = Number(parts[1]) * 1000;
+  if (now >= expires || expires - now > 900000) return null;
+  const [, , last4, issue, rate, network] = parts;
+  const local = app.db.query('api::flex-pilot-card.flex-pilot-card');
+  const [prior, existing, orders, schema, receiving, issuer] = await Promise.all([
+    local.findMany({ where: { last4, state:'issued' }, limit:2, select:['cardId','reference','frozen','ownerSubject'] }),
+    local.count({ where: { ownerSubject:subject } }),
+    app.db.query('api::live-deposit.live-deposit').count({
+      where: { $or:[{customerRef:subject},{customerEmail:email}] },
+    }),
+    app.db.connection.raw(`SELECT
+      to_regclass('surf_customer_ledger.movements') IS NOT NULL AND
+      to_regclass('surf_customer_ledger.order_funds') IS NOT NULL AND
+      EXISTS (SELECT FROM information_schema.columns WHERE table_schema='surf_customer_ledger'
+      AND table_name='card_balances' AND column_name='refresh_after') AS present`),
+    receivingConfig(app).then(Boolean, () => false),
+    readPilotAccount(previous, email),
+  ]);
+  const old = prior.length === 1 ? prior[0] : null;
+  const card = issuer.prior?.length === 1 ? issuer.prior[0] : null;
+  const terms = issuer.terms;
+  return {
+    balanceRead:issuer.balanceRead, cardListRead:issuer.prior !== null,
+    priorLinked:Boolean(card?.active && old && !old.frozen && old.ownerSubject !== subject &&
+      card.last4 === last4 && card.ref && card.ref === old.reference && card.id === old.cardId),
+    noIssuerDuplicate:issuer.invited?.length === 0,
+    noLocalOrders:existing === 0 && orders === 0,
+    invitation:businessInvitation({email,subject}),
+    termsMatch:Boolean(terms && terms.issue === Number(issue) && terms.bps === Number(rate) &&
+      terms.networkCents === Number(network)),
+    issueFunds:terms?.funds === true, issueQuota:terms?.quota === true,
+    ledgerSchema:schema.rows[0]?.present === true, receiving,
+  };
+}

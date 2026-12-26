@@ -1,0 +1,67 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {createHmac} = require('node:crypto');
+const {pilotCheck} = require('../dist/src/finance/izipay-pilot-check');
+const middleware = require('../dist/src/middlewares/sandbox-invoice').default;
+
+test('issuer preflight only reads signed summary endpoints, matches the complete binding, and never releases an order', async t => {
+  const env = { ...process.env };
+  t.after(()=>{ process.env = env; });
+  const now = Date.now();
+  const setting = Math.floor(now / 1000 + 300) + ':1234:800:200:150';
+  Object.assign(process.env, {
+    ADMIN_JWT_SECRET:'fixture-only', IZIPAY_FLEX_PILOT_KEY:'izpk_live_fixture',
+    IZIPAY_FLEX_PILOT_SIGNING_SECRET:'fixture-signature', SURF_FLEX_PILOT_EMAIL:'prior@example.invalid',
+    SURF_BUSINESS_PILOT_EMAIL:'business@example.invalid', SURF_BUSINESS_PILOT_SUBJECT:'surf-account-101',
+    SURF_PAID_PILOT_EMAIL:'other@example.invalid', SURF_BUSINESS_PILOT_ENABLED:'false',
+  });
+  delete process.env.SURF_IZIPAY_PILOT_CHECK;
+  const old = { reference:'surf-flex-pilot-'+'a'.repeat(32), cardId:'card_fixture', frozen:false, ownerSubject:'surf-account-100' };
+  const query = { findMany:async ()=>[old], count:async ()=>0 };
+  const app = { db:{ dialect:{client:'postgres'},query:()=>query,
+    connection:{raw:async sql=>{ assert.match(sql,/^SELECT/); return {rows:[{present:true}]}; }}},
+    store:()=>({get:async()=>null}) };
+  const calls = [];
+  let denied=false;
+  const row = {card_id:old.cardId, client_card_ref:old.reference, last4:'1234', cardholder_email:process.env.SURF_FLEX_PILOT_EMAIL,
+    issue_status:'issued', payment_status:'paid', brand:'mastercard', is_frozen:false};
+  const cards=[row];
+  t.mock.method(global,'fetch',async(url,init)=>{
+    calls.push({url,init});
+    if (denied) return new Response('secret details',{status:403});
+    const data = url.endsWith('/balance') ? {pricing:{visa_issue_usd:3, mastercard_issue_usd:8,
+      mastercard_topup_commission_pct:2,topup_network_fee_by_network:{trc20:1.5}},
+      limits:{max_cards_per_day:10,cards_used_today:1,rate_limit_per_min:60},account_balance:{balance_usd:12}}
+      : {cards,total_pages:1,page:1,total:cards.length};
+    return Response.json({success:true,data});
+  });
+  assert.equal(await pilotCheck(app,now),null);
+  process.env.SURF_IZIPAY_PILOT_CHECK=setting;
+  assert.equal(await pilotCheck(app,now+310000),null);
+  const route=middleware({}, {strapi:app});
+  const request=secret=>({path:'/internal-izipay-readiness',method:'POST',set:()=>{},get:()=>secret});
+  const bad=request('0'.repeat(64));
+  await route(bad,assert.fail);
+  assert.equal(bad.status,404);
+  assert.equal(calls.length,0);
+  const ctx=request(createHmac('sha256',process.env.ADMIN_JWT_SECRET).update('surf-izipay-readiness-v1').digest('hex'));
+  await route(ctx,assert.fail);
+  assert.deepEqual(ctx.body, { balanceRead:true, cardListRead:true, priorLinked:true, noIssuerDuplicate:true,
+    noLocalOrders:true, invitation:true, termsMatch:true, issueFunds:true, issueQuota:true, ledgerSchema:true, receiving:false });
+  row.client_card_ref='unrelated';
+  cards.push({...row,card_id:'card_second',issue_status:'pending',cardholder_email:process.env.SURF_BUSINESS_PILOT_EMAIL});
+  const conflict=await pilotCheck(app,now);
+  assert.equal(conflict.priorLinked,false);
+  assert.equal(conflict.noIssuerDuplicate,false);
+  denied=true;
+  const deniedCheck=await pilotCheck(app,now);
+  for (const flag of ['balanceRead','cardListRead','priorLinked','termsMatch','noIssuerDuplicate']) assert.equal(deniedCheck[flag],false);
+  for (const {url,init} of calls) {
+    assert.ok(['https://izipay.me/api/v1/balance','https://izipay.me/api/v1/cards?limit=100&page=1'].includes(url));
+    assert.equal(init.method,'GET');
+    assert.equal(init.redirect,'error');
+    assert.equal(init.headers.Authorization,'Bearer izpk_live_fixture');
+    assert.match(init.headers['X-Signature'],/^[0-9a-f]{64}$/);
+  }
+  assert.equal(process.env.SURF_BUSINESS_PILOT_ENABLED,'false');
+});

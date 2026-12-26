@@ -1,3 +1,4 @@
+import { pilotCheck } from '../finance/izipay-pilot-check';
 import { localScheduler } from '../finance/amlbot';
 import { reconcileLiveDeposits } from '../finance/live-deposit';
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -17,6 +18,20 @@ const middleware: Core.MiddlewareFactory =
         await inspectActivationReceipt(strapi, auth.slice(7));
       if (!receipt) { ctx.status = 404; return; }
       ctx.body = receipt;
+      return;
+    }
+    if (ctx.path === '/internal-izipay-readiness') {
+      const secret = process.env.ADMIN_JWT_SECRET;
+      const auth = ctx.get('X-Surf-Pilot-Check');
+      if (!process.env.SURF_IZIPAY_PILOT_CHECK || !secret || ctx.method !== 'POST' ||
+          !/^[0-9a-f]{64}$/.test(auth) || !timingSafeEqual(Buffer.from(auth,'hex'),
+            createHmac('sha256',secret).update('surf-izipay-readiness-v1').digest())) {
+        ctx.status = 404; return;
+      }
+      ctx.set('Cache-Control','no-store');
+      const result = await pilotCheck(strapi).catch(() => null);
+      if (!result) { ctx.status = 503; return; }
+      ctx.body = result;
       return;
     }
     const activationJob = ctx.path === '/internal-activation-relay';

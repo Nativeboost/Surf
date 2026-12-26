@@ -23,3 +23,27 @@ export async function probeRelease(storage, version, forward) {
     throw new Error("Strapi release not ready");
   }
 }
+
+// This opt-in job has no HTTP entry point. A staged check lasts up to 15
+// minutes and is claimed once, independent of deposits and release probes.
+export async function probePilot(storage, setting, read, now = Date.now()) {
+  const parts = /^(\d{10}):\d{4}:\d{1,8}:\d{1,4}:\d{1,8}$/.exec(setting ?? "")
+  if (!parts) return
+  const until = Number(parts[1]) * 1000
+  if (until <= now || until - now > 900000) return
+  const claimed = await storage.transaction(async tx => {
+    if ((await tx.get("pilot-readiness-until")) >= until) return false
+    await tx.put("pilot-readiness-until", until)
+    return true
+  })
+  if (!claimed) return
+  try {
+    const result = await read()
+    const fields = ["balanceRead","cardListRead","priorLinked","noIssuerDuplicate","noLocalOrders",
+      "invitation","termsMatch","issueFunds","issueQuota","ledgerSchema","receiving"]
+    if (!result || !fields.every(field => typeof result[field] === "boolean")) throw Error()
+    return Object.fromEntries(fields.map(field => [field,result[field]]))
+  } catch {
+    return { unavailable:true }
+  }
+}
