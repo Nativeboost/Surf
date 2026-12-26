@@ -55,3 +55,19 @@ test('pilot readiness is short-lived, single-use and logs only approved booleans
   assert.deepEqual(await probePilot(storage,'1900000602:1234:800:200:150', async () =>
     ({...flags, priorLinked:'untrusted'}),now), {unavailable:true})
 })
+
+test('the scheduled invocation emits a filtered RPC result, never a raw error or extra data', async () => {
+  const { reportPilot } = await import('./readiness.mjs')
+  const messages = []
+  const log = msg => messages.push(msg)
+  await reportPilot(async()=>undefined,log)
+  assert.equal(messages.length,0)
+  const flags = {balanceRead:true, cardListRead:true, priorLinked:true, noIssuerDuplicate:true,
+    noLocalOrders:true, invitation:true, termsMatch:false, issueFunds:false, issueQuota:true,
+    ledgerSchema:true, receiving:false}
+  await reportPilot(async()=>({...flags, other:'private'}),log)
+  await reportPilot(async()=>{throw Error('private')},log)
+  await reportPilot(async()=>({unavailable:true,other:'private'}),log)
+  assert.deepEqual(messages.map(msg=>JSON.parse(msg.slice('Surf issuer readiness '.length))),
+    [flags,{unavailable:true},{unavailable:true}])
+})

@@ -15,7 +15,6 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
     SURF_BUSINESS_PILOT_EMAIL:'business@example.invalid', SURF_BUSINESS_PILOT_SUBJECT:'surf-account-101',
     SURF_PAID_PILOT_EMAIL:'other@example.invalid', SURF_BUSINESS_PILOT_ENABLED:'false',
   });
-  delete process.env.SURF_IZIPAY_PILOT_CHECK;
   const old = { reference:'surf-flex-pilot-'+'a'.repeat(32), cardId:'card_fixture', frozen:false, ownerSubject:'surf-account-100' };
   const query = { findMany:async ()=>[old], count:async ()=>0 };
   const app = { db:{ dialect:{client:'postgres'},query:()=>query,
@@ -35,26 +34,30 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
       : {cards,total_pages:1,page:1,total:cards.length};
     return Response.json({success:true,data});
   });
-  assert.equal(await pilotCheck(app,now),null);
-  process.env.SURF_IZIPAY_PILOT_CHECK=setting;
-  assert.equal(await pilotCheck(app,now+310000),null);
+  assert.equal(await pilotCheck(app,'',now),null);
+  assert.equal(await pilotCheck(app,setting,now+310000),null);
   const route=middleware({}, {strapi:app});
-  const request=secret=>({path:'/internal-izipay-readiness',method:'POST',set:()=>{},get:()=>secret});
+  const request=(secret,value=setting)=>({path:'/internal-izipay-readiness',method:'POST',set:()=>{},get:key=>key==='X-Surf-Pilot-Setting'?value:secret});
   const bad=request('0'.repeat(64));
   await route(bad,assert.fail);
   assert.equal(bad.status,404);
   assert.equal(calls.length,0);
-  const ctx=request(createHmac('sha256',process.env.ADMIN_JWT_SECRET).update('surf-izipay-readiness-v1').digest('hex'));
+  const auth=createHmac('sha256',process.env.ADMIN_JWT_SECRET).update('surf-izipay-readiness-v2/'+setting).digest('hex');
+  const tampered=request(auth,setting.replace('1234','1111'));
+  await route(tampered,assert.fail);
+  assert.equal(tampered.status,404);
+  assert.equal(calls.length,0);
+  const ctx=request(auth);
   await route(ctx,assert.fail);
   assert.deepEqual(ctx.body, { balanceRead:true, cardListRead:true, priorLinked:true, noIssuerDuplicate:true,
     noLocalOrders:true, invitation:true, termsMatch:true, issueFunds:true, issueQuota:true, ledgerSchema:true, receiving:false });
   row.client_card_ref='unrelated';
   cards.push({...row,card_id:'card_second',issue_status:'pending',cardholder_email:process.env.SURF_BUSINESS_PILOT_EMAIL});
-  const conflict=await pilotCheck(app,now);
+  const conflict=await pilotCheck(app,setting,now);
   assert.equal(conflict.priorLinked,false);
   assert.equal(conflict.noIssuerDuplicate,false);
   denied=true;
-  const deniedCheck=await pilotCheck(app,now);
+  const deniedCheck=await pilotCheck(app,setting,now);
   for (const flag of ['balanceRead','cardListRead','priorLinked','termsMatch','noIssuerDuplicate']) assert.equal(deniedCheck[flag],false);
   for (const {url,init} of calls) {
     assert.ok(['https://izipay.me/api/v1/balance','https://izipay.me/api/v1/cards?limit=100&page=1'].includes(url));
