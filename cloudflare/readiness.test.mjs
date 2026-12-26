@@ -32,3 +32,26 @@ test('reject redirects, HTML and unavailable responses, cap attempts', async () 
   await f.run('a', 204)
   assert.equal(f.count(), 3)
 })
+
+test('pilot readiness is short-lived, single-use and logs only approved booleans', async () => {
+  const { probePilot } = await import('./readiness.mjs')
+  const items = new Map()
+  const storage = { transaction: async fn => fn({ get:key=>items.get(key), put:(key,value)=>items.set(key,value) }) }
+  const now = 1900000000000
+  const setting = '1900000600:1234:800:200:150'
+  const flags = { balanceRead:true, cardListRead:true, priorLinked:false, noIssuerDuplicate:true,
+    noLocalOrders:true, invitation:false, termsMatch:true, issueFunds:true, issueQuota:false,
+    ledgerSchema:false, receiving:false }
+  let runs = 0
+  const check = async () => { runs++; return {...flags, private:'redact'} }
+  for (const input of ['', undefined, 'not a check', '1900000999:1234:800:200:150', '1900000000:1234:800:200:150'])
+    assert.equal(await probePilot(storage,input,check,now),undefined)
+  assert.deepEqual(await probePilot(storage,setting,check,now),flags)
+  assert.equal(await probePilot(storage,setting,check,now),undefined)
+  assert.equal(runs,1)
+  assert.deepEqual(await probePilot(storage,'1900000601:1234:800:200:150', async () => {
+    throw Error('must not reach logs')
+  },now), {unavailable:true})
+  assert.deepEqual(await probePilot(storage,'1900000602:1234:800:200:150', async () =>
+    ({...flags, priorLinked:'untrusted'}),now), {unavailable:true})
+})

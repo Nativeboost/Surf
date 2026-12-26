@@ -50,3 +50,13 @@ node tests/customer-checkout.cjs --container-postgres --business-pilot
 The fixture checks the old constraint upgrade, wrong identity, provider cost, insufficient liquidity, pending issuer orders, invoice replay, concurrent processing, issue reconciliation, fee rounding, final ledger balance, Wallet setup, acknowledgement after reload, repeated variable top-ups, subsidy reconciliation, daily budget exhaustion and reversible test visibility. It also checks a mismatch of the issuer reference with matching card suffix. Real provider acceptance and production notification delivery require separate evidence.
 
 For the separate commercial transaction check, see [Scorechain for incoming USDT](scorechain-live.md). Approval and rollout are independent of the Business pilot switches.
+
+## Read-only check of the earlier issuer connection
+
+For operators with Worker access, the scheduled CMS job can verify the existing pilot key without exporting it. This does not replace the identity audit above or confirm write permissions. It never changes the checkout switches. No setting is required for normal operation.
+
+1. Check the existing pilot email, Business invitation and the signed pilot credentials are configured. Monitor the private Worker logs for `Surf issuer readiness`. Start a filtered tail before arming the check.
+2. Create a temporary Worker **secret** named `SURF_IZIPAY_PILOT_CHECK` containing five colon-separated fields in order. Use a ten-digit expiry in Unix seconds up to 15 minutes ahead, the four-digit suffix to reconcile, expected Apple Pay issuance price in cents, top-up commission in basis points and TRC-20 fee in cents. Never commit these values. Use a later expiry for any new request.
+3. The scheduler claims the check once. The container uses signed GET requests for balance and paginated card summaries only. Worker diagnostics contain boolean checks only. A missing result or a failed read is inconclusive. Remove the temporary secret afterwards. Never evaluate issuance or top-up permissions with a live test debit.
+
+`priorLinked` requires a unique active card for the existing pilot email and an issued Surf row with matching order reference, issuer ID and suffix. `noIssuerDuplicate` and `noLocalOrders` concern the separate invitation. `ledgerSchema` only checks for schema markers and `receiving` checks configuration, not settlement. `invitation` checks the configured identifiers, not the caller's identity. For historical key attribution verify the issuer API Logs record. For live orders the dedicated credentials, funding, limits, email delivery and AML requirements still apply.

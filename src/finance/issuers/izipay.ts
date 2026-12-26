@@ -238,6 +238,29 @@ function fundingTerms(account: Record<string, unknown>, tier: 'mastercard' | 'vi
     liquidityCents: cents(record(account.account_balance).balance_usd) };
 }
 
+// Read-only checks for the previous pilot. No card detail endpoints, aliases
+// to paid credentials, invoice creation, or speculative writes.
+export async function readPilotAccount(previous: string, invited: string) {
+  const { call } = connection('IZIPAY_FLEX_PILOT', false);
+  requireValue(Boolean(process.env.IZIPAY_FLEX_PILOT_SIGNING_SECRET?.trim()));
+  const account = await call('balance').catch(() => null);
+  const terms = (() => {
+    if (!account) return null;
+    try {
+      const caps = accountTerms(account);
+      const issue = caps.products.find(p => p.product === 'apple-google-pay')?.issueCents;
+      if (!issue) return null;
+      const { bps, networkCents, liquidityCents } = fundingTerms(account, 'mastercard');
+      return { issue, bps, networkCents, funds:liquidityCents >= issue,
+        quota:caps.cardsPerDay === 0 || (caps.cardsPerDay !== null && caps.issuedToday !== null &&
+          caps.issuedToday < caps.cardsPerDay) };
+    } catch { return null; }
+  })();
+  const prior = await listedCardsFor(call, previous).catch(() => null);
+  const invitedCards = prior && await listedCardsFor(call, invited).catch(() => null);
+  return { balanceRead:account !== null, prior, invited:invitedCards, terms };
+}
+
 export function izipayPaidCard(product: Product = 'virtual-card') {
   requireValue(product === 'virtual-card' || product === 'apple-google-pay');
   const { call } = connection('IZIPAY_FLEX_ISSUE', false, 'issue');

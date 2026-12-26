@@ -8,7 +8,7 @@ import { riskSandbox } from '../src/finance/risk-sandbox';
  *
  * A separate Cron Trigger wakes the Nile monitor while invoices are outstanding.
  */
-import { probeRelease } from "./readiness.mjs";
+import { probePilot, probeRelease } from "./readiness.mjs";
 import { Container } from "@cloudflare/containers";
 import { env } from "cloudflare:workers";
 import cardsEntry from "./cards-entry.txt";
@@ -24,6 +24,20 @@ export class SurfStrapi extends Container {
   // Probe only on the first scheduled ticks of a new Worker version.
   async warmRelease(version: string): Promise<void> {
     await probeRelease(this.ctx.storage, version, (request: Request) => this.forwardReady(request));
+  }
+
+  async checkPilot(): Promise<void> {
+    const status = await probePilot(this.ctx.storage, env.SURF_IZIPAY_PILOT_CHECK, async () => {
+      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.ADMIN_JWT_SECRET), {name:"HMAC",hash:"SHA-256"}, false, ["sign"]);
+      const mac = await crypto.subtle.sign("HMAC",key,new TextEncoder().encode("surf-izipay-readiness-v1"));
+      const auth = Array.from(new Uint8Array(mac), b => b.toString(16).padStart(2,"0")).join("");
+      const response = await this.forwardReady(new Request("https://cms.surf.cards/internal-izipay-readiness", {
+        method:"POST", headers:{"X-Surf-Pilot-Check":auth}, redirect:"error", signal:AbortSignal.timeout(60000),
+      }));
+      if (response.status !== 200) throw Error();
+      return response.json();
+    });
+    if (status) console.info("Surf issuer readiness", JSON.stringify(status));
   }
 
   async runLiveDeposits(): Promise<void> {
@@ -56,7 +70,7 @@ export class SurfStrapi extends Container {
 
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
-    if (path === "/internal-live-deposits" || path === "/internal-nile-scan" || path === "/internal-activation-relay") return new Response(null,{status:404});
+    if (path === "/internal-izipay-readiness" || path === "/internal-live-deposits" || path === "/internal-nile-scan" || path === "/internal-activation-relay") return new Response(null,{status:404});
     const nileOrder = path === "/surf-account-invoices/nile" || path === "/surf-nile-guest-invoice" || path === "/surf-finance/sales/nile" || path === "/surf-finance/sales/nile-first-invoice";
     const activation = path === "/surf-account-invoices/simulate" || path === "/surf-finance/sales/test-receipts" ||
       /^\/surf-finance\/sales\/test\/[a-f0-9-]+\/confirm\/?$/.test(path);
@@ -120,6 +134,10 @@ export class SurfStrapi extends Container {
     ...(env.IZIPAY_CARD_SIGNING_SECRET ? { IZIPAY_CARD_SIGNING_SECRET: env.IZIPAY_CARD_SIGNING_SECRET } : {}),
     ...(env.IZIPAY_FLEX_PILOT_KEY ? { IZIPAY_FLEX_PILOT_KEY: env.IZIPAY_FLEX_PILOT_KEY,
       IZIPAY_FLEX_PILOT_SIGNING_SECRET: env.IZIPAY_FLEX_PILOT_SIGNING_SECRET ?? '' } : {}),
+    ...(env.SURF_IZIPAY_PILOT_CHECK ? {
+      SURF_IZIPAY_PILOT_CHECK:env.SURF_IZIPAY_PILOT_CHECK,
+      SURF_FLEX_PILOT_EMAIL:env.SURF_FLEX_PILOT_EMAIL ?? "",
+    } : {}),
     // A verified invitation can hide demo flows before live credentials are configured.
     SURF_BUSINESS_PILOT_EMAIL: env.SURF_BUSINESS_PILOT_EMAIL ?? '',
     SURF_BUSINESS_PILOT_SUBJECT: env.SURF_BUSINESS_PILOT_SUBJECT ?? '',
@@ -165,6 +183,7 @@ export class SurfStrapi extends Container {
 interface SurfEnv {
   SCORECHAIN_TEST?: { checkOfacTron(): Promise<unknown> };
   SURF_VERSION: { id: string };
+  SURF_IZIPAY_PILOT_CHECK?: string;
   TATUM_API_KEY?: string;
   IZIPAY_FLEX_WEBHOOK_SECRET?: string;
   SURF_ISSUER_PILOT_TOKEN?: string;
@@ -360,6 +379,7 @@ export default {
   async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
     const app = env.SURF_STRAPI.getByName("cms");
     ctx.waitUntil(app.warmRelease(env.SURF_VERSION.id));
+    if (env.SURF_IZIPAY_PILOT_CHECK) ctx.waitUntil(app.checkPilot());
     if (env.TATUM_API_KEY) ctx.waitUntil(app.runLiveDeposits());
     ctx.waitUntil(app.runPendingJob("nile"));
     ctx.waitUntil(app.runPendingJob("activation"));
