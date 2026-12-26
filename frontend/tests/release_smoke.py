@@ -576,6 +576,18 @@ def check_gaming_guides(page):
             expect(feature).to_have_attribute('href', path.rstrip('/'))
             page.go_back()
             expect(heading).to_have_text(title)
+        if index == 3:
+            story = page.locator('.journal-story article')
+            expect(story.locator('.journal-steps img')).to_have_count(3)
+            shots = story.locator('.journal-screenshots img')
+            expect(shots).to_have_count(4)
+            for image, step in zip(shots.all(), ['start', 'verify', 'confirm', 'fund']):
+                expect(image).to_have_attribute('src', f'/images/journal/apple-surf-{step}.png')
+                image.scroll_into_view_if_needed()
+                image.evaluate('img => img.decode()')
+                assert image.get_attribute('alt')
+            expect(story).to_contain_text('I’ve added this card to Apple Wallet')
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
         page.go_back()
         expect(guides).to_be_visible()
 

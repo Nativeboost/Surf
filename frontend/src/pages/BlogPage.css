@@ -261,6 +261,30 @@
 .journal-share button {
   cursor: pointer;
 }
+.journal-screenshots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 24px;
+  margin: 20px 0;
+}
+.journal-screenshots figure {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 20px;
+  background: #f6f6fb;
+}
+.journal-screenshots img {
+  width: 100%;
+  max-width: 358px;
+  height: auto;
+  place-self: center;
+}
+.journal-screenshots figcaption {
+  font-size: 15px;
+  line-height: 1.5;
+}
 .journal-steps {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -329,6 +353,12 @@
   }
   .journal-steps {
     grid-template-columns: 1fr;
+  }
+  .journal-screenshots {
+    gap: 16px;
+  }
+  .journal-screenshots figure {
+    padding: 12px;
   }
   .journal-steps img {
     max-height: 350px;

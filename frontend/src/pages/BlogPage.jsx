@@ -148,6 +148,17 @@ function JournalIndex() {
 }
 
 function Block({ block }) {
+  if (block.type === 'screenshots')
+    return (
+      <div className="journal-screenshots">
+        {block.images.map(({ src, alt, width, height, caption }) => (
+          <figure key={src}>
+            <img src={src} alt={alt} width={width} height={height} loading="lazy" />
+            <figcaption>{caption}</figcaption>
+          </figure>
+        ))}
+      </div>
+    )
   if (block.type === 'emphasis')
     return <p>{block.text}<em>{block.em}</em></p>
   if (block.type === 'highlight')
@@ -240,7 +251,7 @@ function Story({ a }) {
       />
       <article>
         {a.notice && <aside>{a.notice}</aside>}
-        {a.label === 'WALLET GUIDES' && (
+        {a.label === 'WALLET GUIDES' && !a.notice && (
           <aside>
             Wallet setup requires an eligible, issuer-enabled card. Surf pilot
             cards currently use test details.
