@@ -241,6 +241,15 @@ def check_responsive_storefront(page):
         expect(plans).to_have_count(3)
         page.evaluate('document.fonts.ready')
         comparison = page.locator('section[aria-labelledby="comparison-title"]')
+        expect(comparison.locator('tbody th')).to_have_text([
+            'Verification' if mobile else 'Identity verification',
+            'Monthly maintenance',
+            'Daily limit' if mobile else 'Daily spending limit',
+            'Digital wallets' if mobile else 'Digital wallets supported',
+            'Card issuance',
+        ], use_inner_text=True)
+        expect(plans.last.locator('p').first).to_have_text(
+            'Premium metal card' if mobile else 'Premium metal card for everyday spend', use_inner_text=True)
         expect(comparison.locator('tbody th svg:visible')).to_have_count(5 if mobile else 0)
         expect(comparison.locator('tbody td svg:visible')).to_have_count(0 if mobile else 5)
         if mobile:
@@ -607,8 +616,8 @@ def check_mobile_dock(page):
     get_card = balance.get_by_role('link', name='Get a card', exact=True)
     secondary = balance.get_by_role('link', name='Add money').evaluate(style)
     assert secondary == balance.get_by_role('button', name='Activity').evaluate(style)
-    assert get_card.evaluate(style) != secondary
-    assert 'linear-gradient' in get_card.evaluate('e => getComputedStyle(e).backgroundImage')
+    assert get_card.evaluate(style) == secondary
+    expect(get_card).to_have_css('background-image', 'none')
     dismiss = page.get_by_role('button', name='Dismiss new card offer')
     dismiss.click()
     expect(dismiss).to_have_count(0)
@@ -1407,13 +1416,25 @@ def check(browser, width, height):
         page.goto(origin + '/dashboard/cards')
         if width < 768:
             plan = page.get_by_role('radio', name=re.compile('Business')).locator('..')
-            proceed_business = page.get_by_role('button', name='Checkout unavailable' if business_offer == 'uninvited' else 'Continue →')
+            proceed_business = page.get_by_role('button', name='Continue →')
         else:
             plan = page.locator('article[data-plan="wallet"]')
             proceed_business = plan.get_by_role('button', name='Get a new card')
         if business_offer == 'uninvited':
-            expect(plan).to_contain_text(re.compile('unavailable',re.I))
-            expect(proceed_business).to_be_disabled()
+            expect(page.get_by_text('Account ID · surf-account-7',exact=True)).to_be_visible()
+            expect(page.get_by_role('link',name='Contact support',exact=True)).to_have_attribute('href','/dashboard/support')
+            if width < 768:
+                for label, detail in [('Flex+', 'Online payments'), ('Physical', 'Premium metal card'), ('Business', 'Apple Pay & Google Pay')]:
+                    option = page.get_by_role('radio',name=re.compile(re.escape(label)))
+                    option.check()
+                    expect(option).to_be_checked()
+                    expect(page.get_by_text(detail,exact=True).filter(visible=True)).to_be_visible()
+                    expect(proceed_business).to_have_count(0)
+                    expect(page.get_by_text('One-time fee',exact=False).filter(visible=True)).to_have_count(0)
+                expect(page.get_by_role('button',name='Checkout unavailable')).to_have_count(0)
+            else:
+                expect(plan).to_contain_text(re.compile('unavailable',re.I))
+                expect(proceed_business).to_be_disabled()
         else:
             expect(plan).to_contain_text('$5.00')
             if width < 768:

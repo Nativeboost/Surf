@@ -670,3 +670,46 @@
   text-align: center;
 }
 .paymentStatus span { display: block; margin-top: 3px; font-size: 12px; color: #5e6276; }
+.purchaseNotice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  background: #f6f6fc;
+  border-radius: 14px;
+}
+.purchaseNotice .paymentStatus {
+  padding: 0;
+  background: transparent;
+  text-align: start;
+}
+.supportLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding-inline: 16px;
+  border: 1px solid #e0e1ec;
+  border-radius: 13px;
+  background: #fff;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.supportLink:is(:focus-visible, :active) { border-color: #a697ef; color: #5135ca; }
+@media (max-width: 767px) {
+  .purchaseNotice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 8px 0 0;
+    padding: 14px 0 0;
+    border-top: 1px solid #efeff7;
+    border-radius: 0;
+    background: transparent;
+  }
+  .purchaseNotice .paymentStatus { text-align: center; }
+  .purchaseNotice .paymentStatus span { font-weight: 400; }
+}

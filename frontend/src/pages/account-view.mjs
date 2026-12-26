@@ -799,10 +799,13 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     });
     const unavailable = !sandbox && catalog && !account.liveCards?.length && !account.livePurchases?.length &&
       !catalog.some(product => product.priceUsd != null);
-    return h(Catalog,{catalog,accountFooter:h('div',{'data-surf-owned':true},
-      unavailable && !error && h('p',{role:'status',className:C.paymentStatus},
-        'Card purchases are not enabled for this account.',
+    const purchaseNotice = unavailable && !error && h('div',{className:C.purchaseNotice},
+      h('p',{role:'status',className:C.paymentStatus},
+        'Card orders are unavailable.',
         Number.isSafeInteger(user.id) && h('span',null,'Account ID · surf-account-'+user.id)),
+      routeLink('/dashboard/support',C.supportLink,h(Icon,{name:'support',size:17}),'Contact support'));
+    return h(Catalog,{catalog, purchaseNotice:mobile && purchaseNotice,accountFooter:h('div',{'data-surf-owned':true},
+      !mobile && purchaseNotice,
       error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       fundingNotice,
       account?.livePurchases?.length > 0 && area('Live payment invoices',account.livePurchases.map(p =>
