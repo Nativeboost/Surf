@@ -7,6 +7,8 @@ const path = require('node:path');
 const tmp = mkdtempSync(path.join(tmpdir(), 'surf-customer-'));
 const secret = () => randomBytes(32).toString('hex');
 const containerFixture = process.argv.includes('--container-postgres');
+// Never inherit an operator's commercial account in a disposable checkout.
+for (const key of ['MODE','API_KEY','MIN_SCORE']) delete process.env['SCORECHAIN_'+key];
 Object.assign(process.env, {
   NODE_ENV: 'production',
   DATABASE_CLIENT: containerFixture ? 'postgres' : 'sqlite',

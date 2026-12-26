@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import { amlConfig, localScheduler, requiresAml } from './amlbot';
 import { reconcileLiveDeposits } from './live-deposit';
+import { scorechainPolicy } from './scorechain';
 
 let running = false;
 let lastCompletedAt: string | null = null;
@@ -37,6 +38,7 @@ export function scheduleLiveDeposits(app: Core.Strapi) {
 export function screeningStatus() {
   const config = amlConfig();
   return {
+    scorechain: scorechainPolicy(),
     local: localScheduler(),
     tatumConfigured: Boolean(process.env.TATUM_API_KEY?.trim()),
     required: requiresAml(),

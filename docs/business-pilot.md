@@ -43,3 +43,5 @@ node tests/customer-checkout.cjs --container-postgres --business-pilot
 ```
 
 The fixture checks the old constraint upgrade, wrong identity, provider cost, insufficient liquidity, pending issuer orders, invoice replay, concurrent processing, issue reconciliation, fee rounding, final ledger balance, repeated top-up refusal and reversible test visibility. It also checks a mismatch of the issuer reference with matching card suffix. Real provider acceptance and production notification delivery require separate evidence.
+
+For the optional additional commercial transaction check, see [Scorechain for incoming USDT](scorechain-live.md). Approval and rollout are independent of the Business pilot switches.

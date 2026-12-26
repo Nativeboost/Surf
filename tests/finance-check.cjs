@@ -171,6 +171,8 @@ test('issuer sandbox keeps card lifecycle, fees and preview requests consistent 
 require('./live-deposit-unit.cjs');
 
 require('./amlbot.cjs');
+require('./scorechain.cjs');
+require('./risk-sandbox.cjs');
 
 const {fundingPreview, simulatedProvider, simulateDays} = require('../dist/src/finance/funding-simulation');
 const plan = {flex:'60000',business:'40000',cap:'10000',spend:'10000',scenario:'normal'};

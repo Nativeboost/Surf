@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
 
 const labels:Record<string,string>={take:'Взято в работу',release:'Возвращено в очередь',opened:'Счёт создан',expired:'Срок истёк',accepted:'Платёж принят',review:'На сверке',
-  aml_queued:'Ожидание AMLBot',aml_pending:'Проверка AMLBot',aml_review:'Нужна проверка AML',aml_clear:'Проверка AML пройдена',
+  aml_queued:'В очереди на проверку AML',aml_pending:'Проверка AMLBot',aml_review:'Нужна проверка AML',aml_clear:'Проверка AML пройдена',
   approved:'Переплата согласована',waiting_gas:'Ожидание ресурсов',signed:'Перевод подписан',attempt:'Попытка отправки',
   rpc_error:'Ошибка запроса к сети',signature_expired:'Подпись просрочена',collection_review:'Сбор на сверке',
   collected:'Казначейство получило перевод',test_activation:'Тестовая карта активирована'};
 interface Receipt {
-  amlStatus?:string; amlDetails?:{uid?:string;score?:number;reason?:string;threshold?:number};
+  scorechainMinimum?:number;
+  amlStatus?:string; amlDetails?:{uid?:string;score?:number;reason?:string;threshold?:number;
+    scorechain?:{id?:string;score?:number;reason?:string}};
   owner?:string; mine?:boolean; sweepTxId?:string; openedAt:string;
   history?:{id:number;createdAt:string;eventKind:string;details:{actor?:string;reviewer?:string;attemptTx?:string;sweepTxId?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
   reference:string; productName:string; customerEmail:string; address:string; txId?:string; treasuryTxId?:string; sweepState?:string; treasuryAddress?:string; receivedUnits?:string;
@@ -18,6 +20,7 @@ interface Receipt {
 }
 interface Result {
   screening?: {local:boolean; tatumConfigured:boolean; required:boolean; threshold:number|null;
+    scorechain?:{state:'off'|'incomplete'|'required';minimum:number|null};
     lastCompletedAt:string|null; failed:boolean};
   receivedUnits:string; collectedUnits:string; pendingUnits:string; owedUnits:string;
   count:number; paidCount:number; paidCents:number; rows:Receipt[]; refundedUnits:string;
@@ -79,9 +82,12 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
       {data.screening && <div>
         <p>Запуск сверки · {data.screening.local ? 'Strapi каждые 2 минуты' : 'Внешний планировщик'}
           {' · '}Tatum · {data.screening.tatumConfigured ? 'ключ задан' : 'нет ключа'}
-          {' · '}AMLBot · {!data.screening.required ? 'отключён для новых заказов' :
-            data.screening.threshold === null ? 'не настроен' :
+          {' · '}AMLBot · {data.screening.threshold === null ? 'не настроен' :
               'настройки заданы, порог ' + data.screening.threshold + '%, санкции при любом риске'}</p>
+        {data.screening.scorechain && <p>Scorechain · новые счета IZIPAY · {
+          data.screening.scorechain.state === 'off' ? 'отключён' :
+          data.screening.scorechain.state === 'incomplete' ? 'настройки неполные, новые счета недоступны' :
+          'проверка обязательна, минимум ' + data.screening.scorechain.minimum + ' из 100'}</p>}
         {data.screening.local && <p>Последний завершённый цикл · {data.screening.lastCompletedAt ?
           new Date(data.screening.lastCompletedAt).toLocaleString('ru-RU') : 'ещё не выполнялся после запуска'}</p>}
         {data.screening.failed && <p role="alert">Сбой сверки. Повтор через две минуты.</p>}
@@ -121,8 +127,13 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
         {r.amlStatus!=='review' && r.sweepState==='review' && <div>Проверьте перевод в казначейство</div>}</td>
         <td>{states[r.paymentState]} · {usdt(r.totalCents)}{r.receivedUnits && <div>Получено {units(r.receivedUnits)} USDT</div>}
           {r.amlStatus && r.amlStatus!=='required' && <div>
-            AMLBot · {labels['aml_'+r.amlStatus] || 'Проверка выполняется'}
-            {r.amlDetails?.score != null && <div>Риск {(100*r.amlDetails.score).toFixed(1)}% · порог {r.amlDetails.threshold}%</div>}
+            {labels['aml_'+r.amlStatus] || 'Проверка выполняется'}
+            {r.scorechainMinimum != null && <div>Scorechain · {
+              r.amlDetails?.scorechain?.score != null ? r.amlDetails.scorechain.score + ' из 100' : 'нет оценки'
+            } · минимум {r.scorechainMinimum}
+              {r.amlDetails?.scorechain?.id && <div><small>ID {r.amlDetails.scorechain.id}</small></div>}
+            </div>}
+            {r.amlDetails?.score != null && <div>AMLBot · риск {(100*r.amlDetails.score).toFixed(1)}% · порог {r.amlDetails.threshold}%</div>}
             {r.amlDetails?.reason && <div>Причина · {r.amlDetails.reason}</div>}
             {r.amlDetails?.uid && <small>UID {r.amlDetails.uid}</small>}
           </div>}

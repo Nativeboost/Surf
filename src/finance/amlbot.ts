@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { mainnets } from './custody';
 import { transition } from './payment-events';
+import { scoreIncoming, scorechainPassed, type ScorechainEvidence } from './scorechain';
 
 const deposits = 'api::live-deposit.live-deposit';
 const endpoint = 'https://extrnlapiendpoint.silencatech.com/';
@@ -34,15 +35,21 @@ export function amlQueue(row: {amlStatus?:string | null}, at:number) {
 }
 
 type Decision = {
+  scorechain?: ScorechainEvidence;
   uid?:string; score?:number; reason?:string; threshold?:number; attempts?:number;
   txId?:string; address?:string; transferIndex?:number; units?:string;
 };
 export type ScreenedPayment = {
+  scorechainMinimum?:number | null;
   amlStatus?:string | null; amlDetails?:Decision | null; txId?:string;
   address?:string; transferIndex?:number; receivedUnits?:string;
 };
 
 export function amlCleared(row:ScreenedPayment) {
+  if (row.scorechainMinimum != null || row.amlDetails?.scorechain) {
+    if (row.scorechainMinimum == null ||
+        !scorechainPassed(row, row.scorechainMinimum, row.amlDetails?.scorechain)) return false;
+  }
   if (row.amlStatus == null) return row.amlDetails == null;
   const d = row.amlDetails;
   return row.amlStatus === 'clear' && !!d?.uid && !d.reason &&
@@ -110,22 +117,33 @@ export async function screenDeposit(app:Core.Strapi,row:Order) {
   const status = row.amlStatus;
   const lease = new Date(now + 2 * minute);
   const claim = await store.updateMany({
-    where:{...where,amlStatus:status,nextCheckAt:{$lte:new Date(now)}},
+    where:{...where,scorechainMinimum:row.scorechainMinimum ?? {$null:true},amlStatus:status,nextCheckAt:{$lte:new Date(now)}},
     data:{amlStatus:'checking',nextCheckAt:lease},
   });
   if (!claim.count) return;
   let decision:Result;
+  const minimum = row.scorechainMinimum;
+  let scorechain = row.amlDetails?.scorechain;
   if (status === 'checking' && !uid) {
     decision = {status:'review',details:{reason:'interrupted'}};
   } else if (!config || attempts > 15) {
     decision = {status:'review',details:{uid,reason:!config ? 'configuration' : 'timeout'}};
   } else {
-    try {
-      decision = await request(row,config);
-    } catch {
-      decision = {status:uid ? 'pending' : 'review',details:{uid,reason:'unavailable'}};
+    // One lease covers both paid POSTs. A pending AMLBot UID only permits polling.
+    if (minimum != null && status === 'queued' && !uid && !scorechain)
+      scorechain = await scoreIncoming(row, minimum);
+    if ((minimum != null || scorechain) &&
+        (minimum == null || !scorechainPassed(row, minimum, scorechain))) {
+      decision = {status:'review',details:{uid,reason:'scorechain_' + (scorechain?.reason ?? 'missing_evidence')}};
+    } else {
+      try {
+        decision = await request(row,config);
+      } catch {
+        decision = {status:uid ? 'pending' : 'review',details:{uid,reason:'unavailable'}};
+      }
     }
   }
+  if (scorechain) decision.details.scorechain = scorechain;
   const details = {...decision.details,attempts,txId:row.txId,address:row.address,
     transferIndex:row.transferIndex,units:row.receivedUnits};
   const review = decision.status === 'review';

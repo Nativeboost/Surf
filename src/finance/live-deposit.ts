@@ -1,5 +1,6 @@
 import { relayLiveNotices } from './activation-receipt';
 import { amlQueue, screenDeposit } from './amlbot';
+import { scorechainPolicy } from './scorechain';
 import { events, recordEvent, transition, transferClaims, TransferAlreadyAllocated } from './payment-events';
 import { receivingConfig } from './receiving-wallet';
 import { invoiceQr } from './customer-invoice';
@@ -139,7 +140,11 @@ export async function createLiveDeposit(
         await app.db.query('api::nile-receiver.nile-receiver').count({where:{address}}))
       throw new errors.ValidationError('Use a dedicated mainnet receiving account.');
     const now = Date.now();
+    // Freeze the obligation on both paid order types, independently of provider responses.
+    const policy = scorechainPolicy();
+    if (policy.state === 'incomplete') throw new errors.ValidationError('Paid card checkout unavailable.');
     const created = await store.create({data:{
+      scorechainMinimum: policy.minimum,
       documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,
       receivingAccount:first.address,treasuryAddress:destination,customerRef:buyer.subject,customerEmail:buyer.email,
       checkoutKind:kind,openOrderKey:buyer.subject,issuerProvider:'izipay',productSlug:product,productName,

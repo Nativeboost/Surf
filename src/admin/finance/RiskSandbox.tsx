@@ -9,6 +9,48 @@ type Report = {
   amlClearance:boolean; tatumConfirmed:boolean; amlBotScore:number;
 };
 
+const coverageLabels = {
+  missing_key:'Ключ Scorechain не задан.',
+  denied:'Scorechain отклонил запрос. Проверьте доступ ключа.',
+  unavailable:'Не удалось подтвердить поддержку TRON.',
+  minimal:'TRON · MINIMAL. Анализ источника средств недоступен.',
+  full:'TRON · FULL. Scorechain подтвердил поддержку сети.',
+};
+type Coverage = { coverage:keyof typeof coverageLabels; policy:{state:'off'|'incomplete'|'required';minimum:number|null} };
+
+function ScorechainStatus() {
+  const {post} = useFetchClient();
+  const [busy,setBusy] = useState(false);
+  const [result,setResult] = useState<Coverage>();
+  const [failed,setFailed] = useState(false);
+  async function check() {
+    if (busy) return;
+    setBusy(true); setFailed(false); setResult(undefined);
+    try {
+      const {data} = await post<Coverage>('/surf-finance/scorechain-coverage',{});
+      if (!data?.policy || !Object.hasOwn(coverageLabels,data.coverage)) throw Error();
+      setResult(data);
+    } catch { setFailed(true); } finally { setBusy(false); }
+  }
+  return <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,display:'grid',gap:14,marginBottom:20}}>
+    <h2>Scorechain · TRON mainnet</h2>
+    <p>Запрос списка сетей через рабочий API. Данные клиентов не передаются. Операции с деньгами не выполняются.</p>
+    <button type="button" disabled={busy} onClick={check} style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
+      {busy ? 'Запрос…' : 'Проверить подключение'}
+    </button>
+    <div role="status">
+      {failed && 'Не удалось получить статус подключения.'}
+      {result && <>
+        <strong>{coverageLabels[result.coverage]}</strong>
+        <p>Новые счета IZIPAY · {result.policy.state==='off' ? 'проверка Scorechain отключена' :
+          result.policy.state==='required' ? 'обязательная проверка, минимум ' + result.policy.minimum + ' из 100' :
+          'настройки неполные, счета недоступны'}</p>
+        <small>Поддержка сети не подтверждает доступ к платному анализу транзакций или одобрение AML.</small>
+      </>}
+    </div>
+  </section>;
+}
+
 export default function RiskSandbox() {
   const {post} = useFetchClient();
   const [busy,setBusy] = useState(false);
@@ -26,6 +68,7 @@ export default function RiskSandbox() {
   }
   return <SurfPage className="sf-page">
     <h1>Risk &amp; Compliance</h1>
+    <ScorechainStatus />
     <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,display:'grid',gap:18,lineHeight:1.5,overflowWrap:'anywhere'}}>
       <h2>Sandbox · USDT TRC-20 · $5</h2>
       <p>Проверяем только фиксированный адрес OFAC. Tatum и AMLBot имитируются.

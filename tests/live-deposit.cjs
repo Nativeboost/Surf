@@ -30,6 +30,8 @@ module.exports=async function testIntake(app) {
   const flex={slug:'virtual-card',quantity:1,quotedCents:4990,nonce:nonce()};
   const input=business ? {...flex,slug:'apple-google-pay',quotedCents:issuePrice} : flex;
   const original=global.fetch;
+  const scored = [];
+  const scorechain = require('./scorechain-fixture.cjs');
   const storeSettings=app.store({type:'core',name:'surf-mainnet-receiving'});
   try {
     assert.equal((await accountInvoices(app,owner,'portfolio',{})).paidFlexPriceUsd,null);
@@ -129,6 +131,12 @@ module.exports=async function testIntake(app) {
     const payer=fixture.addresses[3];
 
     global.fetch=async(url,init)=>{
+      if (url === 'https://api.scorechain.com/v1/scoringAnalysis') {
+        assert.equal(init.headers['X-API-KEY'],'scorechain-fixture');
+        assert.deepEqual(JSON.parse(init.body),scorechain.request(inboxId));
+        scored.push(inboxId);
+        return Response.json(scorechain.analysis(inboxId));
+      }
       if (new URL(url).origin==='https://izipay.me') {
         const path = new URL(url).pathname;
         assert.equal(init.headers.Authorization,'Bearer izpk_live_fixture');
@@ -296,6 +304,11 @@ module.exports=async function testIntake(app) {
       await assert.rejects(accountInvoices(app,other,'live-tron',input));
       await assert.rejects(accountInvoices(app,{...owner,email:other.email},'live-tron',input));
       await assert.rejects(accountInvoices(app,{...owner,subject:other.subject},'live-tron',input));
+      Object.assign(process.env,{SCORECHAIN_MODE:'required',SCORECHAIN_MIN_SCORE:'85'});
+      delete process.env.SCORECHAIN_API_KEY;
+      assert.equal((await accountInvoices(app,owner,'portfolio',{})).paidBusinessPriceUsd,null);
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      process.env.SCORECHAIN_API_KEY='scorechain-fixture';
       const ready=await accountInvoices(app,owner,'portfolio',{});
       assert.equal(ready.paidBusinessPriceUsd,5);
       assert.equal(ready.businessInvitation,null);
@@ -332,6 +345,9 @@ module.exports=async function testIntake(app) {
     row=await store.findOne({where:order});
     assert.equal(row.paymentState,'received');assert.equal(row.txId,inboxId);assert.equal(row.paidAt,null);
     assert.equal(row.amlStatus,'queued');
+    assert.equal(row.scorechainMinimum,business ? 85 : null);
+    assert.equal(scored.length,0);
+    if (business) process.env.SCORECHAIN_MODE='off'; // Only NEW invoices lose the requirement.
     assert.equal(Date.parse(row.nextCheckAt)-Date.parse(row.receivedAt),300000);
     assert.equal(screeningStatus().threshold,60);
     assert.doesNotMatch(JSON.stringify(screeningStatus()),/example-key|accessId|ACCESS_KEY/);
@@ -348,14 +364,28 @@ module.exports=async function testIntake(app) {
     };
     row=await tick();
     assert.equal(row.amlStatus,'pending');
+    if (business) {
+      assert.equal(row.amlDetails.scorechain.minimum,85);
+      assert.deepEqual(scored,[inboxId]);
+      process.env.SCORECHAIN_MODE='required';
+    }
     assert.equal(row.amlDetails.uid,'12345');
     const pending=await accountInvoices(app,owner,'view',order);
     assert.equal(pending.state,'aml_pending');
-    assert.doesNotMatch(JSON.stringify(pending),/amlDetails|riskscore|example-key|amlStatus/);
+    assert.doesNotMatch(JSON.stringify(pending),/amlDetails|riskscore|example-key|amlStatus|scorechain/i);
     await reconcileTreasury(app,row);
     assert.equal(broadcasts,0);
     row=await tick();
     assert.equal(row.amlStatus,'clear');
+    assert.deepEqual(scored,business ? [inboxId] : []);
+    if (business) {
+      const {amlCleared} = require('../dist/src/finance/amlbot');
+      assert.ok(amlCleared(row));
+      const missing = {...row,amlDetails:{...row.amlDetails,scorechain:undefined}};
+      assert.equal(amlCleared(missing),false);
+      await reconcileTreasury(app,missing);
+      assert.equal(broadcasts,0);
+    }
     app.cron.remove('surfLiveDeposits');
     delete process.env.SURF_LIVE_SCHEDULER;
     delete process.env.AMLBOT_ENABLED;
@@ -604,6 +634,11 @@ module.exports=async function testIntake(app) {
       });
       const movements = () => app.db.connection.withSchema('surf_customer_ledger').table('movements');
       async function receiveTopUp(incoming, outgoing) {
+        if (business) {
+          delete process.env.SCORECHAIN_API_KEY;
+          await assert.rejects(accountInvoices(app,owner,'live-fund-quote',args));
+          process.env.SCORECHAIN_API_KEY='scorechain-fixture';
+        }
         const request={...args,creditCents:load.credit,nonce:nonce()};
         topupOrder=await accountInvoices(app,owner,'live-fund',request);
         assert.deepEqual(await accountInvoices(app,owner,'live-fund',request),topupOrder);
@@ -619,6 +654,12 @@ module.exports=async function testIntake(app) {
         for (let i=0;i<2;i++) {
           await store.update({where:topupOrder,data:{nextCheckAt:new Date(0)}});
           await screenDeposit(app,await store.findOne({where:topupOrder}));
+        }
+        if (business) {
+          const checked=await store.findOne({where:topupOrder});
+          assert.equal(checked.amlDetails.scorechain.txId,incoming);
+          assert.equal(scored.filter(hash=>hash===incoming).length,1);
+          console.log('PASS: Scorechain commercial contract fixture for purchase and funding, no duplicate submission');
         }
         await store.update({where:topupOrder,data:{nextCheckAt:new Date(0)}});
         await reconcileTreasury(app,await store.findOne({where:topupOrder}));
@@ -690,6 +731,7 @@ module.exports=async function testIntake(app) {
       'SURF_PAID_IZIPAY_TOPUP_ENABLED','SURF_IZIPAY_MAX_TOPUP_CENTS','SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS']) delete process.env[key];
     delete process.env.SURF_LIVE_SCHEDULER;
     for (const key of ['ENABLED','ACCESS_ID','ACCESS_KEY','REVIEW_PERCENT']) delete process.env['AMLBOT_'+key];
+    if (business) for (const key of ['MODE','API_KEY','MIN_SCORE']) delete process.env['SCORECHAIN_'+key];
     global.fetch=original;delete process.env.TATUM_API_KEY;
     await storeSettings.delete({key:'wallet-v1'});
     await users.delete({where:{id:recipient.id}});

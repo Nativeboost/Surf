@@ -69,7 +69,7 @@ async function receiptTotals(app:Core.Strapi) {
   return {paidCount,paidCents,receivedUnits:String(received),collectedUnits:String(collected),
     pendingUnits:String(received-collected),owedUnits:String(owed),refundedUnits:String(refunded)};
 }
-const receiptFields=['amlStatus','amlDetails','reference','customerRef','address','receivedUnits','totalCents','paymentState','paidAt',
+const receiptFields=['amlStatus','amlDetails','scorechainMinimum','reference','customerRef','address','receivedUnits','totalCents','paymentState','paidAt',
   'txId','treasuryTxId','sweepState','overpayment','receivedAt','transferIndex','treasuryAddress',
   'checkoutKind','issuerState','paymentReviewReason','issuerReviewReason','issuerFeeCents','refundedAt','refundTxId',
   'additionalPaymentReview','topupReceiptId','topupCreditCents','topupObservedCents'];
