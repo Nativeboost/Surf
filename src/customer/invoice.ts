@@ -1,6 +1,6 @@
 import { testCardDetails, testCards } from '../finance/manual-activation';
 import { cardBalance, cardRequisites, issuedCards } from '../finance/live-issuer';
-import { createLiveDeposit, liveInvoice, paidFlexPrice, recentLiveDeposits } from '../finance/live-deposit';
+import { businessPilotPrice, createLiveDeposit, liveInvoice, paidFlexPrice, recentLiveDeposits } from '../finance/live-deposit';
 import type { Core } from '@strapi/strapi';
 import { createHmac } from 'node:crypto';
 import { errors } from '@strapi/utils';
@@ -8,7 +8,7 @@ import { customerInvoice, checkoutLink } from '../finance/customer-invoice';
 import { fundingStatus, fundingHistory, portfolio, renameCard, setSandboxCardStatus, simulateFunding } from './cards';
 import { openTestSale, settleTestSale } from '../finance/sales';
 import { quoteLiveTopUp } from '../finance/live-card-topup';
-import { paidTopUp } from '../finance/paid-card-policy';
+import { liveOnly, paidTopUp } from '../finance/paid-card-policy';
 import { customerOrderFunds } from '../finance/customer-ledger';
 
 export interface Buyer {
@@ -24,6 +24,15 @@ export async function accountInvoices(
   action: string,
   input: Record<string, unknown>,
 ) {
+  const isolated = liveOnly(buyer);
+  if (isolated) {
+    // Historical sandbox sales, activation grants and top-ups remain auditable.
+    if (action === 'portfolio' && input.view === 'history') return { items: [], nextBefore: null };
+    if (action === 'portfolio' && input.view === 'fund-status') return { receipt: null };
+    if (action === 'list') return { sales: [], catalog: [], customerId: buyer.subject, cardholderEmail: buyer.email };
+    if (action === 'view' && !/^live-[0-9a-f]{32}$/.test(String(input.reference))) return null;
+    if (['simulate','create','nile','test-card-details','card-name','card-status','fund'].includes(action)) return null;
+  }
   if (action === 'live-fund-quote') {
     const { customerCents, creditCents, feeCents, cardReference } = await quoteLiveTopUp(app,buyer,input);
     return { customerCents, creditCents, feeCents, cardReference };
@@ -46,11 +55,13 @@ export async function accountInvoices(
   if (action === 'portfolio' && input.view === 'fund-status') return fundingStatus(app, buyer, input.nonce);
   if (action === 'portfolio' && input.view === 'history') return fundingHistory(app, buyer, input);
   if (action === 'portfolio') {
-    const data = await portfolio(app, buyer, input.view === 'summary');
-    const [historical,simulated,livePurchases,paidPriceUsd,orderFunds] = await Promise.all([
-      issuedCards(app,buyer), testCards(app,buyer), recentLiveDeposits(app,buyer), paidFlexPrice(app,buyer), customerOrderFunds(app,buyer.subject),
+    const data = await portfolio(app, buyer, input.view === 'summary', isolated);
+    const [historical,simulated,livePurchases,paidPriceUsd,orderFunds,businessPrice] = await Promise.all([
+      issuedCards(app,buyer), isolated ? [] : testCards(app,buyer), recentLiveDeposits(app,buyer), paidFlexPrice(app,buyer), customerOrderFunds(app,buyer.subject),
+      isolated ? businessPilotPrice(app,buyer) : null,
     ]);
-    return {...data,orderFunds,liveCards:[...simulated,...historical],livePurchases,paidFlexPriceUsd:paidPriceUsd,sandboxFlexCheckout:process.env.SURF_PROVIDER_MODE==='sandbox'};
+    return {...data,orderFunds,liveCards:[...simulated,...historical],livePurchases,paidFlexPriceUsd:paidPriceUsd,sandboxFlexCheckout:!isolated && process.env.SURF_PROVIDER_MODE==='sandbox',
+      ...(isolated ? {liveOnly:true,paidBusinessPriceUsd:businessPrice} : {})};
   }
   if (action === 'live-tron') return createLiveDeposit(app,buyer,input);
   if (action === 'view' && typeof input.reference === 'string' && /^live-[0-9a-f]{32}$/.test(input.reference))

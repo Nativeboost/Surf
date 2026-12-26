@@ -4,8 +4,8 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import type { Buyer } from '../customer/invoice';
 import { issueCode, redeemCardCode } from '../customer/email-code';
-import { inspectExistingFlexCard, izipayPaidFlex, readIzipayCardBalance } from './issuers/izipay';
-import { paidCheckout } from './paid-card-policy';
+import { inspectExistingFlexCard, izipayPaidCard, readIzipayCardBalance } from './issuers/izipay';
+import { businessProduct, paidTopUp, pilotProduct, paidCheckout } from './paid-card-policy';
 import { canOfferLiveTopUp } from './live-card-topup';
 import { ledgerEnabled, syncIssuerCardBalance } from './customer-ledger';
 
@@ -15,7 +15,8 @@ const previousFlexCard = /^surf-flex-pilot-[a-f0-9]{32}$/;
 const previousFlexUid = 'api::flex-pilot-card.flex-pilot-card';
 
 export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
-  const [cards, previous] = await Promise.all([app.db
+  const product = pilotProduct(app, buyer);
+  const [cards, previous, loaded] = await Promise.all([app.db
     .query(deposits)
     .findMany({
       where: {
@@ -26,6 +27,7 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
       select: [
         'reference',
         'productName',
+        'productSlug',
         'issuerLast4',
         'issuerNetwork',
         'issuerStatus',
@@ -36,7 +38,9 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
     }), app.db.query(previousFlexUid).findMany({
       where: { ownerSubject: buyer.subject, state: 'issued' },
       select: ['reference', 'last4', 'frozen'],
-    })]);
+    }), product === businessProduct && app.db.query(deposits).findOne({ where: {
+      customerRef: buyer.subject, productSlug: businessProduct, checkoutKind: paidTopUp, issuerState: 'funded',
+    }, select: ['id'] })]);
   return [...cards.map((c) => ({
     reference: c.reference,
     productName: c.productName,
@@ -44,7 +48,7 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
     network: c.issuerNetwork,
     status: c.issuerStatus,
     canReadBalance: ledgerEnabled(app) && c.issuerProvider === 'izipay',
-    canTopUp: c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.issuerStatus === 'active' && canOfferLiveTopUp(app,buyer),
+    canTopUp: !loaded && c.productSlug === product && c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.issuerStatus === 'active' && canOfferLiveTopUp(app,buyer),
   })), ...previous.map((c) => ({
     reference: c.reference, productName: 'Flex+', last4: c.last4,
     network: 'mastercard', status: c.frozen ? 'frozen' : 'active',
@@ -132,7 +136,7 @@ export async function cardRequisites(
   )
     throw new errors.ValidationError('Invalid or expired code.');
   const inspect = previous ? inspectExistingFlexCard :
-    row.checkoutKind === paidCheckout ? izipayPaidFlex().inspect : adapterFor(provider, 'live', 'customer').inspect;
+    row.checkoutKind === paidCheckout ? izipayPaidCard().inspect : adapterFor(provider, 'live', 'customer').inspect;
   const card = await inspect(binding);
   const result = await store.updateMany(previous ? {
     where: { ...where, cardId: row.issuerCardId, last4: row.issuerLast4 },

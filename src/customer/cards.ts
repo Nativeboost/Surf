@@ -29,12 +29,12 @@ export async function fundingHistory(app: Core.Strapi, buyer: Buyer, input: Reco
   return { items: items.map(({id,...receipt}) => receipt), nextBefore: rows.length > 20 ? items[19].id : null };
 }
 
-export async function portfolio(app: Core.Strapi, buyer: Buyer, summary = false) {
+export async function portfolio(app: Core.Strapi, buyer: Buyer, summary = false, isolated = false) {
   const owner = { accountSubject: buyer.subject };
   const [orders, funding, rates, catalog] = await Promise.all([
-    app.db.query(sales).findMany({ where: { ...owner, paidAt: { $notNull: true } }, orderBy: { id: 'desc' },
+    isolated ? [] : app.db.query(sales).findMany({ where: { ...owner, paidAt: { $notNull: true } }, orderBy: { id: 'desc' },
       select: ['reference','productName','quantity','totalCents','paidAt','frozenCardNumbers','cardNicknames'], populate: { product: { select: ['slug'] } } }),
-    summary
+    isolated ? [] : summary
       ? app.db.connection.from(app.db.connection(app.db.metadata.get(topups).tableName)
           .where('account_subject', buyer.subject)
           .select('id', 'reference', {saleReference: 'sale_reference', cardNumber: 'card_number'})
