@@ -17,7 +17,10 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   });
   const old = { reference:'surf-flex-pilot-'+'a'.repeat(32), cardId:'card_fixture', frozen:false, ownerSubject:'surf-account-100' };
   const query = { findMany:async ()=>[old], count:async ()=>0 };
-  const app = { db:{ dialect:{client:'postgres'},query:()=>query,
+  const products = [{slug:'virtual-card',issuanceType:'virtual',priceUsd:'49.90'},
+    {slug:'apple-google-pay',issuanceType:'apple_google_pay',priceUsd:59}];
+  const app = { db:{ dialect:{client:'postgres'},query:uid=>uid==='api::card-product.card-product'
+    ? {findMany:async()=>products} : query,
     connection:{raw:async sql=>{ assert.match(sql,/^SELECT/); return {rows:[{present:true}]}; }}},
     store:()=>({get:async()=>null}) };
   const calls = [];
@@ -51,16 +54,23 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   await route(ctx,assert.fail);
   assert.equal(calls.filter(c => c.url.includes('/cards?')).length,1);
   assert.deepEqual(ctx.body, { balanceRead:true, cardListRead:true, priorLinked:true, noIssuerDuplicate:true,
+    dualInvitation:false,flexListed:true,businessListed:true,invitedActive:false,invitedOther:false,
     noLocalOrders:true, invitation:true, termsMatch:true, issueFunds:true, issueQuota:true, ledgerSchema:true, receiving:false });
   const blocked = async () => { throw Error('private'); };
   const partial = await pilotCheck({db:{...app.db, connection:{raw:blocked},
     query:()=>({count:blocked,findMany:blocked})},store:app.store},setting,now);
-  assert.deepEqual(partial,{...ctx.body,priorLinked:false,noLocalOrders:false,ledgerSchema:false});
+  assert.deepEqual(partial,{...ctx.body,priorLinked:false,noLocalOrders:false,ledgerSchema:false,flexListed:false,businessListed:false});
   row.client_card_ref='unrelated';
   cards.push({...row,card_id:'card_second',issue_status:'pending',cardholder_email:process.env.SURF_BUSINESS_PILOT_EMAIL});
+  process.env.SURF_PAID_PILOT_EMAIL = process.env.SURF_BUSINESS_PILOT_EMAIL;
   const conflict=await pilotCheck(app,setting,now);
   assert.equal(conflict.priorLinked,false);
   assert.equal(conflict.noIssuerDuplicate,false);
+  assert.equal(conflict.dualInvitation,true);
+  assert.equal(conflict.invitedOther,true);
+  assert.equal(conflict.invitedActive,false);
+  cards[1].issue_status='issued';
+  assert.equal((await pilotCheck(app,setting,now)).invitedActive,true);
   denied=true;
   const deniedCheck=await pilotCheck(app,setting,now);
   for (const flag of ['balanceRead','cardListRead','priorLinked','termsMatch','noIssuerDuplicate']) assert.equal(deniedCheck[flag],false);

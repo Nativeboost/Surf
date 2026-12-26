@@ -53,6 +53,11 @@ function publicFlags(result) {
         "topUpMatch","issueFunds","issueQuota","suffixActive","priorEmailMatch","noIssuerDuplicate"]
       : ["balanceRead","cardListRead","priorLinked","noIssuerDuplicate","noLocalOrders",
       "invitation","termsMatch","issueFunds","issueQuota","ledgerSchema","receiving"]
+    // Worker and container versions may roll out at different times. Never
+    // infer a listing or the absence of a duplicate from an older response.
+    const catalogFlags = ["dualInvitation","flexListed","businessListed","invitedActive","invitedOther"]
+    if (!result?.cmsUnavailable && catalogFlags.some(field => Object.hasOwn(result ?? {}, field)))
+      fields.push(...catalogFlags)
     if (!result || !fields.every(field => typeof result[field] === "boolean")) throw Error()
     return Object.fromEntries(fields.map(field => [field,result[field]]))
 }

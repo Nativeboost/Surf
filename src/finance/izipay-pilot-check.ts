@@ -2,7 +2,8 @@ import type { Core } from '@strapi/strapi';
 import { emailIdentity } from '../customer/email-code';
 import { readPilotAccount } from './issuers/izipay';
 import { receivingConfig } from './receiving-wallet';
-import { businessInvitation } from './paid-card-policy';
+import { businessInvitation, businessProduct, dualInvitation, flexProduct } from './paid-card-policy';
+import { flexRetailPrice } from './product-price';
 
 // Only an operator can stage a short-lived check in the CMS Worker. Inputs are
 // authenticated by a dedicated HMAC over the short-lived setting. This is not a payment gate.
@@ -19,7 +20,7 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
   const local = app.db.query('api::flex-pilot-card.flex-pilot-card');
   // A missing ledger grant can make a schema query throw. Preserve the other
   // read-only evidence without treating an unknown count as an empty account.
-  const [prior, existing, orders, schema, receiving, issuer] = await Promise.all([
+  const [prior, existing, orders, schema, receiving, issuer, catalog] = await Promise.all([
     local.findMany({ where: { last4, state:'issued' }, limit:2, select:['cardId','reference','frozen','ownerSubject'] }).catch(() => null),
     local.count({ where: { ownerSubject:subject } }).catch(() => null),
     app.db.query('api::live-deposit.live-deposit').count({
@@ -32,6 +33,10 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
       AND table_name='card_balances' AND column_name='refresh_after') AS present`).catch(() => null),
     receivingConfig(app).then(Boolean, () => false),
     readPilotAccount(previous, email),
+    app.db.query('api::card-product.card-product').findMany({
+      where: {slug:{$in:[flexProduct, businessProduct]}, availability:'available'},
+      select:['slug','issuanceType','priceUsd'],
+    }).catch(() => null),
   ]);
   const old = prior?.length === 1 ? prior[0] : null;
   const card = issuer.prior?.length === 1 ? issuer.prior[0] : null;
@@ -43,6 +48,12 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
     noIssuerDuplicate:issuer.invited?.length === 0,
     noLocalOrders:existing === 0 && orders === 0,
     invitation:businessInvitation({email,subject}),
+    dualInvitation:dualInvitation({email,subject}),
+    flexListed:catalog?.some(p => p.slug === flexProduct && p.issuanceType === 'virtual' &&
+      Number(p.priceUsd) === Number(flexRetailPrice)) === true,
+    businessListed:catalog?.some(p => p.slug === businessProduct && p.issuanceType === 'apple_google_pay') === true,
+    invitedActive:issuer.invited?.some(row => row.active) === true,
+    invitedOther:issuer.invited?.some(row => !row.active) === true,
     termsMatch:Boolean(terms && terms.issue === Number(issue) && terms.bps === Number(rate) &&
       terms.networkCents === Number(network)),
     issueFunds:terms?.funds === true, issueQuota:terms?.quota === true,
