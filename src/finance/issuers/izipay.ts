@@ -194,23 +194,73 @@ function checkedCard(data: Record<string, unknown>, binding: Binding) {
   };
 }
 
-export function izipayPaidFlex() {
+// Reporting key only. The paginated list excludes PAN and CVV. Never log the raw response.
+export async function reportingCardsFor(email: string) {
+  return listedCardsFor(connection('IZIPAY_LIVE', false).call, email);
+}
+
+async function listedCardsFor(call: ReturnType<typeof connection>['call'], email: string) {
+  const matches: { id: string; ref: string | null; last4: string | null; active: boolean }[] = [];
+  const seen = new Set<string>();
+  for (let page = 1; page <= 50; page++) {
+    const data = await call('cards?limit=100&page=' + page);
+    requireValue(data.page === page && Number.isInteger(data.total_pages) && Array.isArray(data.cards) &&
+      data.cards.length <= 100 && Number.isSafeInteger(data.total));
+    for (const raw of data.cards) {
+      const card = record(raw);
+      const id = identifier(card.card_id);
+      requireValue(!seen.has(id));
+      seen.add(id);
+      if (text(card.cardholder_email).toLowerCase() !== email || card.issue_status === 'failed') continue;
+      // Pending orders can lack a number. Keep them to prevent another issue request.
+      const issued = card.issue_status === 'issued';
+      matches.push({ id, ref: typeof card.client_card_ref === 'string' ? card.client_card_ref : null,
+        last4: issued ? text(card.last4) : null, active: issued && card.payment_status === 'paid' &&
+          card.brand === 'mastercard' && card.is_frozen === false });
+    }
+    if (data.total_pages === page || data.total === 0) {
+      requireValue(seen.size === data.total);
+      return matches;
+    }
+  }
+  throw new Error('Incomplete issuer report');
+}
+
+function fundingTerms(account: Record<string, unknown>, tier: 'mastercard' | 'visa') {
+  const pricing = record(account.pricing);
+  const bps = cents(pricing[tier + '_topup_commission_pct']);
+  requireValue(bps < 10000);
+  return { bps, networkCents: cents(record(pricing.topup_network_fee_by_network).trc20),
+    liquidityCents: cents(record(account.account_balance).balance_usd) };
+}
+
+export function izipayPaidCard(product: Product = 'virtual-card') {
+  requireValue(product === 'virtual-card' || product === 'apple-google-pay');
   const { call } = connection('IZIPAY_FLEX_ISSUE', false, 'issue');
+  async function issueTerms(maxFeeCents: number) {
+    const data = await call('balance');
+    const terms = accountTerms(data);
+    const fee = terms.products.find(row => row.product === product)?.issueCents;
+    return fee != null && fee > 0 && fee <= maxFeeCents &&
+      cents(record(data.account_balance).balance_usd) >= fee &&
+      (terms.cardsPerDay === null || terms.cardsPerDay === 0 ||
+        (terms.issuedToday !== null && terms.issuedToday < terms.cardsPerDay)) ? { data, fee } : null;
+  }
   return {
     async canIssue(maxFeeCents: number) {
-      const data = await call('balance');
-      const terms = accountTerms(data);
-      const fee = terms.products.find(row => row.product === 'virtual-card')?.issueCents;
-      return fee != null && fee > 0 && fee <= maxFeeCents &&
-        cents(record(data.account_balance).balance_usd) >= fee &&
-        (terms.cardsPerDay === null || terms.cardsPerDay === 0 ||
-          (terms.issuedToday !== null && terms.issuedToday < terms.cardsPerDay));
+      return Boolean(await issueTerms(maxFeeCents));
+    },
+    async businessOffer(email: string, maxFeeCents: number) {
+      requireValue(product === 'apple-google-pay');
+      const quote = await issueTerms(maxFeeCents);
+      if (!quote || (await listedCardsFor(call, email)).length) return null;
+      return { ...fundingTerms(quote.data, 'mastercard'), issueCents: quote.fee };
     },
     async issue(email: string, reference: string) {
       const data = await call('cards/issue', {
         cardholder_email: email,
         client_card_ref: identifier(reference),
-        card_type: cardTypes['virtual-card'],
+        card_type: cardTypes[product],
         pay_currency: 'balance',
       }, reference);
       requireValue(data.client_card_ref === undefined || data.client_card_ref === reference);
@@ -241,6 +291,7 @@ export function izipayPaidFlex() {
       if (row.issue_status === 'failed') return { id: cardId, state: 'failed' as const };
       if (row.issue_status === 'paid_pending_issue') return { id: cardId, state: 'pending' as const };
       const card = record(row.card);
+      if (product === 'apple-google-pay') requireValue(/^5240/.test(text(card.number)));
       requireValue(row.issue_status === 'issued' && row.payment_status === 'paid' &&
         /^\d{4}$/.test(text(card.last4)) && card.brand === 'mastercard' && typeof card.is_frozen === 'boolean');
       return {
@@ -258,21 +309,16 @@ export function izipayPaidFlex() {
 export function izipayPaidTopUp() {
   const { call } = connection('IZIPAY_FLEX_ISSUE', false, 'topup');
   return {
-    async terms(binding: Binding) {
+    async terms(binding: Binding & { productSlug?: Product }) {
       const [data, account] = await Promise.all([
         call('cards/' + identifier(binding.id)), call('balance'),
       ]);
       const card = boundCard(data, binding);
       requireValue(card.is_frozen === false && typeof card.number === 'string' && /^\d{4}/.test(card.number));
       const prefix = card.number.slice(0, 4);
-      const pricing = record(account.pricing);
+      if (binding.productSlug === 'apple-google-pay') requireValue(prefix === '5240');
       const tier = prefix.startsWith('4') || ['5378', '5556'].includes(prefix) ? 'visa' : 'mastercard';
-      const bps = cents(pricing[tier + '_topup_commission_pct']);
-      requireValue(bps < 10000);
-      return {
-        bps, networkCents: cents(record(pricing.topup_network_fee_by_network).trc20),
-        liquidityCents: cents(record(account.account_balance).balance_usd),
-      };
+      return fundingTerms(account, tier);
     },
     async submit(cardId: string, grossCents: number, reference: string) {
       const amount = grossCents / 100;
