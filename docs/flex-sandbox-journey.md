@@ -13,6 +13,10 @@ Download [izipay-dashboard.html](../cloudflare/izipay-dashboard.html) and open i
 
 **Export issuer evidence** creates a redacted issuer-only report (`surf.flex.issuer.v1`) with source, order alias, last four, amounts and confirmation state. It is separate from the customer order import. Offline mode alone also offers a **PRACTICE-ONLY** fixture in the integration console's `surf.flex.v1` format. Use it in an isolated practice workspace only. Its transaction references, payment, clearance, treasury, 2300 bps arithmetic and balances are fictional. The connected dashboard never manufactures those fields. Do not use practice data as sign-off or overwrite a real snapshot.
 
+## Read existing data without a deployment
+
+Sign in on the test dashboard and save its same-origin GET response from `/api/izipay-staging-dashboard` as a local JSON file. With the downloaded HTML open locally, choose **Read an existing staging snapshot**. The reader accepts up to 100 operations in a 256 KB file, including the earlier `{items}` response. It discards provider IDs after joining the records. The file is never uploaded. A file cannot enable commands or produce a practice order. Earlier records provide no independent proof of product, signatures, payment, purchase or current balance. Do not commit the file.
+
 ## Verify a test card on staging
 
 Use only the isolated IZIPAY test account and existing staging bridge. Check subscriptions for `card.issued`, `topup.completed` and `card.transaction`. Use the dashboard session form. Never enter provider credentials into the browser or put them in a report.
@@ -25,6 +29,6 @@ Use only the isolated IZIPAY test account and existing staging bridge. Check sub
 
 ## Offline checks
 
-With the locked dependencies installed, run `npx --no-install tsc -p tsconfig.json` followed by `node --test tests/issuer-kit/flex-journey.cjs`. The tests use stubs. Separately validate the staging bundle with `cd cloudflare && npx --no-install wrangler deploy --config ../wrangler.izipay-staging.jsonc --dry-run`. No release is part of these checks.
+With the locked dependencies installed, run `npx --no-install tsc -p tsconfig.json` followed by `node --test tests/issuer-kit/flex-journey.cjs tests/issuer-kit/flex-dashboard.cjs`. The tests use stubs. Separately validate the staging bundle with `cd cloudflare && npx --no-install wrangler deploy --config ../wrangler.izipay-staging.jsonc --dry-run`. No release is part of these checks.
 
 [IZIPAY API and webhook reference](https://izipay.me/api-docs/)

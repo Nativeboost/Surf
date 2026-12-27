@@ -39,10 +39,18 @@ button{color:#fff;background:#4f43c6;border-color:#4f43c6;cursor:pointer;font-we
 </form>
 <div id="dashboard" hidden>
   <p id="banner" hidden>Offline rehearsal · Synthetic data only · No requests to Surf or IZIPAY</p>
-  <p class="label">IZIPAY Sandbox · Flex+ · Test USD</p>
+  <details id="reader" hidden>
+    <summary>Read an existing staging snapshot</summary>
+    <p>Choose the JSON response from the authenticated dashboard. The file stays in memory. Older records do not identify the product or prove the current card balance.</p>
+    <label for="file">Staging operations · JSON</label>
+    <input type="file" accept=".json,application/json" id="file">
+    <button type="button" class="secondary" id="reset">Return to rehearsal</button>
+    <p role="alert" id="file-error"></p>
+  </details>
+  <p class="label" id="program">IZIPAY Sandbox · Flex+ · Test USD</p>
   <h1 id="page-title">Cards</h1>
   <div class="grid">
-    <section aria-labelledby="issue-heading">
+    <section aria-labelledby="issue-heading" id="create-card">
       <h2 id="issue-heading">1. Create an order</h2>
       <div class="card"><strong>Surf Card · Flex+</strong><small>Virtual Mastercard · Sandbox</small></div>
       <form id="issue"><button>Order &amp; issue Flex+</button></form>
@@ -51,7 +59,7 @@ button{color:#fff;background:#4f43c6;border-color:#4f43c6;cursor:pointer;font-we
       <h2 id="fund-heading">2. Add money</h2>
       <form id="fund">
         <label for="card">Test card</label><select required id="card"></select>
-        <label for="amount">Amount in test USD</label><input id="amount" type="number" value="10" readonly>
+        <label for="amount" id="amount-label">Amount in test USD</label><input id="amount" type="number" value="10" readonly>
         <button id="fund-button" disabled>Top up test card</button>
       </form>
     </section>
@@ -70,7 +78,7 @@ button{color:#fff;background:#4f43c6;border-color:#4f43c6;cursor:pointer;font-we
       <button type="button" class="secondary" id="training">Download practice order · surf.flex.v1</button>
     </div>
   </section>
-  <p>Orders use the issuer’s sandbox balance. Customer payment, AML and treasury are outside this test.</p>
+  <p>Customer payment, AML and treasury are outside this issuer test.</p>
   <section aria-labelledby="operations-heading">
     <div class="row"><h2 id="operations-heading">Operations</h2><button class="secondary" id="refresh" type="button">Refresh</button></div>
     <p id="status" role="status"></p><p id="error" role="alert"></p><ul id="operations"></ul>
@@ -95,10 +103,103 @@ let latest = [];
 let fresh = false;
 const issueKey = 'surf.flex.sandbox.issue';
 const simulated = [];
+let readingFile = false;
 if (offline) {
   get('banner').hidden = false;
+  get('reader').hidden = false;
   document.querySelectorAll('nav a').forEach(a => a.hidden = true);
 }
+// A file is evidence supplied by the operator. It cannot authorize commands.
+// Keep only local aliases, status, cents and last four in the rendered model.
+function parseStaging(input) {
+  function check(value) { if (!value) throw new Error('Invalid staging snapshot'); }
+  function only(obj, keys) {
+    check(obj && typeof obj === 'object' && !Array.isArray(obj));
+    check(Object.keys(obj).every(k => keys.includes(k)));
+  }
+  const validCents = value => Number.isSafeInteger(value) && value >= 0 && value <= 10000;
+  only(input,['items']);
+  check(Array.isArray(input.items) && input.items.length <= 100);
+  const cards = new Map(), issues = new Map(), ids = new Set(), events = new Set();
+  const rows = input.items.map(i => {
+    only(i,['operation','id','cardId','status','last4','grossCents','netCents','event','eventId','order','purchase']);
+    const {id,operation,status,cardId:raw} = i;
+    check(Number.isSafeInteger(id) && id > 0 && !ids.has(id));
+    ids.add(id);
+    check(operation === 'issue' || operation === 'fund');
+    check(['pending','review','failed',operation === 'issue' ? 'issued' : 'credited'].includes(status));
+    check((raw === null && status === 'review') ||
+      (typeof raw === 'string' && /^card_test_[A-Za-z0-9_-]{1,86}$/.test(raw)));
+    if (raw && !cards.has(raw)) cards.set(raw,'local-' + (cards.size + 1));
+    const row = {id,operation,status,cardId:cards.get(raw) || null};
+    if (status === 'issued' || status === 'credited') {
+      check(i.event === (status === 'issued' ? 'card.issued' : 'topup.completed'));
+      check(typeof i.eventId === 'string' && /^evt_[a-zA-Z0-9_-]{1,92}$/.test(i.eventId) &&
+        !events.has(i.eventId));
+      events.add(i.eventId);
+      check(i.last4 == null || (typeof i.last4 === 'string' && /^\d{4}$/.test(i.last4)));
+      row.event = i.event;
+      row.eventId = 'file event ' + events.size;
+      row.last4 = i.last4 || null;
+    }
+    if (operation === 'issue') {
+      if (raw) { check(!issues.has(raw)); issues.set(raw,row); }
+      if (i.order != null) check(typeof i.order === 'string' && /^SB-[\dA-F]{4,12}$/.test(i.order));
+      row.order = i.order || 'File row ' + id;
+      if (i.purchase != null) {
+        const p = i.purchase;
+        only(p,['state','cents','before','after','last4','reference']);
+        check(i.order && status === 'issued' && ['reserved','pending','settled','review','declined'].includes(p.state));
+        check(p.cents === 100 && validCents(p.before) && (p.after == null || validCents(p.after)));
+        check(p.state !== 'settled' || p.before - p.after === 100 && validCents(p.after));
+        row.purchase = {state:p.state, cents:p.cents, before:p.before, after:p.after};
+      }
+    } else {
+      check(i.order == null && i.purchase == null);
+      if (status !== 'review') {
+        check(validCents(i.grossCents) && i.grossCents >= 500);
+        row.grossCents = i.grossCents;
+      }
+      if (status === 'credited') {
+        check(validCents(i.netCents) && i.netCents <= i.grossCents);
+        row.netCents = i.netCents;
+      }
+    }
+    return row;
+  });
+  rows.forEach(r => {
+    if (r.operation !== 'fund' || !r.cardId) return;
+    const issue = rows.find(i => i.operation === 'issue' && i.cardId === r.cardId);
+    if (issue) check(issue.status === 'issued' && issue.id < r.id &&
+      (!r.last4 || !issue.last4 || r.last4 === issue.last4));
+  });
+  return rows;
+}
+get('reset').addEventListener('click', () => { if (offline) location.reload(); });
+get('file').addEventListener('change', async () => {
+  if (!offline) return;
+  const file = get('file').files[0];
+  if (!file) return;
+  get('file-error').textContent = '';
+  try {
+    if (file.size > 256 * 1024) throw new Error();
+    const items = parseStaging(JSON.parse(await file.text()));
+    readingFile = true;
+    get('banner').textContent = 'Read-only file · Product and signatures not independently verified';
+    get('page-title').textContent = 'Staging snapshot';
+    get('program').textContent = 'IZIPAY · Uploaded file · Test USD';
+    get('fund-heading').textContent = 'Select a card from this file';
+    get('purchase-title').textContent = 'Reported activity';
+    for (const id of ['create-card','amount','amount-label','fund-button','buy','export']) get(id).hidden = true;
+    get('refresh').hidden = true;
+    get('error').textContent = '';
+    get('status').textContent = items.length + ' rows in file';
+    cards.value = '';
+    render(items);
+  } catch {
+    get('file-error').textContent = 'Cannot load this file. Choose a valid staging operations JSON up to 256 KB. The previous view is unchanged.';
+  } finally { get('file').value = ''; }
+});
 function rehearse(command) {
   const card = simulated.find(i => i.operation === 'issue' && i.cardId === command.cardId);
   const index = simulated.length + 1;
@@ -154,10 +255,10 @@ function selection() {
 }
 function draw() {
   const {order, funds, funding, purchase:p, eligible} = selection();
-  const locked = !fresh || busy;
+  const locked = !fresh || busy || readingFile;
   get('issue').querySelector('button').disabled = locked || latest.some(i => i.order && ['pending','review'].includes(i.status));
   get('fund-button').disabled = locked || !order || funds.length > 0 || !!p;
-  get('reference').textContent = order?.order || 'Flex+';
+  get('reference').textContent = order?.order || (readingFile ? 'File' : 'Flex+');
   const settled = p?.state === 'settled';
   const hints = {
     pending:'Waiting for the final webhook, card history and balance. Check again without a second debit.',
@@ -170,8 +271,8 @@ function draw() {
   get('trail').replaceChildren(...[
     ['Order', order?.order || 'Select or issue a card', !!order],
     ['Card', order ? '•••• ' + (order.last4 || p?.last4 || '—') : 'Waiting', !!order],
-    ['Credited', funding?.netCents != null ? money(funding.netCents) : 'Waiting', !!eligible],
-    ['Purchase', p ? p.state : 'Not sent', settled],
+    ['Credited', funding?.netCents != null ? money(funding.netCents) : readingFile ? 'Unknown' : 'Waiting', !!eligible],
+    ['Purchase', p ? p.state : readingFile ? 'Unknown' : 'Not sent', settled],
   ].map(([name,value,done]) => {
     const step = document.createElement('div');
     const label = document.createElement('small');
@@ -181,7 +282,8 @@ function draw() {
     return step;
   }));
   get('balance').textContent = p?.after != null ? 'Card balance · ' + money(p.after) : '';
-  get('hint').textContent = !fresh ? 'Refresh the sandbox before continuing.' :
+  get('hint').textContent = readingFile ?
+    'File only. No issuer calls. Missing purchase or balance means unknown.' : !fresh ? 'Refresh the sandbox before continuing.' :
     p ? hints[p.state] : !order ? 'Start with a Flex+ order or select an issued card.' :
     !funds.length ? 'Top up this card with 10 test USD.' : !eligible ?
     'One confirmed $10 top-up is required. Review the operations log.' :
@@ -199,7 +301,7 @@ function render(items) {
   const placeholder = new Option(eligible.length ? 'Select a card' : 'Awaiting card issuance', '');
   cards.replaceChildren(placeholder);
   for (const card of eligible) {
-    cards.add(new Option(card.last4 ? 'Mastercard ••••' + card.last4 : 'Test card ' + card.cardId.slice(-6), card.cardId));
+    cards.add(new Option(card.last4 ? (readingFile ? 'Card ••••' : 'Mastercard ••••') + card.last4 : 'Test card ' + card.cardId.slice(-6), card.cardId));
   }
   if (eligible.some(card => card.cardId === selected)) cards.value = selected;
   else if (eligible.length === 1 || (offline && eligible.length)) cards.value = eligible[0].cardId;
@@ -209,7 +311,7 @@ function render(items) {
     const row = document.createElement('li');
     const text = document.createElement('strong');
     const card = names.get(item.cardId);
-    text.textContent = (item.order ? item.order + ' · Flex+ issuance' : item.operation === 'issue' ? 'Card issuance' : 'Top-up') +
+    text.textContent = (item.order ? item.order + (readingFile ? ' · Issuance' : ' · Flex+ issuance') : item.operation === 'issue' ? 'Card issuance' : 'Top-up') +
       (card ? ' · ••••' + card : '') + ' · ' + labels[item.status];
     row.append(text);
     if (item.operation === 'fund' && item.grossCents != null) {
@@ -227,7 +329,7 @@ function render(items) {
 }
 async function refresh() {
   clearTimeout(timer);
-  if (refreshing || busy) return;
+  if (readingFile || refreshing || busy) return;
   refreshing = true;
   let retryStatus;
   try {
@@ -249,7 +351,7 @@ async function refresh() {
   }
 }
 async function submit(command) {
-  if (busy || !fresh || refreshing) return;
+  if (readingFile || busy || !fresh || refreshing) return;
   busy = true;
   draw();
   message.textContent = '';
@@ -290,7 +392,7 @@ get('buy').addEventListener('click', () => {
 });
 get('export').addEventListener('click', () => {
   const {order, funding, purchase:p} = selection();
-  if (!order || !fresh) return;
+  if (readingFile || !order || !fresh) return;
   const snapshot = {
     version:'surf.flex.issuer.v1', environment:'sandbox', source:offline ? 'synthetic' : 'staging',
     asOf:new Date().toISOString(), issuer:'izipay', product:'virtual-card',
@@ -310,7 +412,7 @@ function download(snapshot, filename) {
 // Never fill missing customer-side evidence on a connected or imported order.
 get('training').addEventListener('click', () => {
   const {order, purchase, eligible} = selection();
-  if (!offline || !eligible || purchase?.state !== 'settled') return;
+  if (readingFile || !offline || !eligible || purchase?.state !== 'settled') return;
   const id = order.order.slice(3);
   const snapshot = {
     version:'surf.flex.v1', environment:'sandbox', network:'TRON', asset:'USDT',
