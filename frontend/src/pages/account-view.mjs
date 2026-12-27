@@ -220,6 +220,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   const mounted = React.useRef(false);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [invoice, setInvoice] = React.useState(null);
+  const [paymentChoice, setPaymentChoice] = React.useState(null);
   const [actionError, setError] = React.useState('');
   const error = actionError || (portfolio?.isError && (account ? 'Could not refresh. Showing the last known balance.' : 'Could not load your account.'));
   const [busy, setBusy] = React.useState(false);
@@ -277,7 +278,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       try {
         const data = await api('view', {reference:invoiceId}, ac.signal);
         if (ac.signal.aborted) return;
-        setInvoice(data); setError('');
+        setClock(Date.now()); setInvoice(data); setError('');
         terminal = !['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending','issuing','issuer_review','issuer_failed','review','topup_pending','topup_review'].includes(data.state);
         if (['received','aml_pending','treasury_pending','issuer_pending','issuing','issuer_review','issuer_failed','review','topup_pending','topup_review'].includes(data.state)) delay = 30000;
         const changed = data.state === 'paid' || (previousState !== undefined && data.state !== previousState &&
@@ -744,15 +745,17 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     document.addEventListener('visibilitychange',refresh);
     return () => document.removeEventListener('visibilitychange',refresh);
   }, [buy, invoiceId, page, account?.liveOnly, checkPrices]);
-  const reviewState = account?.businessReview?.state;
+  const waitingForQuote = account?.liveOnly && account.businessInvitation?.priceUsd > 0 &&
+    account.paidBusinessPriceUsd == null;
   React.useEffect(() => {
     if (!checkPrices || page !== 'cards' || invoiceId || buy !== 'apple-google-pay' ||
-        !['requested','preparing'].includes(reviewState)) return;
+        !waitingForQuote) return;
     const timer = setInterval(() => { if (!document.hidden) checkPrices(); }, 60000);
     return () => clearInterval(timer);
-  }, [checkPrices,page,buy,invoiceId,reviewState]);
+  }, [checkPrices,page,buy,invoiceId,waitingForQuote]);
   function checkout() {
-    if (invoiceId && !invoice) return h('p',{role:'status'},'Loading invoice…');
+    if (invoiceId && (!invoice || (invoice.mode === 'tron_mainnet' && invoice.reference !== invoiceId)))
+      return h('p',{role:'status'},'Loading invoice…');
     const product = account.catalog.find(p=>p.slug===buy);
     if (!invoiceId && !product) return link('Choose a card',shop,H.quickBtn);
     const rawQuantity = query.get('quantity') ?? '1';
@@ -804,35 +807,28 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         h('span',{className:C.radioCircle+(selected?' '+C['radioCircle--active']:'')}));
     }
     const method=live ? mainnet : sim ? simulation : methods[0];
-    const review = pending && buy === 'apple-google-pay' && displayCents === 500 && account.businessReview;
-    const reviewing = review && ['available','requested','preparing','support'].includes(review.state);
-    const requestReview = async () => {
-      const result = await api('business-review',{slug:buy,quantity:1,quotedCents:displayCents});
-      if (result?.state !== 'requested' || !/^SC-[A-F0-9]{10}$/.test(result.reference))
-        throw new Error('Could not confirm your request. Please refresh.');
-      if (!mounted.current) return;
-      if (managed) await checkPrices();
-      else retry();
-    };
+    const businessPayment = !invoice && buy === 'apple-google-pay' && (paid || pending);
     let body;
-    if (reviewing) {
-      const start = review.state === 'available';
-      const help = review.state === 'support';
-      const title = start ? 'Request a review' : help ? 'Contact support' :
-        review.state === 'preparing' ? 'Review complete' : 'Review requested';
-      const message = start ? 'Surf Card needs to review your account before you can pay. No payment is due now.' :
-        help ? 'Contact support about your Business order before sending funds.' :
-        review.state === 'preparing' ? 'Your review is complete. Payment is not open yet.' :
-        'Your request is saved. Wait for a payment address before sending USDT.';
-      body=h('section',{className:C.methodCard,'aria-label':'Business review'},
-        h('div',{className:C.reviewAsset},h('span',{className:C.coinBadge,style:{background:mainnet.color},'aria-hidden':true},mainnet.symbol),
-          h('div',null,h('strong',null,mainnet.badge),h('span',{className:C.networkBtn__net},mainnet.network))),
-        h('div',{role:'status'},h('h2',{className:C.methodCard__title},title),
-          review.reference && h('span',{className:C.reviewTicket},'Request '+review.reference),
-          h('p',{className:C.reviewCopy},message)),
-        help ? routeLink('/dashboard/support',C.backBtn,'Contact support') :
-          act(start ? (busy ? 'Submitting…' : 'Request review') : portfolio?.isFetching ? 'Checking…' : 'Check status',
-            start ? requestReview : retry,C.reviewAction,!!portfolio?.isFetching));
+    if (businessPayment) {
+      // Choosing a rail is local. Only an explicit payment with a current server
+      // quote may request a real invoice. Never use the invitation as a quote.
+      const choice = [user.id,buy,displayCents,mainnet.id].join(':');
+      const selected = paymentChoice === choice;
+      const checking = portfolio?.isFetching;
+      const unavailable = pending || portfolio?.isError;
+      body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
+        h('h2',{className:C.methodCard__title},'Choose payment method'),
+        h('label',{className:C.networkBtn+' '+C.paymentOption+(selected?' '+C['networkBtn--selected']:'')},
+          h('span',{className:C.networkBtn__left},
+            h('span',{className:C.coinBadge,style:{background:mainnet.color},'aria-hidden':true},mainnet.symbol),
+            h('span',null,h('span',{className:C.networkBtn__asset},mainnet.asset),
+              h('span',{className:C.networkBtn__net},mainnet.network))),
+          h('input',{type:'radio',name:'paymentMethod',value:mainnet.id,checked:selected,disabled:busy,
+            onChange:()=>{setPaymentChoice(choice);if (unavailable) checkPrices?.();}})),
+        act(busy?'Creating invoice…':'Pay '+mainnet.badge,()=>receive(mainnet.id),C.payAction,
+          !selected || unavailable || !!checking),
+        unavailable && h('p',{className:C.paymentNote,role:'status'},
+          checking ? 'Checking availability…' : 'Payment is temporarily unavailable.'));
     } else if (!invoice) body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
       h('h2',{className:C.methodCard__title},'Choose payment method'),
       h('p',{className:C.methodCard__sub},paid || pending ? planFor(product).title+' · 1 card' : 'Choose the asset and network for your invoice.'),
@@ -840,7 +836,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       pending ? h('p',{className:C.infoBanner,role:'status'},portfolio?.isFetching ? 'Checking availability…' : 'USDT payments are temporarily unavailable.') :
       h('p',{className:C.infoBanner},paid ? 'Send USDT on TRON. We issue your card after payment verification and settlement.' : 'Use simulated USDT or test USDT on TRON Nile. Your card activates after payment confirmation.'));
     else {
-      const state = invoice.state;
+      // Hide the QR locally at expiry, even if the next TRON poll is delayed.
+      const state = live && invoice.state==='awaiting' && !(seconds > 0) ? 'checking' : invoice.state;
       const awaiting = state==='awaiting' && Boolean(invoice.address);
       const invoiceSlug = planFor(invoice).slug ?? account.catalog.find(p => p.name === invoice.productName)?.slug;
       const selector=area('Payment method',h('p',{className:C.methodCard__sub},'The asset and network for this invoice.'),methodTile(method,true),
@@ -863,7 +860,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const complete = live ? ['issued','topup_credited'].includes(invoice.state) : Boolean(invoice);
     const step=(label,active)=>h('span',{className:active?C['steps--active']:undefined},label);
     return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
-      h('p',{className:C.subtitle},invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : reviewing ? 'Business · 1 card' : 'Choose the asset and network you’ll pay with.'),
+      h('p',{className:C.subtitle},invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : businessPayment ? 'Business · 1 card' : 'Choose the asset and network you’ll pay with.'),
       h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!complete),' — ',step('03 Done',complete))),
       h('div',{className:C.grid,'data-payment':!invoice && (paid || pending) || undefined},mobile && body,summary(invoice ?? product,topupInvoice ? 'Card top-up' : units+(units===1?' card':' cards'),topupInvoice ? 'Payment amount' : live || (!invoice && (paid || pending)) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && (paid || pending) ? displayCents : total),
         pending ? null : topupInvoice ? 'The issuer credits your card after Surf verifies and receives the payment.' : live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));

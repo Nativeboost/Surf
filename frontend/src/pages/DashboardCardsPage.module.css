@@ -140,18 +140,19 @@
   font-size: 13px;
 }
 
-.reviewAsset {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-bottom: 16px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid #ececf3;
+.paymentOption { margin-top: 16px; }
+.paymentOption input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #6044df;
+  cursor: pointer;
 }
-.reviewAsset strong { font-size: 16px; font-weight: 700; }
-.reviewTicket { display: block; margin-top: 4px; color: #5440b4; font-size: 13px; }
-.reviewCopy { margin: 7px 0 16px; color: #555a6a; font-size: 14px; line-height: 1.45; }
-.reviewAction {
+.paymentOption:has(input:focus-visible) { outline: 2px solid #6044df; outline-offset: 2px; }
+.paymentNote { margin: 12px 0 0; color: #555a6a; text-align: center; font-size: 13px; }
+.payAction {
+  margin-top: 16px;
+  border: 0;
   width: 100%;
   min-height: 46px;
   padding: 10px;
@@ -162,8 +163,8 @@
   font-weight: 600;
   cursor: pointer;
 }
-.reviewAction:disabled { opacity: .65; cursor: wait; }
-.reviewAction:focus-visible { outline: 2px solid #291c7c; outline-offset: 3px; }
+.payAction:disabled { background: #f1f2f6; color: #646978; cursor: default; }
+.payAction:focus-visible { outline: 2px solid #291c7c; outline-offset: 3px; }
 
 .networkGrid {
   display: grid;
@@ -301,6 +302,11 @@
 .qrPreview span {
   color: var(--color-muted);
   font-size: 12px;
+}
+
+@media (max-width: 767px) {
+  .qrPreview { height: auto; padding: 8px; background: #fff; }
+  .qrPreview img { width: min(148px, 100%); aspect-ratio: 1; }
 }
 
 .addressLabel {

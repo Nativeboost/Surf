@@ -9,7 +9,10 @@ const {reconcileLiveDeposits} = require('../dist/src/finance/live-deposit');
 const {addressHex} = require('../dist/src/finance/nile');
 
 module.exports = async function start(app,owner,other,input) {
-  const actor = {id:97,email:'reviewer@example.invalid'};
+  const admins = app.db.query('admin::user');
+  const role = await app.db.query('admin::role').findOne({where:{code:'strapi-super-admin'}});
+  const actor = await admins.create({data:{firstname:'Test',lastname:'Reviewer',
+    email:'reviewer@example.invalid',isActive:true,blocked:false,roles:[role.id]}});
   const {privateKey,publicKey} = generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const evidence = () => randomBytes(32).toString('hex');
   const report = (scope,decision='pass',at=Date.now()) => {
@@ -33,6 +36,11 @@ module.exports = async function start(app,owner,other,input) {
   const summary = buyer => accountInvoices(app,buyer,'portfolio',{view:'summary'});
   const terms = {slug:'apple-google-pay',quantity:1,quotedCents:500};
   const request = (buyer=owner,params=terms) => accountInvoices(app,buyer,'business-review',params);
+  assert.deepEqual((await summary(owner)).businessReview,{state:'paused'});
+  assert.deepEqual(await request(),{state:'paused'});
+  assert.ok(!(await inspect()).request);
+  await assert.rejects(buy(owner));
+  process.env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(cfg);
   assert.deepEqual((await summary(owner)).businessReview,{state:'available'});
   for (const bad of [other,{...owner,subject:other.subject},{...owner,email:other.email}]) {
     assert.equal(await request(bad),null);
@@ -49,11 +57,31 @@ module.exports = async function start(app,owner,other,input) {
   assert.equal(await orders.count({}),0);
   await assert.rejects(buy(owner));
   console.log('PASS: pinned Business request is visible to staff, idempotent and cannot create or approve a payment');
+  const paused = {state:'paused',reference:a.reference};
+  const assertPaused = async () => {
+    assert.deepEqual((await summary(owner)).businessReview,paused);
+    assert.deepEqual(await request(),paused);
+    assert.equal(await orders.count({}),0);
+  };
+  delete process.env.SURF_BUSINESS_AML_MANDATE;
+  await assertPaused();
   process.env.SURF_BUSINESS_AML_MANDATE=JSON.stringify({...cfg,owner:evidence()});
+  await assertPaused();
   await assert.rejects(buy(owner));
   assert.equal((await inspect()).state,'unassigned');
   process.env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(cfg);
-  await assert.rejects(businessReview(app,{...actor,id:98}));
+  for (const change of [{blocked:true},{isActive:false},{email:owner.email},{roles:[]}]) {
+    await admins.update({where:{id:actor.id},data:change});
+    await assertPaused();
+    await admins.update({where:{id:actor.id},data:{blocked:false,isActive:true,email:actor.email,roles:[role.id]}});
+  }
+  process.env.SCORECHAIN_MODE='required';
+  await assertPaused();
+  process.env.SCORECHAIN_MODE='off';
+  assert.deepEqual((await summary(owner)).businessReview,a);
+  assert.deepEqual(await request(),a);
+  console.log('PASS: unstaffed reviews pause without duplicate tickets and resume with the original reference');
+  await assert.rejects(businessReview(app,{...actor,id:actor.id+1}));
   await assert.rejects(businessReview(app,{...actor,email:owner.email}));
   const pre=await inspect();
   assert.equal(pre.state,'payer');
@@ -126,6 +154,7 @@ module.exports = async function start(app,owner,other,input) {
     delete process.env.SURF_BUSINESS_AML_MANDATE;
     assert.equal(amlCleared(cleared),false);
     process.env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(cfg);
+    await admins.delete({where:{id:actor.id}});
     return cleared;
   };
 };

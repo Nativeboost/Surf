@@ -2,9 +2,17 @@
 
 This is a single-use workflow for one previously pinned invitation, one Business card and exactly 5 USDT on TRON mainnet. Production stays closed without an independent AML mandate and a signed payer report. No admin session or customer API can declare a transaction clean. A reviewer is responsible for the actual analysis. The service checks the signature, binding and chronology, and cannot establish that an external report is truthful.
 
-## Customer request
+## Customer checkout
 
-On the pinned Business checkout, **Request review** saves a single reference in the Strapi case store. A retry returns the same reference. The customer sees it after a reload and the finance team sees it under **Risk & Compliance → Business**, including while a reviewer is unassigned. This request is separate from both signed assessments. It cannot approve an account, allocate a deposit address, submit a transfer or issue a card. Checkout refreshes while open and only presents a payment method for a live server quote.
+The Business payment screen offers USDT on TRON mainnet. Selecting it never creates a request or invoice. The Pay button requires a live quote from the signed-in portfolio. Checkout refreshes pending offers while visible and when returning to the tab. Only a confirmed, unexpired invoice in the awaiting state can show its individual receiving address and QR code.
+
+Existing request references remain in the Strapi case store for **Risk & Compliance → Business**. Older clients can submit a request only while the manual policy, mandate, receiving configuration and assigned reviewer's finance access are valid. A paused request retains its reference. No request or status update can approve an account, allocate an address or issue a card.
+
+## Deposit address and Tatum
+
+Surf derives a unique TRON address for each invoice from the configured receiving account. The server checks address history through Tatum before showing the address and its QR. Reloads keep the same invoice. After expiry, the customer must use a new invoice. Never send funds to the treasury address shown in operations.
+
+Tatum's [address check](https://docs.tatum.io/reference/checkmalicousaddress) costs one API credit. It searches address lists, including OFAC. A clean result only means the submitted address was absent from those lists. The [coverage guide](https://docs.tatum.io/docs/fraud-detection-compliance) describes additional live scoring for BTC and LTC. It does not establish TRC-20 transaction risk by transaction hash, token contract and transfer direction. Never map a list lookup to a signed payer or receipt assessment.
 
 ## Responsibilities
 

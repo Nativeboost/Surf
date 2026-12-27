@@ -109,7 +109,7 @@
 [data-surf-account] [role="alert"] { color: #97292b; }
 
 [data-surf-account] [class*="networkBtn_"]:disabled { color: inherit; opacity: .55; cursor: default; }
-[data-surf-account] [class*="qrPreview"] img { width: 112px; max-width: 100%; height: auto; }
+[data-surf-account] [class*="qrPreview"] img { max-width: 100%; height: auto; }
 
 /* Only the recommended plan's action keeps its accent at rest. */
 #root article[data-plan="wallet"] button[class*="cardOption__btn"]:enabled:not(:hover) {
