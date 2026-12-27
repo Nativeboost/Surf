@@ -59,6 +59,7 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   assert.deepEqual(ctx.body, { balanceRead:true, cardListRead:true, priorLinked:true, noIssuerDuplicate:true,
     mailRoute:false,mailVerified:false,scorechainConfigured:false,scorechainTronFull:false,issueConfigured:false,
     businessFundingConfigured:false,businessQuoteAvailable:false,
+    keyMaskMatches:false,keyOwnerMatches:false,businessKeyBound:false,issuerHookLoaded:false,issueCapsReady:false,
     dualInvitation:false,flexListed:true,businessListed:true,invitedActive:false,invitedOther:false,
     noLocalOrders:true, invitation:true, termsMatch:true, issueFunds:true, issueQuota:true, ledgerSchema:true, receiving:false });
   const blocked = async () => { throw Error('private'); };

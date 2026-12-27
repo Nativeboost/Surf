@@ -1,12 +1,13 @@
 import { pilotMailRequest, pilotMailVerified } from '../customer/pilot-mail';
 import type { Core } from '@strapi/strapi';
 import { emailIdentity } from '../customer/email-code';
+import { businessKeyStatus } from './issuers/paid-key';
 import { readPilotAccount } from './issuers/izipay';
 import { receivingConfig } from './receiving-wallet';
 import { scorechainCoverage, scorechainPolicy } from './scorechain';
 import { businessPilotPrice } from './live-deposit';
 import { canOfferLiveTopUp } from './live-card-topup';
-import { businessInvitation, businessProduct, dualInvitation, flexProduct, paidCheckoutConfig, pilotIssueCents } from './paid-card-policy';
+import { paidWebhookSecret, businessInvitation, businessProduct, dualInvitation, flexProduct, paidCheckoutConfig, pilotIssueCents } from './paid-card-policy';
 import { flexRetailPrice } from './product-price';
 
 // Only an operator can stage a short-lived check in the CMS Worker. Inputs are
@@ -25,6 +26,12 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
   // A missing ledger grant can make a schema query throw. Preserve the other
   // read-only evidence without treating an unknown count as an empty account.
   const buyer = { email, subject };
+  const binding = businessKeyStatus();
+  // IZIPAY rejects a repeated signature. When the quote uses the same pair,
+  // avoid identical concurrent balance and card-list reads in this diagnostic.
+  const pinned = binding.businessKeyBound;
+  const sharedQuote = pinned && paidCheckoutConfig() ? await businessPilotPrice(app, buyer).catch(() => null) : null;
+  if (pinned && paidCheckoutConfig()) await new Promise(resolve => setTimeout(resolve, 1050));
   const [prior, existing, orders, schema, receiving, issuer, catalog, coverage, quote, mailRoute] = await Promise.all([
     local.findMany({ where: { last4, state:'issued' }, limit:2, select:['cardId','reference','frozen','ownerSubject'] }).catch(() => null),
     local.count({ where: { ownerSubject:subject } }).catch(() => null),
@@ -45,7 +52,7 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
     // Read the supported chain list only. The quote may read IZIPAY terms and cards,
     // but neither probe creates an invoice, submits a risk analysis or debits an account.
     scorechainCoverage(),
-    businessPilotPrice(app, buyer).catch(() => null),
+    pinned ? sharedQuote : businessPilotPrice(app, buyer).catch(() => null),
     pilotMailRequest(email, {kind:'check'}),
   ]);
   const old = prior?.length === 1 ? prior[0] : null;
@@ -71,6 +78,11 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
     scorechainConfigured:scorechainPolicy().state === 'required',
     scorechainTronFull:coverage === 'full',
     mailRoute, mailVerified:mailRoute && pilotMailVerified(email),
+    ...binding,
+    issuerHookLoaded:!!paidWebhookSecret(),
+    issueCapsReady:process.env.SURF_BUSINESS_SUBSIDY_MAX_CENTS === '300' &&
+      process.env.SURF_IZIPAY_MAX_ISSUE_CENTS === '800' &&
+      process.env.SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS === '800',
     issueConfigured:!!paidCheckoutConfig(),
     businessFundingConfigured:canOfferLiveTopUp(app, buyer, businessProduct),
     businessQuoteAvailable:quote === pilotIssueCents / 100,

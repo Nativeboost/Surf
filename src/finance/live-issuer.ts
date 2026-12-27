@@ -4,6 +4,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import type { Buyer } from '../customer/invoice';
 import { issueCode, redeemCardCode } from '../customer/email-code';
+import { paidKeyAllows } from './issuers/paid-key';
 import { inspectExistingFlexCard, izipayPaidCard, prepareIzipayWallet, readIzipayCardBalance } from './issuers/izipay';
 import { transition } from './payment-events';
 import { businessProduct, liveTopUpConfig, pilotProduct, paidCheckout } from './paid-card-policy';
@@ -80,6 +81,8 @@ async function ownedCard(app: Core.Strapi, buyer: Buyer, reference: unknown) {
     issuerState: 'issued',
   };
   const stored = await store.findOne({ where });
+  if (!previous && stored?.checkoutKind === paidCheckout &&
+      !paidKeyAllows(stored.productSlug, stored.customerRef, stored.customerEmail)) return null;
   const row = previous && stored
     ? { ...stored, issuerCardId: stored.cardId, issuerLast4: stored.last4, issuerNetwork: 'mastercard' }
     : stored;

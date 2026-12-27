@@ -1,4 +1,5 @@
 import type { Core } from '@strapi/strapi';
+import { paidKeyAllows, paidKeySource } from './issuers/paid-key';
 import { amlCleared, type ScreenedPayment } from './amlbot';
 import { scorechainPolicy } from './scorechain';
 import { transferClaims, transferKey, txHash } from './payment-events';
@@ -60,6 +61,7 @@ export function canShowBusinessPrice(buyer: Buyer) {
 }
 
 export function pilotProduct(app: Core.Strapi, buyer: Buyer, requested?: unknown) {
+  if (!paidKeyAllows(requested === undefined ? businessProduct : requested, buyer.subject, buyer.email)) return null;
   const flex = emailIdentity(process.env.SURF_PAID_PILOT_EMAIL);
   if (liveOnly(buyer)) {
     if (!boundBusinessSubject(buyer) || !businessInvitation(buyer) ||
@@ -79,8 +81,7 @@ export function liveTopUpConfig(app: Core.Strapi) {
   const maxCents = Number(process.env.SURF_IZIPAY_MAX_TOPUP_CENTS);
   const dailyBudgetCents = Number(process.env.SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS);
   return ledgerEnabled(app) && process.env.SURF_PAID_IZIPAY_TOPUP_ENABLED === 'true' &&
-    /^izpk_live_\S+$/.test(process.env.IZIPAY_FLEX_ISSUE_KEY ?? '') &&
-    process.env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET?.trim() &&
+    paidKeySource() &&
     Number.isSafeInteger(maxCents) && maxCents >= 500 && maxCents <= 2147483647 &&
     Number.isSafeInteger(dailyBudgetCents) && dailyBudgetCents >= maxCents && dailyBudgetCents <= 2147483647
     ? { maxCents, dailyBudgetCents } : null;
@@ -93,6 +94,7 @@ export function paidWebhookSecret() {
   const secret = process.env.IZIPAY_FLEX_WEBHOOK_SECRET;
   if (!secret || secret !== secret.trim() ||
       [process.env.IZIPAY_FLEX_ISSUE_KEY, process.env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET,
+        process.env.IZIPAY_FLEX_PILOT_KEY, process.env.IZIPAY_FLEX_PILOT_SIGNING_SECRET,
         process.env.IZIPAY_GATEWAY_WEBHOOK_SECRET, process.env.IZIPAY_SANDBOX_WEBHOOK_SECRET].includes(secret))
     return null;
   return secret;
@@ -102,8 +104,7 @@ export function issuanceConfig() {
   const maxFeeCents = Number(process.env.SURF_IZIPAY_MAX_ISSUE_CENTS);
   const dailyBudgetCents = Number(process.env.SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS);
   if (process.env.SURF_PAID_IZIPAY_ENABLED !== 'true' ||
-      !/^izpk_live_\S+$/.test(process.env.IZIPAY_FLEX_ISSUE_KEY ?? '') ||
-      !process.env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET?.trim() ||
+      !paidKeySource() ||
       !Number.isSafeInteger(maxFeeCents) || maxFeeCents < 1 ||
       !Number.isSafeInteger(dailyBudgetCents) || dailyBudgetCents < maxFeeCents || dailyBudgetCents > 2147483647)
     return null;

@@ -168,9 +168,14 @@ export class SurfStrapi extends Container {
     // A verified invitation can hide demo flows before live credentials are configured.
     SURF_BUSINESS_PILOT_EMAIL: env.SURF_BUSINESS_PILOT_EMAIL ?? '',
     SURF_BUSINESS_PILOT_SUBJECT: env.SURF_BUSINESS_PILOT_SUBJECT ?? '',
-    ...(env.IZIPAY_FLEX_ISSUE_KEY ? {
-      IZIPAY_FLEX_ISSUE_KEY: env.IZIPAY_FLEX_ISSUE_KEY,
-      IZIPAY_FLEX_ISSUE_SIGNING_SECRET: env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET ?? '',
+    // Never select a credential by fallback, and never mix a partial pair.
+    ...(env.IZIPAY_FLEX_ISSUE_KEY !== undefined ?
+      { IZIPAY_FLEX_ISSUE_KEY: env.IZIPAY_FLEX_ISSUE_KEY } : {}),
+    ...(env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET !== undefined ?
+      { IZIPAY_FLEX_ISSUE_SIGNING_SECRET: env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET } : {}),
+    ...(env.SURF_IZIPAY_BUSINESS_KEY_PIN !== undefined ?
+      { SURF_IZIPAY_BUSINESS_KEY_PIN: env.SURF_IZIPAY_BUSINESS_KEY_PIN } : {}),
+    ...(env.IZIPAY_FLEX_ISSUE_KEY || env.SURF_IZIPAY_BUSINESS_KEY_PIN ? {
       SURF_BUSINESS_SUBSIDY_MAX_CENTS: env.SURF_BUSINESS_SUBSIDY_MAX_CENTS ?? '',
       SURF_BUSINESS_PILOT_ENABLED: env.SURF_BUSINESS_PILOT_ENABLED ?? 'false',
       SURF_PAID_IZIPAY_ENABLED: env.SURF_PAID_IZIPAY_ENABLED ?? '',
