@@ -1,3 +1,4 @@
+import { manualCleared, manualProvider, type ManualEvidence } from './manual-aml-evidence';
 import { createHash } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { mainnets } from './custody';
@@ -35,6 +36,7 @@ export function amlQueue(row: {amlStatus?:string | null}, at:number) {
 }
 
 type Decision = {
+  manual?: ManualEvidence;
   scorechain?: ScorechainEvidence;
   uid?:string; score?:number; reason?:string; threshold?:number; attempts?:number;
   txId?:string; address?:string; transferIndex?:number; units?:string;
@@ -48,6 +50,8 @@ export type ScreenedPayment = {
 };
 
 export function amlCleared(row:ScreenedPayment) {
+  if (row.amlProvider === manualProvider) return manualCleared(row);
+  if (row.amlDetails?.manual) return false;
   if (row.amlProvider != null) {
     const details = row.amlDetails;
     return row.amlProvider === 'scorechain' && row.amlStatus === 'clear' &&
@@ -115,6 +119,7 @@ async function request(row:Order, config:NonNullable<ReturnType<typeof amlConfig
 // Called only by the scheduled job. Reserve the paid submission before leaving
 // the database. After an ambiguous POST, never spend a second credit automatically.
 export async function screenDeposit(app:Core.Strapi,row:Order) {
+  if (row.amlProvider === manualProvider) return;
   if (!['queued','checking','pending'].includes(row.amlStatus || '')) return;
   const store = app.db.query(deposits);
   const where = {id:row.id,paymentState:'received',txId:row.txId,address:row.address,

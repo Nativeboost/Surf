@@ -43,7 +43,7 @@ async function main() {
     const url = new URL(process.env.DATABASE_URL);
     assert.ok(['postgres', 'localhost', '127.0.0.1'].includes(url.hostname));
     assert.ok(url.pathname === '/surf_customer_ci' ||
-      (process.argv.includes('--business-pilot') && url.pathname === '/surf_business_ci'));
+      (process.argv.includes('--business-pilot') && ['/surf_business_ci','/surf_review_ci'].includes(url.pathname)));
     const { Client } = require('pg');
     const client = new Client({ connectionString: url.href });
     await client.connect();

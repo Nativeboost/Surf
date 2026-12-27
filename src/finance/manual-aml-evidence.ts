@@ -1,0 +1,100 @@
+import { createHash, createPublicKey, verify } from 'node:crypto';
+import { mainnets } from './custody';
+import { businessKeyStatus, paidKeyAllows } from './issuers/paid-key';
+
+// A single external compliance mandate. No signing key, client-supplied
+// reviewer identity, default approver or "manual clear" flag in this service.
+export const manualProvider = 'manual_business_v1';
+const product = 'apple-google-pay';
+const units = '5000000';
+const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+const hash = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
+export const reviewDay = 86_400_000;
+
+export function mandate() {
+  try {
+    const { owner, policy, reviewer, spki } = JSON.parse(process.env.SURF_BUSINESS_AML_MANDATE ?? 'null');
+    const subject = process.env.SURF_BUSINESS_PILOT_SUBJECT!;
+    const email = process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase()!;
+    if (!businessKeyStatus().businessKeyBound || !paidKeyAllows(product, subject, email) ||
+        !hash(owner) || digest(subject + '\n' + email) !== owner || !hash(policy) ||
+        !Number.isSafeInteger(reviewer) || reviewer < 1 || typeof spki !== 'string' || spki.length > 200) return null;
+    const key = createPublicKey({format:'der', type:'spki', key:Buffer.from(spki,'base64')});
+    if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1' ||
+        key.export({type:'spki', format:'der'}).toString('base64') !== spki) return null;
+    return {subject,email,owner:owner as string,policy:policy as string,reviewer:reviewer as number,key};
+  } catch { return null; }
+}
+export type Mandate = NonNullable<ReturnType<typeof mandate>>;
+export type Report = {
+  scope: string; at: number; decision: 'pass' | 'hold'; sanctions: string;
+  source: string; assessment: string; signature: string;
+};
+export type ManualEvidence = {
+  admission: Report; sender?: string; transfer?: Report;
+};
+export type ManualRow = {
+  amlProvider?: string | null; scorechainMinimum?: number | null;
+  amlStatus?: string | null; amlDetails?: {manual?: ManualEvidence} | null;
+  customerEmail?: string; customerRef?: string; checkoutKind?: string; issuerProvider?: string;
+  totalCents?: number; productSlug?: string; reference?: string; treasuryAddress?: string;
+  address?: string; txId?: string; transferIndex?: number; receivedUnits?: string;
+  receivedAt?: string; openedAt?: string; expiresAt?: string; additionalPaymentReview?: boolean;
+};
+
+export function admissionFacts(c: Mandate, treasury: string) {
+  return {provider:manualProvider, stage:'payer', owner:c.owner, policy:c.policy, reviewer:c.reviewer,
+    product, quantity:1, network:'TRON-mainnet', contract:mainnets.TRON.tokens.USDT, units, treasury};
+}
+export function transferFacts(c: Mandate, row: ManualRow, sender: string) {
+  return {...admissionFacts(c,row.treasuryAddress!),stage:'transfer',
+    prior:digest(row.amlDetails!.manual!.admission.signature), reference:row.reference, sender,
+    address:row.address, txId:row.txId, index:row.transferIndex, receivedAt:new Date(row.receivedAt!).getTime()};
+}
+export const scopeOf = (facts: object) => digest(JSON.stringify(facts));
+
+// Report hashes identify the three distinct case files retained by Compliance.
+// The authority signs the ordered tuple, independent of JSONB field ordering.
+export function authentic(c: Mandate, facts: object, r?: Report): r is Report {
+  try {
+    if (!r || Object.keys(r).length !== 7 || r.scope !== scopeOf(facts) ||
+        !Number.isSafeInteger(r.at) || r.at < 1 || r.at > Date.now() ||
+        !['pass','hold'].includes(r.decision) || ![r.sanctions,r.source,r.assessment].every(hash) ||
+        new Set([r.sanctions,r.source,r.assessment]).size !== 3 ||
+        typeof r.signature !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(r.signature)) return false;
+    const payload = JSON.stringify([manualProvider,r.scope,r.at,r.decision,r.sanctions,r.source,r.assessment]);
+    return verify('sha256',Buffer.from(payload),{key:c.key,dsaEncoding:'ieee-p1363'},Buffer.from(r.signature,'base64'));
+  } catch { return false; }
+}
+
+export function belongs(c: Mandate, row: ManualRow) {
+  return row.amlProvider === manualProvider && row.scorechainMinimum == null &&
+    row.customerRef === c.subject && row.customerEmail === c.email && row.checkoutKind === 'paid_izipay' &&
+    row.issuerProvider === 'izipay' && row.productSlug === product && row.totalCents === 500 &&
+    /^live-[a-f0-9]{32}$/.test(row.reference ?? '') && !!row.address && !!row.treasuryAddress &&
+    row.address !== row.treasuryAddress && !row.additionalPaymentReview;
+}
+
+export function validAdmission(c: Mandate, row: ManualRow) {
+  const r = row.amlDetails?.manual?.admission;
+  const opened = new Date(row.openedAt!).getTime();
+  const expiry = new Date(row.expiresAt!).getTime();
+  return belongs(c,row) && Object.keys(row.amlDetails ?? {}).length === 1 &&
+    authentic(c,admissionFacts(c,row.treasuryAddress!),r) && r.decision === 'pass' &&
+    opened >= r.at && expiry > opened && expiry <= r.at + reviewDay;
+}
+
+// Reverify both signatures and the complete receipt on every settlement and
+// issuer path. An expired, denied or missing mandate cannot become a legacy row.
+export function manualCleared(row: ManualRow) {
+  const c = mandate();
+  const m = row.amlDetails?.manual;
+  const at = new Date(row.receivedAt!).getTime();
+  if (!c || row.amlStatus !== 'clear' || !validAdmission(c,row) || !m?.sender ||
+      !/^41[0-9a-f]{40}$/.test(m.sender) || !hash(row.txId) || row.receivedUnits !== units ||
+      !Number.isSafeInteger(row.transferIndex) || row.transferIndex! < 0 ||
+      !(at >= new Date(row.openedAt!).getTime() && at <= new Date(row.expiresAt!).getTime())) return false;
+  const r = m.transfer;
+  return authentic(c,transferFacts(c,row,m.sender),r) && r.decision === 'pass' &&
+    r.at >= at && r.at <= at + reviewDay && r.assessment !== m.admission.assessment;
+}

@@ -1,3 +1,5 @@
+import { manualAdmission, payerReview } from './manual-aml';
+import { manualProvider, mandate, validAdmission } from './manual-aml-evidence';
 import { cardMailReady } from '../customer/pilot-mail';
 import { relayLiveNotices } from './activation-receipt';
 import { amlQueue, screenDeposit } from './amlbot';
@@ -16,7 +18,7 @@ import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
 import { businessKeyStatus } from './issuers/paid-key';
 import { izipayPaidCard } from './issuers/izipay';
-import { businessProduct, businessWalletRequired, liveOnly, orderReference, pilotIssueCents, businessSubsidyLimit, businessRetailBps, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp, topUpLimits } from './paid-card-policy';
+import { businessProduct, businessWalletRequired, liveOnly, orderReference, pilotIssueCents, businessSubsidyLimit, businessRetailBps, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, issuanceConfig, paidWebhookSecret, paidTopUp, topUpLimits } from './paid-card-policy';
 import { reconcilePaidCards } from './paid-card-issuance';
 import { assertLedgerReady } from './customer-ledger';
 import { listTopUpTariffs } from './top-up-settings';
@@ -59,11 +61,23 @@ async function alreadyIssued(app: Core.Strapi, buyer: Buyer) {
   });
 }
 
+async function businessCheckout(app: Core.Strapi, buyer: Buyer) {
+  if (app.db.dialect.client === 'postgres' && await app.db.query(deposits).findOne({
+    where:{customerRef:buyer.subject,amlProvider:manualProvider},select:['id']})) return null;
+  if (process.env.SURF_BUSINESS_AML_MANDATE === undefined) {
+    if (app.db.dialect.client === 'postgres' && await payerReview(app,buyer.subject)) return null;
+    return paidCheckoutConfig();
+  }
+  const wallet = await receivingConfig(app);
+  if (!wallet || !paidWebhookSecret() || !await manualAdmission(app,buyer,wallet.treasury)) return null;
+  return issuanceConfig();
+}
+
 async function businessIssueOffer(app: Core.Strapi, buyer: Buyer) {
   const subsidyLimit = businessSubsidyLimit(app, buyer);
   if (subsidyLimit === null ||
       !await cardMailReady(buyer.email)) return null;
-  const config = paidCheckoutConfig();
+  const config = await businessCheckout(app,buyer);
   // Only the pinned Business invitation can stage issuance before opening
   // funding. Keep the approved limits and tariff mandatory even in this case.
   const fundingReady = businessKeyStatus().businessKeyBound
@@ -86,7 +100,8 @@ export async function createLiveDeposit(
   app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>, kind: typeof paidCheckout | typeof paidTopUp = paidCheckout,
 ) {
   const topup = kind === paidTopUp;
-  const issuer = topup ? null : paidCheckoutConfig();
+  const issuer = topup ? null : input.slug === businessProduct && process.env.SURF_BUSINESS_AML_MANDATE !== undefined
+    ? (paidWebhookSecret() && mandate() ? issuanceConfig() : null) : paidCheckoutConfig();
   const config = await receivingConfig(app);
   const store = app.db.query(deposits);
   // Top-ups inherit the owned card's product, never a caller-supplied slug.
@@ -165,9 +180,15 @@ export async function createLiveDeposit(
     const now = Date.now();
     // Freeze the obligation on both paid order types, independently of provider responses.
     const policy = scorechainPolicy();
-    if (policy.state !== 'required') throw new errors.ValidationError('Paid card checkout unavailable.');
+    const manual = business && !topup && process.env.SURF_BUSINESS_AML_MANDATE !== undefined;
+    const admission = manual ? await manualAdmission(app,buyer,destination) : null;
+    if (business && !topup && !manual && app.db.dialect.client === 'postgres' &&
+        await payerReview(app,buyer.subject)) throw new errors.ValidationError('Business under review.');
+    if (manual ? !admission : policy.state !== 'required')
+      throw new errors.ValidationError('Paid card checkout unavailable.');
     const created = await store.create({data:{
-      amlProvider: 'scorechain', scorechainMinimum: policy.minimum,
+      ...(admission ? {amlProvider:manualProvider,amlDetails:{manual:{admission}}} :
+        {amlProvider:'scorechain',scorechainMinimum:policy.minimum}),
       ...(business ? { surfSubsidyCents: Math.max(0, load ? load.issuerCents - load.customerCents : feeLimit - pilotIssueCents) } : {}),
       documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,
       receivingAccount:first.address,treasuryAddress:destination,customerRef:buyer.subject,customerEmail:buyer.email,
@@ -184,6 +205,7 @@ export async function createLiveDeposit(
 
 interface PendingDeposit {
   amlStatus?:string;
+  amlProvider?:string | null;
   checkoutKind?:string;
   reference: string;
   id:number; address:string; paymentState:string; totalCents:number;
@@ -213,6 +235,16 @@ async function prepareAddress(app: Core.Strapi, row: PendingDeposit) {
     return;
   }
   const opened = Date.now();
+  if (row.amlProvider === manualProvider) {
+    const c = mandate();
+    const saved = await store.findOne({where:owned});
+    if (!c || !saved || !validAdmission(c,{...saved,openedAt:new Date(opened).toISOString(),expiresAt:new Date(opened+invoiceLife).toISOString()})) {
+      await transition(app,row.id,'manual_admission_invalid',{where:owned,data:{
+        paymentState:'review',paymentReviewReason:'address_unavailable',nextCheckAt:null,
+      }});
+      return;
+    }
+  }
   await transition(app,row.id,'opened',{where:owned,data:{
     paymentState:'awaiting',openedAt:new Date(opened),expiresAt:new Date(opened+invoiceLife),nextCheckAt:new Date(opened),
   }});
@@ -243,7 +275,9 @@ export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
   const reason = overflow ? 'incomplete_history' : transfers.length !== 1 ? 'multiple_transfers' :
     first.at > expires || row.paymentState === 'expired' ? 'late_transfer' :
     first.units < BigInt(row.totalCents)*10000n ? 'underpayment' : 'overpayment';
-  const queue = exact ? amlQueue({amlStatus:isPaid ? 'required' : row.amlStatus},first.at) : {};
+  // Manual receipts remain on hold; only the signed review endpoint can advance them.
+  const queue = exact && row.amlProvider === manualProvider ? {amlStatus:'pending',nextCheckAt:null} :
+    exact ? amlQueue({amlStatus:isPaid ? 'required' : row.amlStatus},first.at) : {};
   try {
     await transition(app,row.id,exact ? ('amlStatus' in queue ? 'aml_queued' : 'accepted') : 'review',{where,data:{
       paymentState:exact?'received':'review',issuerState:'not_requested',
@@ -296,6 +330,11 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
   if (process.env.SURF_PROVIDER_MODE === 'sandbox' && !liveOnly(buyer) && !hasManagedIntake(row.checkoutKind) && acceptedReceipt(app,row)) {
     const activation = await app.db.query(activationUid).findOne({where:{reference,customerRef:buyer.subject}});
     state = activation ? 'simulated_active' : 'payment_received';
+  }
+  if (state === 'awaiting' && row.amlProvider === manualProvider) {
+    const c = mandate();
+    if (!c || !validAdmission(c,row) || row.customerEmail !== buyer.email || row.amlStatus !== 'required')
+      state = 'review';
   }
   const showAddress = state === 'awaiting' && hasManagedIntake(row.checkoutKind);
   return {reference,mode:'tron_mainnet',state,totalCents:row.totalCents,productName:row.productName,

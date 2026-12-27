@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
 import { SurfPage } from '../theme';
+import { BusinessReview } from './BusinessReview';
 import './finance.css';
 
 type Report = {
@@ -42,7 +43,7 @@ function ScorechainStatus() {
       {failed && 'Не удалось получить статус подключения.'}
       {result && <>
         <strong>{coverageLabels[result.coverage]}</strong>
-        <p>Новые счета IZIPAY · {result.policy.state==='off' ? 'Scorechain отключён, счета недоступны' :
+        <p>Счета с проверкой Scorechain · {result.policy.state==='off' ? 'Scorechain отключён, счета недоступны' :
           result.policy.state==='required' ? 'обязательная проверка, минимум ' + result.policy.minimum + ' из 100' :
           'настройки неполные, счета недоступны'}</p>
         <small>Поддержка сети не подтверждает доступ к платному анализу транзакций или одобрение AML.</small>
@@ -68,6 +69,7 @@ export default function RiskSandbox() {
   }
   return <SurfPage className="sf-page">
     <h1>Risk &amp; Compliance</h1>
+    <BusinessReview />
     <ScorechainStatus />
     <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,display:'grid',gap:18,lineHeight:1.5,overflowWrap:'anywhere'}}>
       <h2>Sandbox · USDT TRC-20 · $5</h2>

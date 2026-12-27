@@ -75,7 +75,7 @@
     },
     "amlProvider": {
       "type": "enumeration",
-      "enum": ["scorechain"],
+      "enum": ["scorechain", "manual_business_v1"],
       "private": true
     },
     "scorechainMinimum": {

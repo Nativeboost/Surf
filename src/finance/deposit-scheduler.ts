@@ -1,6 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import { amlConfig, localScheduler, requiresAml } from './amlbot';
 import { reconcileLiveDeposits } from './live-deposit';
+import { mandate } from './manual-aml-evidence';
 import { scorechainPolicy } from './scorechain';
 
 let running = false;
@@ -18,7 +19,7 @@ export function scheduleLiveDeposits(app: Core.Strapi) {
       options: { rule: '*/2 * * * *' },
       async task() {
         if (running || !process.env.TATUM_API_KEY?.trim() ||
-            (scorechainPolicy().state !== 'required' && !amlConfig())) return;
+            (scorechainPolicy().state !== 'required' && !amlConfig() && !mandate())) return;
         running = true;
         try {
           await reconcileLiveDeposits(app);
@@ -42,7 +43,7 @@ export function screeningStatus() {
     scorechain: scorechainPolicy(),
     local: localScheduler(),
     tatumConfigured: Boolean(process.env.TATUM_API_KEY?.trim()),
-    required: scorechainPolicy().state === 'required' || requiresAml(),
+    required: scorechainPolicy().state === 'required' || !!mandate() || requiresAml(),
     threshold: config?.threshold ?? null,
     lastCompletedAt, failed,
   };
