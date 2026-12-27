@@ -1,5 +1,7 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
+import { randomBytes } from 'node:crypto';
+import { businessKeyStatus, paidKeyAllows } from './issuers/paid-key';
 import type { Buyer } from '../customer/invoice';
 import { transition, transferClaims, transferKey } from './payment-events';
 import { receivingConfig } from './receiving-wallet';
@@ -20,9 +22,57 @@ type Actor = { id:number; email:string };
 
 // Never downgrade an existing obligation, retry a denied invoice via a second
 // provider, or accept a second order under the same mandate.
-async function existing(app: Core.Strapi, c: Mandate) {
+async function existing(app: Core.Strapi, c: Pick<Buyer,'subject'>) {
   return app.db.query(uid).findOne({where:{$or:[{amlProvider:manualProvider},
     {customerRef:c.subject, checkoutKind:{$in:['paid_izipay','izipay_topup']}}]}});
+}
+
+// A customer can queue one case. This slot is separate from both signed
+// decisions. It is never read by checkout, settlement or issuance.
+type Ticket = { reference:string; requestedAt:string };
+function requestKey() {
+  return businessKeyStatus().businessKeyBound
+    ? 'request-v1-' + process.env.SURF_IZIPAY_BUSINESS_KEY_PIN!.split(':')[2] : null;
+}
+async function ticket(app: Core.Strapi) {
+  const key = requestKey();
+  return key ? await cases(app).get({key}) as Ticket | null : null;
+}
+
+export async function customerReview(app: Core.Strapi, buyer: Buyer) {
+  if (app.db.dialect.client !== 'postgres' || !requestKey() ||
+      !paidKeyAllows('apple-google-pay',buyer.subject,buyer.email) || await existing(app,buyer) ||
+      await app.db.query('api::flex-pilot-card.flex-pilot-card').count({where:{ownerSubject:buyer.subject}}))
+    return null;
+  const record = await ticket(app);
+  const decision = await payerReview(app,buyer.subject);
+  if (decision) {
+    const wallet = await receivingConfig(app);
+    return {state:wallet && await manualAdmission(app,buyer,wallet.treasury) ? 'preparing' : 'support'} as const;
+  }
+  if (record) return {state:'requested',reference:record.reference} as const;
+  if (process.env.SCORECHAIN_MODE !== 'off' || process.env.SCORECHAIN_API_KEY ||
+      process.env.SCORECHAIN_MIN_SCORE) return null;
+  return {state:'available'} as const;
+}
+
+export async function requestBusinessReview(app: Core.Strapi, buyer: Buyer, input: Record<string,unknown>) {
+  const key = requestKey();
+  if (!key || app.db.dialect.client !== 'postgres' ||
+      !paidKeyAllows('apple-google-pay',buyer.subject,buyer.email) ||
+      input.slug !== 'apple-google-pay' || input.quantity !== 1 || input.quotedCents !== 500 ||
+      Object.keys(input).length !== 3) return null;
+  return app.db.transaction(async ({trx}) => {
+    await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
+    const status = await customerReview(app,buyer);
+    if (status?.state === 'requested') return status;
+    if (status?.state !== 'available' || !await app.db.query('api::card-product.card-product').count({
+      where:{slug:'apple-google-pay',issuanceType:'apple_google_pay',availability:'available'},
+    })) return null;
+    const request = {reference:'SC-'+randomBytes(5).toString('hex').toUpperCase(),requestedAt:new Date().toISOString()};
+    await cases(app).set({key,value:request});
+    return {state:'requested',reference:request.reference};
+  });
 }
 
 function eligible(c: Mandate, treasury: string, r: Report | null) {
@@ -79,11 +129,13 @@ async function inspect(app: Core.Strapi, c: Mandate) {
 
 export async function businessReview(app: Core.Strapi, actor: Actor) {
   const c = mandate();
-  if (app.db.dialect.client !== 'postgres' || !c) return {state:'unassigned'};
+  if (app.db.dialect.client !== 'postgres') return {state:'unassigned'};
+  const request = await ticket(app);
+  if (!c) return {state:'unassigned',request};
   authorize(c,actor);
   const result = await inspect(app,c);
-  if (!result.facts) return {state:result.state};
-  return {state:result.state,subject:c.subject,facts:result.facts,scope:scopeOf(result.facts)};
+  if (!result.facts) return {state:result.state,request};
+  return {state:result.state,request,subject:c.subject,facts:result.facts,scope:scopeOf(result.facts)};
 }
 
 export async function submitBusinessReview(app: Core.Strapi, actor: Actor, body: unknown) {

@@ -2,6 +2,10 @@
 
 This is a single-use workflow for one previously pinned invitation, one Business card and exactly 5 USDT on TRON mainnet. Production stays closed without an independent AML mandate and a signed payer report. No admin session or customer API can declare a transaction clean. A reviewer is responsible for the actual analysis. The service checks the signature, binding and chronology, and cannot establish that an external report is truthful.
 
+## Customer request
+
+On the pinned Business checkout, **Request review** saves a single reference in the Strapi case store. A retry returns the same reference. The customer sees it after a reload and the finance team sees it under **Risk & Compliance → Business**, including while a reviewer is unassigned. This request is separate from both signed assessments. It cannot approve an account, allocate a deposit address, submit a transfer or issue a card. Checkout refreshes while open and only presents a payment method for a live server quote.
+
 ## Responsibilities
 
 * Compliance must first authorize the procedure, jurisdiction, data sources, evidence retention, handling of suspicious or unmatched funds and escalation owner. Keep records in an access-controlled case system. Never put identity documents, issuer credentials or private keys into Strapi.

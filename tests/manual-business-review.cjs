@@ -30,6 +30,25 @@ module.exports = async function start(app,owner,other,input) {
   delete process.env.SCORECHAIN_API_KEY;
   delete process.env.SCORECHAIN_MIN_SCORE;
   assert.equal((await inspect()).state,'unassigned');
+  const summary = buyer => accountInvoices(app,buyer,'portfolio',{view:'summary'});
+  const terms = {slug:'apple-google-pay',quantity:1,quotedCents:500};
+  const request = (buyer=owner,params=terms) => accountInvoices(app,buyer,'business-review',params);
+  assert.deepEqual((await summary(owner)).businessReview,{state:'available'});
+  for (const bad of [other,{...owner,subject:other.subject},{...owner,email:other.email}]) {
+    assert.equal(await request(bad),null);
+    assert.equal((await summary(bad)).businessReview,undefined);
+  }
+  for (const change of [{slug:'virtual-card'},{quantity:2},{quotedCents:1},{decision:'pass'},{subject:owner.subject}])
+    assert.equal(await request(owner,{...terms,...change}),null);
+  const [a,b]=await Promise.all([request(),request()]);
+  assert.match(a.reference,/^SC-[0-9A-F]{10}$/);
+  assert.deepEqual(a,b);
+  assert.deepEqual((await summary(owner)).businessReview,a);
+  assert.equal((await inspect()).request.reference,a.reference);
+  assert.equal((await summary(owner)).paidBusinessPriceUsd,null);
+  assert.equal(await orders.count({}),0);
+  await assert.rejects(buy(owner));
+  console.log('PASS: pinned Business request is visible to staff, idempotent and cannot create or approve a payment');
   process.env.SURF_BUSINESS_AML_MANDATE=JSON.stringify({...cfg,owner:evidence()});
   await assert.rejects(buy(owner));
   assert.equal((await inspect()).state,'unassigned');
@@ -57,6 +76,7 @@ module.exports = async function start(app,owner,other,input) {
     throw rollback;
   }), e => e === rollback);
   assert.equal((await submit(signed)).state,'payer_verified');
+  assert.equal((await summary(owner)).businessReview,undefined);
   await assert.rejects(submit(signed));
   await assert.rejects(buy(other));
   await assert.rejects(buy({...owner,email:other.email}));

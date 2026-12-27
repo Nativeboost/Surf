@@ -1,3 +1,4 @@
+import { customerReview, requestBusinessReview } from '../finance/manual-aml';
 import { testCardDetails, testCards } from '../finance/manual-activation';
 import { acknowledgeWallet, cardBalance, cardRequisites, issuedCards } from '../finance/live-issuer';
 import { businessPilotPrice, createLiveDeposit, liveInvoice, paidFlexPrice, recentLiveDeposits } from '../finance/live-deposit';
@@ -36,6 +37,7 @@ export async function accountInvoices(
     if (action === 'view' && !/^live-[0-9a-f]{32}$/.test(String(input.reference))) return null;
     if (['simulate','create','nile','test-card-details','card-name','card-status','fund'].includes(action)) return null;
   }
+  if (action === 'business-review') return requestBusinessReview(app,buyer,input);
   if (action === 'live-fund-quote') {
     const { customerCents, creditCents, feeCents, cardReference } = await quoteLiveTopUp(app,buyer,input);
     return { customerCents, creditCents, feeCents, cardReference };
@@ -66,10 +68,13 @@ export async function accountInvoices(
     ]);
     const invitation = canShowBusinessPrice(buyer) && historical.length === 0 && !businessPrice
       ? { priceUsd: pilotIssueCents / 100, accountRef: buyer.subject } : null;
+    const review = invitation && data.catalog.some(p => p.slug === 'apple-google-pay')
+      ? await customerReview(app,buyer) : null;
     const flexList = dualInvitation(buyer) && !historical.length && paidPriceUsd == null
       ? Number(data.catalog.find(p => p.slug === flexProduct)?.priceUsd) : null;
     return {...data,orderFunds,liveCards:[...simulated,...historical],livePurchases,paidFlexPriceUsd:paidPriceUsd,sandboxFlexCheckout:sandbox,
       ...(isolated ? {liveOnly:true,paidBusinessPriceUsd:businessPrice, businessInvitation:invitation,
+        ...(review ? {businessReview:review} : {}),
         pendingFlexPriceUsd: flexList && Number.isFinite(flexList) && flexList > 0 ? flexList : null} : {})};
   }
   if (action === 'live-tron') return createLiveDeposit(app,buyer,input);
