@@ -1,3 +1,5 @@
+import { mailHost, mailTest, pilotMail } from './pilot-mail.mjs';
+export { ContainerProxy } from '@cloudflare/containers';
 import { riskSandbox } from '../src/finance/risk-sandbox';
 /**
  * Experimental Cloudflare Containers adapter for the Strapi admin.
@@ -26,6 +28,10 @@ export class SurfStrapi extends Container {
   // Probe only on the first scheduled ticks of a new Worker version.
   async warmRelease(version: string): Promise<void> {
     await probeRelease(this.ctx.storage, version, (request: Request) => this.forwardReady(request));
+  }
+
+  async checkMail() {
+    return mailTest(this.ctx.storage,env);
   }
 
   async checkPilot(setting: string) {
@@ -131,6 +137,10 @@ export class SurfStrapi extends Container {
     ...(env.SURF_TRON_KEYSTORE_PASSWORD ? { SURF_TRON_KEYSTORE_PASSWORD: env.SURF_TRON_KEYSTORE_PASSWORD } : {}),
     ...(env.SURF_TRON_FEE_LIMIT_SUN ? { SURF_TRON_FEE_LIMIT_SUN: env.SURF_TRON_FEE_LIMIT_SUN } : {}),
     ...(env.SURF_TRON_ACCOUNT_XPUB ? { SURF_TRON_ACCOUNT_XPUB: env.SURF_TRON_ACCOUNT_XPUB } : {}),
+    ...(env.SURF_CARD_EMAIL && env.SURF_PILOT_MAIL_KEY ? {
+      SURF_PILOT_MAIL_KEY: env.SURF_PILOT_MAIL_KEY,
+      SURF_PILOT_MAIL_VERIFIED: env.SURF_PILOT_MAIL_VERIFIED ?? '',
+    } : {}),
     ...(env.SURF_CARD_SMTP_URL ? { SURF_CARD_SMTP_URL: env.SURF_CARD_SMTP_URL } : {}),
     ...(env.SURF_CARD_MAIL_FROM ? { SURF_CARD_MAIL_FROM: env.SURF_CARD_MAIL_FROM } : {}),
     ...(env.SURF_ISSUER_PILOT_TOKEN ? { SURF_ISSUER_PILOT_TOKEN: env.SURF_ISSUER_PILOT_TOKEN } : {}),
@@ -197,7 +207,11 @@ export class SurfStrapi extends Container {
   };
 }
 
+// Use the Container setter so the host handler is registered in the proxy isolate.
+SurfStrapi.outboundByHost = { [mailHost]:pilotMail };
+
 interface SurfEnv {
+  SURF_PILOT_MAIL_TEST?: string;
   SCORECHAIN_TEST?: { checkOfacTron(): Promise<unknown> };
   SURF_VERSION: { id: string };
   SURF_IZIPAY_PILOT_CHECK?: string;
@@ -405,6 +419,9 @@ export default {
   async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
     const app = env.SURF_STRAPI.getByName("cms");
     ctx.waitUntil(app.warmRelease(env.SURF_VERSION.id));
+    if (env.SURF_PILOT_MAIL_TEST) ctx.waitUntil(app.checkMail().then(result => {
+      if (result) console.info("Surf mail test " + JSON.stringify(result));
+    }));
     if (env.SURF_IZIPAY_HOOK_JOB) ctx.waitUntil(app.checkSubscription().then(flags => {
       if (flags) console.info("Surf webhook status " + JSON.stringify(flags));
     }));

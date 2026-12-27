@@ -16,6 +16,7 @@
     { "pattern": "surf.cards/assets/index-*", "zone_name": "surf.cards" }
   ],
   "ratelimits": [{ "name": "ISSUER_DEMO_LIMIT", "namespace_id": "61905724", "simple": { "limit": 90, "period": 60 } }, { "name": "NILE_VISITOR_LIMIT", "namespace_id": "61905723", "simple": { "limit": 8, "period": 60 } }],
+  "send_email": [{ "name": "SURF_CARD_EMAIL", "allowed_sender_addresses": ["cards@notify.surf.cards"] }],
   "observability": { "enabled": true },
   "containers": [
     {

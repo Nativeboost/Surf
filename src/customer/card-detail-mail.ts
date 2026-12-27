@@ -1,3 +1,4 @@
+import { pilotMailRequest } from './pilot-mail';
 import nodemailer from 'nodemailer';
 
 function createPool(raw: string) {
@@ -18,7 +19,11 @@ let pool: { raw: string; transport: ReturnType<typeof createPool> } | undefined;
 export async function sendCardDetailCode(to: string, code: string, expiresAt: number, last4: string, wallet = false) {
   const raw = process.env.SURF_CARD_SMTP_URL;
   const from = process.env.SURF_CARD_MAIL_FROM;
-  if (!raw || !from) throw new Error('Card email delivery unavailable');
+  if (!raw?.trim()) {
+    if (await pilotMailRequest(to, {kind:wallet ? 'wallet' : 'details',code,expiresAt,last4})) return;
+    throw new Error('Card email delivery unavailable');
+  }
+  if (!from) throw new Error('Card email delivery unavailable');
   if (pool?.raw !== raw) {
     const transport = createPool(raw);
     pool?.transport.close();

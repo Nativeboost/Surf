@@ -4,6 +4,7 @@ const { networkStatus } = require('../dist/src/finance/network.js');
 const { readProvider } = require('../dist/src/finance/provider.js');
 require('./issuer-api.cjs');
 require('./izipay-pilot-check.cjs');
+require('./pilot-mail.cjs');
 
 test('Business funding accepts every cent in the test range and charges only the retail fee', () => {
   const { liveTopUpAmounts } = require('../dist/src/finance/live-card-topup');
