@@ -3,12 +3,27 @@ import type { Core } from '@strapi/strapi';
 import { emailIdentity } from '../customer/email-code';
 import { businessKeyStatus } from './issuers/paid-key';
 import { readPilotAccount } from './issuers/izipay';
+import { ledgerEnabled } from './customer-ledger';
+import { checkMainnetReader, transferHistory } from './tron-mainnet';
 import { receivingConfig } from './receiving-wallet';
 import { scorechainCoverage, scorechainPolicy } from './scorechain';
 import { businessPilotPrice } from './live-deposit';
 import { canOfferLiveTopUp } from './live-card-topup';
 import { paidWebhookSecret, pilotProduct, topUpLimits, businessInvitation, businessProduct, dualInvitation, flexProduct, paidCheckoutConfig, pilotIssueCents } from './paid-card-policy';
 import { flexRetailPrice } from './product-price';
+
+// Exercise both production readers against the existing Surf treasury. Never
+// allocate an invoice address, unlock a signer or return blockchain data.
+async function checkReceiving(app: Core.Strapi) {
+  const wallet = await receivingConfig(app).catch(() => null);
+  if (!wallet) return { receiving:false, tronReaderReady:false, tronHistoryReady:false };
+  const [head, history] = await Promise.allSettled([
+    checkMainnetReader(),
+    transferHistory(wallet.treasury, Date.now() - 15 * 60_000),
+  ]);
+  return { receiving:true, tronReaderReady:head.status === 'fulfilled',
+    tronHistoryReady:history.status === 'fulfilled' };
+}
 
 // Only an operator can stage a short-lived check in the CMS Worker. Inputs are
 // authenticated by a dedicated HMAC over the short-lived setting. This is not a payment gate.
@@ -43,7 +58,7 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
       to_regclass('surf_customer_ledger.order_funds') IS NOT NULL AND
       EXISTS (SELECT FROM information_schema.columns WHERE table_schema='surf_customer_ledger'
       AND table_name='card_balances' AND column_name='refresh_after') AS present`).catch(() => null),
-    receivingConfig(app).then(Boolean, () => false),
+    checkReceiving(app),
     readPilotAccount(previous, email),
     app.db.query('api::card-product.card-product').findMany({
       where: {slug:{$in:[flexProduct, businessProduct]}, availability:'available'},
@@ -74,7 +89,9 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
     termsMatch:Boolean(terms && terms.issue === Number(issue) && terms.bps === Number(rate) &&
       terms.networkCents === Number(network)),
     issueFunds:terms?.funds === true, issueQuota:terms?.quota === true,
-    ledgerSchema:schema?.rows[0]?.present === true, receiving,
+    ledgerSchema:schema?.rows[0]?.present === true, ...receiving,
+    ledgerEnabled:ledgerEnabled(app),
+    businessPilotOn:process.env.SURF_BUSINESS_PILOT_ENABLED === 'true',
     scorechainConfigured:scorechainPolicy().state === 'required',
     scorechainTronFull:coverage === 'full',
     // A warm CMS may have a different mail binding from the Worker. Check

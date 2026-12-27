@@ -16,6 +16,7 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
     SURF_PAID_PILOT_EMAIL:'other@example.invalid', SURF_BUSINESS_PILOT_ENABLED:'false',
   });
   for (const key of ['MODE','MIN_SCORE','API_KEY']) delete process.env['SCORECHAIN_'+key];
+  delete process.env.SURF_CUSTOMER_LEDGER_ENABLED;
   const old = { reference:'surf-flex-pilot-'+'a'.repeat(32), cardId:'card_fixture', frozen:false, ownerSubject:'surf-account-100' };
   const query = { findMany:async ()=>[old], count:async ()=>0 };
   const products = [{slug:'virtual-card',issuanceType:'virtual',priceUsd:'49.90'},
@@ -57,6 +58,7 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   await route(ctx,assert.fail);
   assert.equal(calls.filter(c => c.url.includes('/cards?')).length,1);
   assert.deepEqual(ctx.body, { balanceRead:true, cardListRead:true, priorLinked:true, noIssuerDuplicate:true,
+    tronReaderReady:false,tronHistoryReady:false,ledgerEnabled:false,businessPilotOn:false,
     mailRoute:false,mailVerified:false,businessEnabled:false,topUpLimitsReady:false,scorechainConfigured:false,scorechainTronFull:false,issueConfigured:false,
     businessFundingConfigured:false,businessQuoteAvailable:false,
     keyMaskMatches:false,keyOwnerMatches:false,businessKeyBound:false,issuerHookLoaded:false,issueCapsReady:false,
@@ -129,5 +131,39 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   assert.equal(staged.topUpLimitsReady,true);
   assert.equal(staged.businessFundingConfigured,false);
   assert.equal(staged.businessQuoteAvailable,false);
+
+  Object.assign(process.env,{TATUM_API_KEY:'fixture',SURF_CUSTOMER_LEDGER_ENABLED:'true'});
+  const wallet={verified:true,xpub:'xpub-fixture',treasury:'fixture-treasury',signerBackup:'unused',signerPassword:'unused',feeLimit:1};
+  const fundedApp={...app,store:()=>({get:async()=>wallet}),db:{...app.db,
+    query:uid=>uid==='api::treasury-wallet.treasury-wallet'?{count:async()=>1}:app.db.query(uid)}};
+  const previousFetch=global.fetch, reads=[];
+  let staleBlock=false, rejectHistory=false;
+  global.fetch=async(url,init)=>{
+    if (!url.includes('tatum.io/')) return previousFetch(url,init);
+    reads.push([new URL(url),init.method,init.body]);
+    if (url.endsWith('/walletsolidity/getnowblock'))
+      return Response.json({block_header:{raw_data:{number:1,timestamp:staleBlock?1:Date.now()}}});
+    return rejectHistory ? new Response('private',{status:403}) : Response.json({transactions:[{transaction_id:'a'.repeat(64)}]});
+  };
+  const receiving=await pilotCheck(fundedApp,setting,now);
+  assert.equal(receiving.receiving,true);
+  assert.equal(receiving.ledgerEnabled,true);
+  assert.equal(receiving.tronReaderReady,true);
+  assert.equal(receiving.tronHistoryReady,true);
+  assert.equal(receiving.businessQuoteAvailable,false);
+  assert.doesNotMatch(JSON.stringify(receiving),/fixture|private|unused|a{64}/);
+  assert.deepEqual(reads.map(([url,method,body])=>[url.pathname,method,body]),[
+    ['/walletsolidity/getnowblock','POST','{}'],['/v3/tron/transaction/account/fixture-treasury/trc20','GET',undefined]]);
+  assert.equal(reads[1][0].searchParams.get('onlyTo'),'true');
+  assert.equal(reads[1][0].searchParams.get('onlyConfirmed'),'true');
+  rejectHistory=true;
+  const partialRead=await pilotCheck(fundedApp,setting,now);
+  assert.equal(partialRead.tronReaderReady,true);
+  assert.equal(partialRead.tronHistoryReady,false);
+  staleBlock=true;
+  rejectHistory=false;
+  const behind=await pilotCheck(fundedApp,setting,now);
+  assert.equal(behind.tronReaderReady,false);
+  assert.equal(behind.tronHistoryReady,true);
   assert.equal(worker.SURF_CARD_EMAIL.send.mock.callCount(),0);
 });
