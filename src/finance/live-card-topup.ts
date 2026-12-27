@@ -3,6 +3,7 @@ import { errors } from '@strapi/utils';
 import type { Buyer } from '../customer/invoice';
 import { scorechainPolicy } from './scorechain';
 import { assertLedgerReady, ledgerEnabled, markIssuerBalanceForRefresh } from './customer-ledger';
+import { paidKeyAllows } from './issuers/paid-key';
 import { izipayPaidTopUp } from './issuers/izipay';
 import { cardRoute } from './issuers/registry';
 import {
@@ -31,7 +32,7 @@ async function targetCard(app: Core.Strapi, owner: string, reference: string) {
     reference, customerRef: owner, checkoutKind: paidCheckout, productSlug: { $in: [flexProduct, businessProduct] },
     issuerProvider: 'izipay', paymentState: 'confirmed', issuerState: 'issued',
   } });
-  if (!row?.issuerCardId || row.issuerNetwork !== 'mastercard' || !/^\d{4}$/.test(row.issuerLast4)) return null;
+  if (!row?.issuerCardId || !paidKeyAllows(row.productSlug, owner, row.customerEmail) || row.issuerNetwork !== 'mastercard' || !/^\d{4}$/.test(row.issuerLast4)) return null;
   const { id } = cardRoute(row);
   return { id, reference, productSlug: row.productSlug, customerEmail: row.customerEmail,
     walletReady: Boolean(row.walletAcknowledgedAt && row.walletPreparedAt && row.issuerStatus === 'active'), last4: row.issuerLast4, network: 'mastercard' as const };
@@ -103,7 +104,8 @@ async function reserveSubmission(app: Core.Strapi, id: number, maximum: number, 
     await trx.raw('SELECT pg_advisory_xact_lock(1735082348, 43)');
     const where = { id, ...confirmations, ...due(), issuerState: 'not_requested', issuerAttemptAt: { $null: true } };
     const row = await store.findOne({ where });
-    if (!row || !await confirmedOrderFunds(app, trx, row)) return null;
+    if (!row || !paidKeyAllows(row.productSlug, row.customerRef, row.customerEmail) ||
+        !await confirmedOrderFunds(app, trx, row)) return null;
     if (row.totalCents > maximum || await usedFundingBudget(trx) + row.topupGrossCents > budget) return null;
     const issuerAttemptAt = new Date();
     const result = await transition(app, row.id, 'topup_requested', { where, data: {
@@ -157,6 +159,7 @@ export async function reconcileLiveCardTopUps(app: Core.Strapi) {
     issuerState: { $in: config ? ['not_requested', 'issuing', 'issuer_pending'] : ['issuing', 'issuer_pending'] },
   }, orderBy: [{ issuerCheckAt: 'asc' }, { id: 'asc' }], limit: 6 });
   for (const row of rows) {
+    if (!paidKeyAllows(row.productSlug, row.customerRef, row.customerEmail)) continue;
     try {
       if (row.issuerState === 'issuing') {
         await transition(app, row.id, 'topup_submission_unknown', { where: { id: row.id, issuerState: 'issuing', ...due() },

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { businessProduct, businessSubsidyLimit, pilotProduct, flexProduct, issuanceConfig, liveOrders, paidCheckout, releasablePayment, confirmedOrderFunds } from './paid-card-policy';
 import { transition } from './payment-events';
+import { paidKeyAllows } from './issuers/paid-key';
 import { izipayPaidCard } from './issuers/izipay';
 import { storedCardId } from './issuers/registry';
 import { ledgerEnabled, markIssuerBalanceForRefresh } from './customer-ledger';
@@ -68,7 +69,7 @@ async function reserve(app: Core.Strapi, id: number, dailyBudgetCents: number, m
       await trx.raw('SELECT pg_advisory_xact_lock(1735082348, 42)');
     const where = { id, $and:[activeOrder,due] };
     const row = await orders.findOne({ where });
-    if (!row) return null;
+    if (!row || !paidKeyAllows(row.productSlug, row.customerRef, row.customerEmail)) return null;
     const deferMissingEvidence = async () => {
       await transition(app, row.id, 'issuer_missing_payment_evidence', {
         where, data: { issuerReviewReason:'missing_payment_evidence',issuerCheckAt:new Date(now.getTime()+24*60*minute) },

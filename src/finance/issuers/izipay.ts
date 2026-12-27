@@ -1,3 +1,5 @@
+import { scorechainPolicy } from '../scorechain';
+import { paidKeySource } from './paid-key';
 import { izipayTestNotice } from './izipay-notice';
 import { createHmac } from 'node:crypto';
 import { issuerBalanceFreshMs, type IssuerCardBalance } from '../customer-ledger';
@@ -120,8 +122,9 @@ function funding(
 // Keys, not a base URL override, select the environment. Never forward a bearer
 // token to an alternative host or follow a provider redirect.
 function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'topup' | 'wallet') {
+  const source = prefix === 'IZIPAY_FLEX_ISSUE' ? paidKeySource() : prefix;
   const credential = () => {
-    const token = process.env[prefix + '_KEY'];
+    const token = source && process.env[source + '_KEY'];
     if (
       !token ||
       !(sandbox ? /^izpk_test_\S+$/ : /^izpk_live_\S+$/).test(token)
@@ -140,7 +143,16 @@ function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'top
     key?: string,
   ) {
     const token = apiKey();
-    const secret = process.env[prefix + '_SIGNING_SECRET'];
+    const secret = source && process.env[source + '_SIGNING_SECRET'];
+    if (prefix === 'IZIPAY_FLEX_ISSUE' && source === 'IZIPAY_FLEX_PILOT' && body !== undefined) {
+      requireValue(paidKeySource() === source && process.env.SURF_BUSINESS_PILOT_ENABLED === 'true');
+      if (liveWrite === 'issue' || liveWrite === 'topup') {
+        const flag = liveWrite === 'issue' ? 'SURF_PAID_IZIPAY_ENABLED' : 'SURF_PAID_IZIPAY_TOPUP_ENABLED';
+        requireValue(process.env[flag] === 'true' && scorechainPolicy().state === 'required');
+      }
+      if (liveWrite === 'issue') requireValue(body?.card_type === 'mastercard_applepay' &&
+        body.cardholder_email === process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase());
+    }
     // The wallet command is a bodyless POST. No code retrieval or forwarding.
     const walletArm = body === null && liveWrite === 'wallet' &&
       /^cards\/[A-Za-z0-9_-]{1,96}\/apple-pay-code$/.test(resource);
@@ -246,8 +258,7 @@ function fundingTerms(account: Record<string, unknown>, tier: 'mastercard' | 'vi
     liquidityCents: cents(record(account.account_balance).balance_usd) };
 }
 
-// Read-only checks for the previous pilot. No card detail endpoints, aliases
-// to paid credentials, invoice creation, or speculative writes.
+// Read-only account checks. Never request card details or create an order here.
 export async function readPilotAccount(previous: string, invited: string) {
   const { call } = connection('IZIPAY_FLEX_PILOT', false);
   requireValue(Boolean(process.env.IZIPAY_FLEX_PILOT_SIGNING_SECRET?.trim()));

@@ -18,6 +18,16 @@ module.exports=async function testIntake(app) {
   const hasLedger = app.db.dialect.client === 'postgres';
   const business = process.argv.includes('--business-pilot');
   if (business) assert.ok(hasLedger, 'Business must use the isolated Postgres fixture');
+  const pinKey = () => {
+    delete process.env.IZIPAY_FLEX_ISSUE_KEY;
+    delete process.env.IZIPAY_FLEX_ISSUE_SIGNING_SECRET;
+    const hash = s => createHash('sha256').update(s).digest('hex');
+    Object.assign(process.env,{
+      IZIPAY_FLEX_PILOT_KEY:'izpk_live_abcd1234_fixture_1234',
+      IZIPAY_FLEX_PILOT_SIGNING_SECRET:'izps_fixture',
+      SURF_IZIPAY_BUSINESS_KEY_PIN:'v1:'+hash('izpk_live_abcd1234...1234')+':'+hash(owner.subject+'\n'+owner.email),
+    });
+  };
   const issuePrice = business ? 500 : 4990;
   const initialBalance = business ? 0 : 1045;
   const load = business ? {gross:2500,fee:88,credit:2412,provider:2614} : {gross:2000,fee:60,credit:1940,provider:1980};
@@ -156,14 +166,15 @@ module.exports=async function testIntake(app) {
       }
       if (new URL(url).origin==='https://izipay.me') {
         const path = new URL(url).pathname;
-        assert.equal(init.headers.Authorization,'Bearer izpk_live_fixture');
+        const pinned = !!process.env.SURF_IZIPAY_BUSINESS_KEY_PIN;
+        assert.equal(init.headers.Authorization,pinned?'Bearer izpk_live_abcd1234_fixture_1234':'Bearer izpk_live_fixture');
         if (path.endsWith('/balance')) return Response.json({success:true,data:{
           account_balance:{balance_usd:liquidity},pricing:{mastercard_issue_usd:businessCost,mastercard_topup_commission_pct:2,visa_issue_usd:3,visa_topup_commission_pct:1.5,topup_network_fee_by_network:{trc20:networkFee}},limits:{max_cards_per_day:50,cards_used_today:0},
         }});
         if (path === '/api/v1/cards/'+issuedId+'/apple-pay-code') {
           assert.equal(init.method,'POST');
           assert.equal(init.body,'');
-          const expected = require('node:crypto').createHmac('sha256','fixture-signing')
+          const expected = require('node:crypto').createHmac('sha256',pinned?'izps_fixture':'fixture-signing')
             .update([init.headers['X-Timestamp'],'POST',path,''].join('\n')).digest('hex');
           assert.equal(init.headers['X-Signature'],expected);
           walletRequests++;
@@ -343,6 +354,13 @@ module.exports=async function testIntake(app) {
       await assert.rejects(accountInvoices(app,owner,'live-tron',flex));
       priorCard=null;
       process.env.SURF_PAID_PILOT_EMAIL=other.email;
+      pinKey();
+      await assert.rejects(accountInvoices(app,other,'live-tron',flex));
+      process.env.SCORECHAIN_MODE='off';
+      await assert.rejects(accountInvoices(app,owner,'live-tron',input));
+      assert.equal(postCount,0);
+      process.env.SCORECHAIN_MODE='required';
+      assert.equal((await accountInvoices(app,owner,'portfolio',{})).paidBusinessPriceUsd,5);
       await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quotedCents:5900}));
       assert.equal(await store.count({}),0);
     } else assert.equal(Number((await accountInvoices(app,owner,'portfolio',{})).paidFlexPriceUsd),49.90);
@@ -613,6 +631,12 @@ module.exports=async function testIntake(app) {
     assert.equal(postCount,2);
 
     process.env.SURF_PAID_PILOT_EMAIL=other.email;
+    if (business) {
+      // The unrelated Flex+ failure fixture uses its own dedicated credentials.
+      await assert.rejects(accountInvoices(app,other,'live-tron',flex));
+      delete process.env.SURF_IZIPAY_BUSINESS_KEY_PIN;
+      Object.assign(process.env,{IZIPAY_FLEX_ISSUE_KEY:'izpk_live_fixture',IZIPAY_FLEX_ISSUE_SIGNING_SECRET:'fixture-signing'});
+    }
     failedOrder=await accountInvoices(app,other,'live-tron',{...flex,nonce:nonce()});
     row=await store.findOne({where:failedOrder});
     assert.equal(row.addressIndex,3);
@@ -667,6 +691,7 @@ module.exports=async function testIntake(app) {
         SURF_PAID_PILOT_EMAIL:business?other.email:owner.email, SURF_PAID_IZIPAY_TOPUP_ENABLED:'true',
         SURF_IZIPAY_MAX_TOPUP_CENTS:business?'20000':'2500', SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS:business?'50000':'4000',
       });
+      if (business) pinKey();
       const topups = require('../dist/src/finance/live-card-topup');
       const args = {cardReference:order.reference,grossCents:load.gross};
       if (business) {
@@ -815,7 +840,8 @@ module.exports=async function testIntake(app) {
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, paid issuance, timeout recovery and legacy reconciliation');
   }finally{
     if (business) { delete process.env.SURF_CARD_MAIL_FROM; delete process.env.SURF_CARD_SMTP_URL; }
-    for (const key of ['SURF_BUSINESS_SUBSIDY_MAX_CENTS','SURF_BUSINESS_PILOT_ENABLED','SURF_BUSINESS_PILOT_SUBJECT','SURF_BUSINESS_PILOT_EMAIL','SURF_PAID_IZIPAY_ENABLED','SURF_PAID_PILOT_EMAIL','IZIPAY_FLEX_ISSUE_KEY','IZIPAY_FLEX_ISSUE_SIGNING_SECRET',
+    for (const key of ['SURF_IZIPAY_BUSINESS_KEY_PIN','IZIPAY_FLEX_PILOT_KEY','IZIPAY_FLEX_PILOT_SIGNING_SECRET',
+      'SURF_BUSINESS_SUBSIDY_MAX_CENTS','SURF_BUSINESS_PILOT_ENABLED','SURF_BUSINESS_PILOT_SUBJECT','SURF_BUSINESS_PILOT_EMAIL','SURF_PAID_IZIPAY_ENABLED','SURF_PAID_PILOT_EMAIL','IZIPAY_FLEX_ISSUE_KEY','IZIPAY_FLEX_ISSUE_SIGNING_SECRET',
       'SURF_IZIPAY_MAX_ISSUE_CENTS','SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS','IZIPAY_FLEX_WEBHOOK_SECRET',
       'SURF_PAID_IZIPAY_TOPUP_ENABLED','SURF_IZIPAY_MAX_TOPUP_CENTS','SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS']) delete process.env[key];
     delete process.env.SURF_LIVE_SCHEDULER;

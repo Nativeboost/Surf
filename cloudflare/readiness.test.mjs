@@ -78,6 +78,12 @@ test('the scheduled invocation emits a filtered RPC result, never a raw error or
     issueConfigured:true,businessFundingConfigured:false,businessQuoteAvailable:false}
   await reportPilot(async()=>({...checkout,private:'redact'}),log)
   assert.deepEqual(JSON.parse(messages.at(-1).slice('Surf issuer readiness '.length)),checkout)
+  const pinned = {...checkout,keyMaskMatches:true,keyOwnerMatches:true,businessKeyBound:true,
+    issueCapsReady:true,issuerHookLoaded:true}
+  await reportPilot(async()=>({...pinned,pin:'private'}),log)
+  assert.deepEqual(JSON.parse(messages.at(-1).slice('Surf issuer readiness '.length)),pinned)
+  await reportPilot(async()=>({...pinned,keyMaskMatches:'secret'}),log)
+  assert.deepEqual(JSON.parse(messages.at(-1).slice('Surf issuer readiness '.length)),{unavailable:true})
   await reportPilot(async()=>({...checkout,scorechainConfigured:'untrusted'}),log)
   assert.deepEqual(JSON.parse(messages.at(-1).slice('Surf issuer readiness '.length)),{unavailable:true})
   await reportPilot(async()=>({...flags, dualInvitation:'untrusted'}),log)
