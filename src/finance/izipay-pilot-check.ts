@@ -2,7 +2,10 @@ import type { Core } from '@strapi/strapi';
 import { emailIdentity } from '../customer/email-code';
 import { readPilotAccount } from './issuers/izipay';
 import { receivingConfig } from './receiving-wallet';
-import { businessInvitation, businessProduct, dualInvitation, flexProduct } from './paid-card-policy';
+import { scorechainCoverage, scorechainPolicy } from './scorechain';
+import { businessPilotPrice } from './live-deposit';
+import { canOfferLiveTopUp } from './live-card-topup';
+import { businessInvitation, businessProduct, dualInvitation, flexProduct, paidCheckoutConfig, pilotIssueCents } from './paid-card-policy';
 import { flexRetailPrice } from './product-price';
 
 // Only an operator can stage a short-lived check in the CMS Worker. Inputs are
@@ -20,7 +23,8 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
   const local = app.db.query('api::flex-pilot-card.flex-pilot-card');
   // A missing ledger grant can make a schema query throw. Preserve the other
   // read-only evidence without treating an unknown count as an empty account.
-  const [prior, existing, orders, schema, receiving, issuer, catalog] = await Promise.all([
+  const buyer = { email, subject };
+  const [prior, existing, orders, schema, receiving, issuer, catalog, coverage, quote] = await Promise.all([
     local.findMany({ where: { last4, state:'issued' }, limit:2, select:['cardId','reference','frozen','ownerSubject'] }).catch(() => null),
     local.count({ where: { ownerSubject:subject } }).catch(() => null),
     app.db.query('api::live-deposit.live-deposit').count({
@@ -37,6 +41,10 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
       where: {slug:{$in:[flexProduct, businessProduct]}, availability:'available'},
       select:['slug','issuanceType','priceUsd'],
     }).catch(() => null),
+    // Read the supported chain list only. The quote may read IZIPAY terms and cards,
+    // but neither probe creates an invoice, submits a risk analysis or debits an account.
+    scorechainCoverage(),
+    businessPilotPrice(app, buyer).catch(() => null),
   ]);
   const old = prior?.length === 1 ? prior[0] : null;
   const card = issuer.prior?.length === 1 ? issuer.prior[0] : null;
@@ -58,5 +66,10 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
       terms.networkCents === Number(network)),
     issueFunds:terms?.funds === true, issueQuota:terms?.quota === true,
     ledgerSchema:schema?.rows[0]?.present === true, receiving,
+    scorechainConfigured:scorechainPolicy().state === 'required',
+    scorechainTronFull:coverage === 'full',
+    issueConfigured:!!paidCheckoutConfig(),
+    businessFundingConfigured:canOfferLiveTopUp(app, buyer, businessProduct),
+    businessQuoteAvailable:quote === pilotIssueCents / 100,
   };
 }

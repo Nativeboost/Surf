@@ -134,7 +134,7 @@ module.exports=async function testIntake(app) {
     let inboxId='a'.repeat(64);
     let row, showIncoming=false, showOutgoing=false,wrongSender=false, treasuryTx, signed, broadcasts=0, amount=issuePrice*10000;
     let gas=true, tatumUnavailable=false;
-    let paidChecks=0, polls=0, postCount=0, balanceDebits=0, issuedReference;
+    let postCount=0, balanceDebits=0, issuedReference;
     const issuedId = 'card_paid_fixture';
     let showIssuerCard = false, failedOrder, failAt, refundId;
     let walletRequests = 0;
@@ -221,15 +221,7 @@ module.exports=async function testIntake(app) {
         }});
       }
       if (new URL(url).origin==='https://extrnlapiendpoint.silencatech.com') {
-        const recheck=new URL(url).pathname==='/recheck/';
-        if (recheck) polls++; else paidChecks++;
-        const uid='12345';
-        const token=createHash('md5').update((recheck?uid:inboxId)+':example-key:99').digest('hex');
-        assert.deepEqual(Object.fromEntries(init.body),{accessId:'99',token,...(recheck?{uid}:
-          {hash:inboxId,address:row.address,direction:'deposit',asset:'TRX',flow:'advanced'})});
-        return Response.json({result:true,data:{uid,tx:inboxId,address:row.address,asset:'TRX',flow:'advanced',
-          amount,tokenDetails:{code:'USDT',precision:6,issuer:mainnets.TRON.tokens.USDT},
-          status:recheck?'success':'pending',direction:'deposit',riskscore:0.15,signals:{sanctions:0}}});
+        assert.fail('New IZIPAY invoices must never contact AMLBot');
       }
       assert.equal(init.headers['x-api-key'],'fixture');
       assert.equal(new URL(url).origin,new URL(url).pathname.startsWith('/v3/') ?
@@ -290,6 +282,10 @@ module.exports=async function testIntake(app) {
     assert.equal(screeningStatus().lastCompletedAt,null);
     await assert.rejects(accountInvoices(app,owner,'live-tron',input),/checkout unavailable/);
     process.env.AMLBOT_ENABLED='true';
+    // Complete AMLBot credentials must not unlock new payments without Scorechain.
+    await assert.rejects(accountInvoices(app,owner,'live-tron',input),/checkout unavailable/);
+    for (const key of ['ENABLED','ACCESS_ID','ACCESS_KEY','REVIEW_PERCENT']) delete process.env['AMLBOT_'+key];
+    Object.assign(process.env,{SCORECHAIN_MODE:'required',SCORECHAIN_MIN_SCORE:'85',SCORECHAIN_API_KEY:'scorechain-fixture'});
     if (business) {
       await assert.rejects(accountInvoices(app,owner,'live-tron',input));
       process.env.SURF_BUSINESS_PILOT_ENABLED='true';
@@ -387,14 +383,17 @@ module.exports=async function testIntake(app) {
     row=await store.findOne({where:order});
     assert.equal(row.paymentState,'received');assert.equal(row.txId,inboxId);assert.equal(row.paidAt,null);
     assert.equal(row.amlStatus,'queued');
-    assert.equal(row.scorechainMinimum,business ? 85 : null);
+    assert.equal(row.amlProvider,'scorechain');
+    assert.equal(row.scorechainMinimum,85);
+    if (hasLedger) await assert.rejects(app.db.connection('surf_live_tron_deposits').where({id:row.id})
+      .update({scorechain_minimum:null}), /surf_izipay_scorechain_v1/);
     assert.equal(scored.length,0);
-    if (business) process.env.SCORECHAIN_MODE='off'; // Only NEW invoices lose the requirement.
+    process.env.SCORECHAIN_MIN_SCORE='95'; // Changing policy cannot mutate an existing invoice.
     assert.equal(Date.parse(row.nextCheckAt)-Date.parse(row.receivedAt),300000);
-    assert.equal(screeningStatus().threshold,60);
+    assert.equal(screeningStatus().threshold,null);
     assert.doesNotMatch(JSON.stringify(screeningStatus()),/example-key|accessId|ACCESS_KEY/);
     await reconcileLiveDeposits(app);
-    assert.equal(paidChecks,0);
+    assert.equal(scored.length,0);
     await assert.rejects(accountInvoices(app,owner,'activate',order),/Invalid reference/);
     assert.equal((await liveSales(app,1)).paidCents,0);
     const tick=async()=>{
@@ -404,14 +403,6 @@ module.exports=async function testIntake(app) {
       assert.equal(screeningStatus().failed,false);
       return store.findOne({where:order});
     };
-    row=await tick();
-    assert.equal(row.amlStatus,'pending');
-    if (business) {
-      assert.equal(row.amlDetails.scorechain.minimum,85);
-      assert.deepEqual(scored,[inboxId]);
-      process.env.SCORECHAIN_MODE='required';
-    }
-    assert.equal(row.amlDetails.uid,'12345');
     const pending=await accountInvoices(app,owner,'view',order);
     assert.equal(pending.state,'aml_pending');
     assert.doesNotMatch(JSON.stringify(pending),/amlDetails|riskscore|example-key|amlStatus|scorechain/i);
@@ -419,7 +410,10 @@ module.exports=async function testIntake(app) {
     assert.equal(broadcasts,0);
     row=await tick();
     assert.equal(row.amlStatus,'clear');
-    assert.deepEqual(scored,business ? [inboxId] : []);
+    assert.deepEqual(scored,[inboxId]);
+    assert.equal(row.amlDetails.scorechain.minimum,85);
+    assert.equal(row.amlDetails.uid,undefined);
+    process.env.SCORECHAIN_MIN_SCORE='85';
     if (business) {
       const {amlCleared} = require('../dist/src/finance/amlbot');
       assert.ok(amlCleared(row));
@@ -432,8 +426,7 @@ module.exports=async function testIntake(app) {
     delete process.env.SURF_LIVE_SCHEDULER;
     delete process.env.AMLBOT_ENABLED;
     console.log('PASS: standalone Strapi AML cron, missing credentials and concurrent ticks');
-    assert.equal(paidChecks,1);
-    assert.equal(polls,1);
+    assert.equal(scored.length,1);
     assert.equal((await accountInvoices(app,owner,'view',order)).state,'treasury_pending');
     assert.equal((await liveSales(app,1)).paidCents,0);
     assert.equal(postCount,0);
@@ -720,6 +713,8 @@ module.exports=async function testIntake(app) {
         }
         if (business) {
           const checked=await store.findOne({where:topupOrder});
+          assert.equal(checked.amlProvider,'scorechain');
+          assert.equal(checked.amlDetails.uid,undefined);
           assert.equal(checked.amlDetails.scorechain.txId,incoming);
           assert.equal(scored.filter(hash=>hash===incoming).length,1);
           console.log('PASS: Scorechain commercial contract fixture for purchase and funding, no duplicate submission');
@@ -825,7 +820,7 @@ module.exports=async function testIntake(app) {
       'SURF_PAID_IZIPAY_TOPUP_ENABLED','SURF_IZIPAY_MAX_TOPUP_CENTS','SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS']) delete process.env[key];
     delete process.env.SURF_LIVE_SCHEDULER;
     for (const key of ['ENABLED','ACCESS_ID','ACCESS_KEY','REVIEW_PERCENT']) delete process.env['AMLBOT_'+key];
-    if (business) for (const key of ['MODE','API_KEY','MIN_SCORE']) delete process.env['SCORECHAIN_'+key];
+    for (const key of ['MODE','API_KEY','MIN_SCORE']) delete process.env['SCORECHAIN_'+key];
     global.fetch=original;delete process.env.TATUM_API_KEY;
     await storeSettings.delete({key:'wallet-v1'});
     await users.delete({where:{id:recipient.id}});

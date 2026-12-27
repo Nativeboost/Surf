@@ -58,6 +58,10 @@ function publicFlags(result) {
     const catalogFlags = ["dualInvitation","flexListed","businessListed","invitedActive","invitedOther"]
     if (!result?.cmsUnavailable && catalogFlags.some(field => Object.hasOwn(result ?? {}, field)))
       fields.push(...catalogFlags)
+    const checkoutFlags = ["scorechainConfigured","scorechainTronFull","issueConfigured",
+      "businessFundingConfigured","businessQuoteAvailable"]
+    if (!result?.cmsUnavailable && checkoutFlags.some(field => Object.hasOwn(result ?? {}, field)))
+      fields.push(...checkoutFlags)
     if (!result || !fields.every(field => typeof result[field] === "boolean")) throw Error()
     return Object.fromEntries(fields.map(field => [field,result[field]]))
 }

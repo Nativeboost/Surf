@@ -157,9 +157,9 @@ export async function createLiveDeposit(
     const now = Date.now();
     // Freeze the obligation on both paid order types, independently of provider responses.
     const policy = scorechainPolicy();
-    if (policy.state === 'incomplete') throw new errors.ValidationError('Paid card checkout unavailable.');
+    if (policy.state !== 'required') throw new errors.ValidationError('Paid card checkout unavailable.');
     const created = await store.create({data:{
-      scorechainMinimum: policy.minimum,
+      amlProvider: 'scorechain', scorechainMinimum: policy.minimum,
       ...(business ? { surfSubsidyCents: Math.max(0, load ? load.issuerCents - load.customerCents : feeLimit - pilotIssueCents) } : {}),
       documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,
       receivingAccount:first.address,treasuryAddress:destination,customerRef:buyer.subject,customerEmail:buyer.email,

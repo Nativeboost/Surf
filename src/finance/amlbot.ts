@@ -40,12 +40,21 @@ type Decision = {
   txId?:string; address?:string; transferIndex?:number; units?:string;
 };
 export type ScreenedPayment = {
+  // Absent on older invoices, including those enrolled in both checks.
+  amlProvider?:string | null;
   scorechainMinimum?:number | null;
   amlStatus?:string | null; amlDetails?:Decision | null; txId?:string;
   address?:string; transferIndex?:number; receivedUnits?:string;
 };
 
 export function amlCleared(row:ScreenedPayment) {
+  if (row.amlProvider != null) {
+    const details = row.amlDetails;
+    return row.amlProvider === 'scorechain' && row.amlStatus === 'clear' &&
+      row.scorechainMinimum != null && !!details && !details.reason && !details.uid &&
+      scorechainPassed(row, row.scorechainMinimum, details.scorechain);
+  }
+  // A legacy order must still have its original AMLBot decision, even with a valid Scorechain result.
   if (row.scorechainMinimum != null || row.amlDetails?.scorechain) {
     if (row.scorechainMinimum == null ||
         !scorechainPassed(row, row.scorechainMinimum, row.amlDetails?.scorechain)) return false;
@@ -109,15 +118,16 @@ export async function screenDeposit(app:Core.Strapi,row:Order) {
   if (!['queued','checking','pending'].includes(row.amlStatus || '')) return;
   const store = app.db.query(deposits);
   const where = {id:row.id,paymentState:'received',txId:row.txId,address:row.address,
+    amlProvider:row.amlProvider ?? {$null:true},scorechainMinimum:row.scorechainMinimum ?? {$null:true},
     transferIndex:row.transferIndex,receivedUnits:row.receivedUnits};
   const now = Date.now();
-  const config = amlConfig();
+  const config = row.amlProvider == null ? amlConfig() : null;
   const uid = row.amlDetails?.uid;
   const attempts = (row.amlDetails?.attempts ?? 0) + 1;
   const status = row.amlStatus;
   const lease = new Date(now + 2 * minute);
   const claim = await store.updateMany({
-    where:{...where,scorechainMinimum:row.scorechainMinimum ?? {$null:true},amlStatus:status,nextCheckAt:{$lte:new Date(now)}},
+    where:{...where,amlStatus:status,nextCheckAt:{$lte:new Date(now)}},
     data:{amlStatus:'checking',nextCheckAt:lease},
   });
   if (!claim.count) return;
@@ -126,6 +136,18 @@ export async function screenDeposit(app:Core.Strapi,row:Order) {
   let scorechain = row.amlDetails?.scorechain;
   if (status === 'checking' && !uid) {
     decision = {status:'review',details:{reason:'interrupted'}};
+  } else if (row.amlProvider != null) {
+    // Only a fresh, leased receipt can spend a credit. Never retry an uncertain submission
+    // or substitute another provider when the pinned policy cannot be satisfied.
+    if (row.amlProvider !== 'scorechain' || minimum == null || status !== 'queued' ||
+        row.amlDetails != null || attempts !== 1) {
+      decision = {status:'review',details:{reason:'scorechain_invalid_state'}};
+    } else {
+      scorechain = await scoreIncoming(row, minimum);
+      decision = scorechainPassed(row, minimum, scorechain)
+        ? {status:'clear',details:{}}
+        : {status:'review',details:{reason:'scorechain_' + (scorechain.reason ?? 'invalid_response')}};
+    }
   } else if (!config || attempts > 15) {
     decision = {status:'review',details:{uid,reason:!config ? 'configuration' : 'timeout'}};
   } else {

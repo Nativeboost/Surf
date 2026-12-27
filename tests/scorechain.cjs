@@ -61,6 +61,58 @@ test('Scorechain sends only the transaction request and ties clearance to the ex
   assert.equal(fetch.mock.callCount(),1);
 });
 
+function screeningStore(row) {
+  const events=[];
+  const app={db:{transaction:fn=>fn({}),query:()=>({
+    updateMany:async({where,data})=>{
+      if(where.amlStatus!==row.amlStatus) return {count:0};
+      Object.assign(row,data);return {count:1};
+    },
+    findOne:async()=>row,create:async({data})=>events.push(data),
+  })}};
+  return {app,events};
+}
+
+test('new receipts clear with one pinned Scorechain proof and never call AMLBot',async t=>{
+  env(t);
+  process.env.SCORECHAIN_MODE='off'; // Existing orders retain the original requirement.
+  const row={...receipt,amlProvider:'scorechain'};
+  const {app,events}=screeningStore(row);
+  const send=t.mock.method(global,'fetch',async()=>Response.json(analysis(row.txId)));
+  const snapshot={...row};
+  await Promise.all([screenDeposit(app,snapshot),screenDeposit(app,snapshot)]);
+  await screenDeposit(app,{...row});
+  assert.deepEqual(send.mock.calls.map(c=>c.arguments[0]),[endpoint]);
+  assert.equal(events.length,1);
+  assert.equal(amlCleared(row),true);
+  assert.equal(row.amlDetails.uid,undefined);
+  for(const change of [{amlProvider:null},{amlProvider:'unknown'},{amlStatus:'review'},
+    {scorechainMinimum:null},{scorechainMinimum:84},{transferIndex:2},{receivedUnits:'6000000'},
+    {amlDetails:{...row.amlDetails,reason:'review'}},{amlDetails:{...row.amlDetails,scorechain:undefined}}])
+    assert.equal(amlCleared({...row,...change}),false);
+});
+
+test('legacy dual checks retain both decisions and reuse the original Scorechain result on recheck',async t=>{
+  env(t);
+  const row={...receipt};
+  const {app}=screeningStore(row);
+  const send=t.mock.method(global,'fetch',async url=>{
+    if(url===endpoint) return Response.json(analysis(row.txId));
+    return Response.json({result:true,data:{uid:'12345',tx:row.txId,address:row.address,
+      asset:'TRX',flow:'advanced',direction:'deposit',amount:5000000,riskscore:0.15,signals:{sanctions:0},
+      tokenDetails:{code:'USDT',precision:6,issuer:request(row.txId).coin},
+      status:url.endsWith('/recheck/')?'success':'pending'}});
+  });
+  await screenDeposit(app,{...row});
+  assert.equal(row.amlStatus,'pending');
+  assert.equal(amlCleared(row),false);
+  await screenDeposit(app,{...row});
+  assert.equal(amlCleared(row),true);
+  assert.deepEqual(send.mock.calls.map(c=>c.arguments[0]),[endpoint,
+    'https://extrnlapiendpoint.silencatech.com/','https://extrnlapiendpoint.silencatech.com/recheck/']);
+  assert.equal(amlCleared({...row,amlDetails:{...row.amlDetails,uid:undefined}}),false);
+});
+
 for (const [name,change] of [
   ['risk indicator',(_d,r)=>{r.risks=[{setting:{}}]}],
   ['sanction even with high score',(_d,r)=>{r.details[0].type='Sanction list'}],
@@ -87,15 +139,8 @@ for (const [name,change] of [
   ['interrupted'],['key lost'],['lost proof on recheck'],
 ]) test('Scorechain holds paid receipt on '+name,async t=>{
   env(t);
-  const row={...receipt};
-  const events=[];
-  const app={db:{transaction:fn=>fn({}),query:()=>({
-    updateMany:async({where,data})=>{
-      if(where.amlStatus!==row.amlStatus) return {count:0};
-      Object.assign(row,data);return {count:1};
-    },
-    findOne:async()=>row,create:async({data})=>events.push(data),
-  })}};
+  const row={...receipt,amlProvider:name==='lost proof on recheck' ? null : 'scorechain'};
+  const {app,events}=screeningStore(row);
   if (name==='interrupted') row.amlStatus='checking';
   if (name==='key lost') delete process.env.SCORECHAIN_API_KEY;
   if (name==='lost proof on recheck') {row.amlStatus='pending';row.amlDetails={uid:'accepted'};}

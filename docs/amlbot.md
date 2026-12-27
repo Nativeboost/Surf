@@ -1,8 +1,9 @@
-# AMLBot screening for Surf Card
+# Surf Card · Legacy AMLBot receipts
 
-This integration covers real USDT TRC-20 payments for card purchases in the
-TRON mainnet pilot. It excludes simulated funding, Nile, card merchant
-authorizations, gifts, and existing settled purchases. The default is off.
+For new IZIPAY orders use [Scorechain](scorechain-live.md) alone. This page applies
+only to existing payments enrolled with AMLBot before the switch. Retain the
+original provider and threshold until those receipts are reconciled. A legacy
+invoice with a pinned Scorechain minimum still needs both decisions.
 
 ## Configure the Strapi Worker
 
@@ -22,8 +23,8 @@ chain, direction, mode, API ID and signature. It contains no customer profile.
 3. Deploy the Worker and Strapi container together. Verify database backup,
    schema sync and admin access. Configure bindings on the deployed version
    and ensure the container restarts with them. Set `AMLBOT_ENABLED=true`
-   only for the intended pilot. Missing required settings with this flag
-   enabled stop the creation of new mainnet invoices.
+   for legacy reconciliation when previously enabled. These settings
+   cannot open new IZIPAY invoices.
 4. Verify one authorized pilot transaction in the Strapi live sales timeline.
    Check that the advanced response identifies TRX, the same transaction and
    receiving address, the USDT contract, six decimals and raw token amount.
@@ -90,5 +91,5 @@ flow. Avoid rolling back to pre-screening code while holds exist.
 
 Run `npm run build`, `node --test tests/finance-check.cjs`,
 `node tests/customer-checkout.cjs` and `npm run check --prefix cloudflare`.
-The checkout tests use isolated local data, mock Tatum and AMLBot responses
+The checkout tests use isolated local data, mock Tatum and Scorechain responses
 and disposable signing keys.

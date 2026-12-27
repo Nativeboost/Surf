@@ -17,7 +17,8 @@ export function scheduleLiveDeposits(app: Core.Strapi) {
     surfLiveDeposits: {
       options: { rule: '*/2 * * * *' },
       async task() {
-        if (running || !process.env.TATUM_API_KEY?.trim() || !amlConfig()) return;
+        if (running || !process.env.TATUM_API_KEY?.trim() ||
+            (scorechainPolicy().state !== 'required' && !amlConfig())) return;
         running = true;
         try {
           await reconcileLiveDeposits(app);
@@ -41,7 +42,7 @@ export function screeningStatus() {
     scorechain: scorechainPolicy(),
     local: localScheduler(),
     tatumConfigured: Boolean(process.env.TATUM_API_KEY?.trim()),
-    required: requiresAml(),
+    required: scorechainPolicy().state === 'required' || requiresAml(),
     threshold: config?.threshold ?? null,
     lastCompletedAt, failed,
   };

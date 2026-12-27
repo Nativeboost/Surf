@@ -50,7 +50,9 @@ node tests/customer-checkout.cjs --container-postgres --business-pilot
 
 The fixture checks the old constraint upgrade, wrong identity, provider cost, insufficient liquidity, pending issuer orders, invoice replay, concurrent processing, issue reconciliation, fee rounding, final ledger balance, Wallet setup, acknowledgement after reload, repeated variable top-ups, subsidy reconciliation, daily budget exhaustion and reversible test visibility. It also checks a mismatch of the issuer reference with matching card suffix. Real provider acceptance and production notification delivery require separate evidence.
 
-For the separate commercial transaction check, see [Scorechain for incoming USDT](scorechain-live.md). Approval and rollout are independent of the Business pilot switches.
+[Scorechain](scorechain-live.md) is mandatory for new IZIPAY invoices. A disabled or incomplete policy keeps both purchase and funding closed. The Business and issuer switches remain independent.
+
+The signed, one-time readiness check returns only booleans. `scorechainConfigured` confirms that the current container parsed a required policy. `scorechainTronFull` checks chain coverage through a single GET when a key is present. Neither confirms scoring credits. `issueConfigured` and `businessFundingConfigured` describe local settings. `businessQuoteAvailable` compares the current read-only Business offer with 5 USDT. These flags do not establish write permission or submit a payment. Treat missing flags as an older or unverified release.
 
 ## Read-only check of the earlier issuer connection
 
