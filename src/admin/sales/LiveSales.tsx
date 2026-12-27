@@ -3,6 +3,9 @@ import { useFetchClient } from '@strapi/strapi/admin';
 
 const labels:Record<string,string>={take:'Взято в работу',release:'Возвращено в очередь',opened:'Счёт создан',expired:'Срок истёк',accepted:'Платёж принят',review:'На сверке',
   aml_queued:'В очереди на проверку AML',aml_pending:'Проверка AMLBot',aml_review:'Нужна проверка AML',aml_clear:'Проверка AML пройдена',
+  tatum_sender_hold:'Проверка адреса отправителя в Tatum остановила обработку',
+  tatum_sender_flagged:'Tatum обнаружил адрес отправителя в списке риска',
+  tatum_sender_unavailable:'Не удалось подтвердить результат проверки адреса отправителя в Tatum',
   approved:'Переплата согласована',waiting_gas:'Ожидание ресурсов',signed:'Перевод подписан',attempt:'Попытка отправки',
   rpc_error:'Ошибка запроса к сети',signature_expired:'Подпись просрочена',collection_review:'Сбор на сверке',
   collected:'Казначейство получило перевод',test_activation:'Тестовая карта активирована'};
@@ -139,7 +142,7 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
             {r.amlDetails?.uid && <small>UID {r.amlDetails.uid}</small>}
           </div>}
           {r.creditUnits && <div>Долг клиенту {units(r.creditUnits)} USDT<br/><small>{r.reviewedBy} · {r.reviewedAt}</small></div>}
-          {r.paymentReviewReason && <small>{r.paymentReviewReason}</small>}
+          {r.paymentReviewReason && <small>{labels[r.paymentReviewReason] || r.paymentReviewReason}</small>}
           {r.additionalPaymentReview && <div>Дополнительное поступление требует сверки</div>}
           {!['paid_izipay','izipay_topup'].includes(r.checkoutKind ?? '') && r.paymentState==='review' && !r.sweepState && !r.creditUnits && r.txId && r.receivedUnits &&
             BigInt(r.receivedUnits)>BigInt(r.totalCents)*10000n &&

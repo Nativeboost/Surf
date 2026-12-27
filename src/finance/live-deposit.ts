@@ -12,7 +12,8 @@ import { errors } from '@strapi/utils';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Buyer } from '../customer/invoice';
 import { deriveTronAddress } from './tron-public-address';
-import { checkMainnetReader, mainnetTransfers, transferHistory } from './tron-mainnet';
+import { checkMainnetReader, checkTatumSender, mainnetTransfers, transferHistory } from './tron-mainnet';
+import { addressHex } from './nile';
 import { reconcileTreasury } from './tron-collection';
 import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
@@ -207,6 +208,10 @@ interface PendingDeposit {
   amlStatus?:string;
   amlProvider?:string | null;
   checkoutKind?:string;
+  productSlug?:string;
+  customerRef?:string;
+  customerEmail?:string;
+  treasuryAddress?:string;
   reference: string;
   id:number; address:string; paymentState:string; totalCents:number;
   openedAt:string; expiresAt:string;
@@ -250,6 +255,18 @@ async function prepareAddress(app: Core.Strapi, row: PendingDeposit) {
   }});
 }
 
+// Use only the sender decoded from the confirmed token event. A change to
+// the invitation must not silently exempt an outstanding Business order.
+async function businessSenderCheck(row: PendingDeposit, from: string) {
+  if (row.checkoutKind !== paidCheckout || row.productSlug !== businessProduct ||
+      row.totalCents !== pilotIssueCents) return;
+  if (!row.customerRef || row.customerRef !== process.env.SURF_BUSINESS_PILOT_SUBJECT ||
+      !row.customerEmail || row.customerEmail !== process.env.SURF_BUSINESS_PILOT_EMAIL?.trim().toLowerCase() ||
+      !row.treasuryAddress || from === addressHex(row.address) || from === addressHex(row.treasuryAddress))
+    return 'unavailable';
+  return checkTatumSender(from);
+}
+
 export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
   if (!process.env.TATUM_API_KEY) return;
   if (row.paymentState==='allocating') return prepareAddress(app,row);
@@ -275,16 +292,24 @@ export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
   const reason = overflow ? 'incomplete_history' : transfers.length !== 1 ? 'multiple_transfers' :
     first.at > expires || row.paymentState === 'expired' ? 'late_transfer' :
     first.units < BigInt(row.totalCents)*10000n ? 'underpayment' : 'overpayment';
-  // Manual receipts remain on hold; only the signed review endpoint can advance them.
-  const queue = exact && row.amlProvider === manualProvider ? {amlStatus:'pending',nextCheckAt:null} :
+  // Only the worker holding the invoice lease can make the billable call.
+  const senderCheck = exact ? await businessSenderCheck(row,first.from) : undefined;
+  const hold = senderCheck === 'flagged' || senderCheck === 'unavailable';
+  // A negative list match still requires the invoice's original signed or automated review.
+  const queue = hold ? {amlStatus:'review',nextCheckAt:null} :
+    exact && row.amlProvider === manualProvider ? {amlStatus:'pending',nextCheckAt:null} :
     exact ? amlQueue({amlStatus:isPaid ? 'required' : row.amlStatus},first.at) : {};
+  const event = hold ? 'tatum_sender_hold' : exact ? ('amlStatus' in queue ? 'aml_queued' : 'accepted') : 'review';
   try {
-    await transition(app,row.id,exact ? ('amlStatus' in queue ? 'aml_queued' : 'accepted') : 'review',{where,data:{
-      paymentState:exact?'received':'review',issuerState:'not_requested',
-      paymentReviewReason:exact?null:reason,txId:first?.id,transferIndex:first?.index,receivedUnits:first?.units.toString(),
-      receivedAt:exact?new Date(first.at):null,sweepState:exact?'waiting':null,nextCheckAt:exact?new Date():null,...queue,
+    await transition(app,row.id,event,{where,data:{
+      paymentState:exact && !hold?'received':'review',issuerState:'not_requested',
+      paymentReviewReason:hold?'tatum_sender_'+senderCheck:exact?null:reason,
+      txId:first?.id,transferIndex:first?.index,receivedUnits:first?.units.toString(),
+      receivedAt:exact?new Date(first.at):null,sweepState:hold?'review':exact?'waiting':null,
+      nextCheckAt:exact?new Date():null,...queue,
       ...(isPaid && exact ? {paymentAuditAt:new Date(now+60*minute)} : {}),
-    }},{overflow,transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))},
+    }},{overflow,...(senderCheck ? {tatumSender:senderCheck} : {}),
+      transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))},
     isPaid && exact ? {reference:row.reference,kind:'deposit',id:first.id,index:first.index} : undefined);
   } catch (error) {
     if (!(error instanceof TransferAlreadyAllocated)) throw error;
@@ -339,7 +364,8 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
   const showAddress = state === 'awaiting' && hasManagedIntake(row.checkoutKind);
   return {reference,mode:'tron_mainnet',state,totalCents:row.totalCents,productName:row.productName,
     ...(row.checkoutKind === paidTopUp ? { purpose:'topup', cardReference:row.topupCardReference, creditCents:row.topupCreditCents } : {}),
-    quantity:1,network:'TRON',asset:'USDT',expiresAt:row.expiresAt,reviewReason:row.paymentReviewReason,
+    quantity:1,network:'TRON',asset:'USDT',expiresAt:row.expiresAt,
+    reviewReason:row.paymentReviewReason?.startsWith('tatum_sender_') ? 'payment_review' : row.paymentReviewReason,
     address:showAddress?row.address:null,qr:showAddress?invoiceQr(row.address):undefined};
 }
 

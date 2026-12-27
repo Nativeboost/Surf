@@ -12,7 +12,11 @@ Existing request references remain in the Strapi case store for **Risk & Complia
 
 Surf derives a unique TRON address for each invoice from the configured receiving account. The server checks address history through Tatum before showing the address and its QR. Reloads keep the same invoice. After expiry, the customer must use a new invoice. Never send funds to the treasury address shown in operations.
 
-Tatum's [address check](https://docs.tatum.io/reference/checkmalicousaddress) costs one API credit. It searches address lists, including OFAC. A clean result only means the submitted address was absent from those lists. The [coverage guide](https://docs.tatum.io/docs/fraud-detection-compliance) describes additional live scoring for BTC and LTC. It does not establish TRC-20 transaction risk by transaction hash, token contract and transfer direction. Never map a list lookup to a signed payer or receipt assessment.
+For the pinned 5 USDT Business purchase, the worker checks the actual sender from the confirmed USDT Transfer log with [Tatum's address API](https://docs.tatum.io/reference/checkmalicousaddress). Each address lookup costs one credit. Opening the checkout, refreshing the QR and polling an unpaid invoice make no address screening requests. The worker uses the existing mainnet key. It accepts no sender input from the customer.
+
+A list match or an inconclusive response puts the receipt on hold in Live Sales. The receipt claim and ledger entry remain attached to the order. This hold stops collection and issuance without automatic paid retries. The payment event stores the outcome without the provider payload. Investigate the original receipt before further action. Never request a second transfer.
+
+A negative match means the address was absent from Tatum's lists. The [coverage guide](https://docs.tatum.io/docs/fraud-detection-compliance) does not establish TRC-20 transaction risk by transaction hash, token contract and transfer direction. The original payer and transaction checks remain required.
 
 ## Responsibilities
 
