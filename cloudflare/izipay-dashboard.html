@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flex+ · Surf Card Sandbox</title>
+<style nonce="__NONCE__">
+:root{font:16px/1.5 system-ui,sans-serif;color:#13162a;background:#f6f7fb}
+*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid #e4e6f0}
+nav,main{max-width:980px;margin:auto;padding:18px 24px}nav{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+a{color:#4944bd;text-underline-offset:4px}nav strong{font-size:21px;color:#1b1744}
+main{padding-top:40px}h1{font-size:38px;letter-spacing:-.04em;margin:4px 0 8px}h2{font-size:21px;margin:0 0 16px}
+small,p{color:#545873}.label{margin:0;font-size:13px;font-weight:650;color:#5146b9}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:18px;margin:24px 0}
+section,.panel{background:#fff;border:1px solid #e4e6f0;border-radius:20px;padding:24px}.card{min-height:145px;background:linear-gradient(130deg,#d9e8ff,#efdeff);border-radius:16px;padding:16px;margin-bottom:16px;display:grid;align-content:space-between}
+input,select,button{font:inherit;border:1px solid #b9bbcc;border-radius:9px;padding:8px 11px}input,select{width:100%;margin:5px 0 14px}
+button{color:#fff;background:#4f43c6;border-color:#4f43c6;cursor:pointer;font-weight:600}button[disabled]{opacity:.5;cursor:default}
+.secondary{color:#4f43c6;background:#fff}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+#operations li{padding:10px 0;border-top:1px solid #e4e6f0;display:grid;gap:4px}ul{padding:0;list-style:none}code{overflow-wrap:anywhere}
+[role=alert]{color:#a2263c}.login{max-width:440px;margin:42px auto}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #5c55de;outline-offset:3px}
+.journey{background:#171a35;color:#fff}.journey p,.journey small{color:#d4dafa}
+.journey .label{color:#7fe8da}.total{font-weight:700;font-size:28px;letter-spacing:-.035em}
+#trail{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:18px 0}
+#trail div{border-top:2px solid #4e5474;padding:10px 0}#trail .done{border-color:#7fe8da}
+#trail small{display:block}.journey button{background:#89f1db;color:#12203b;border-color:transparent}
+.journey button.secondary{background:transparent;border-color:#838bb2;color:white}
+#banner{background:#fff2ba;color:#443415;border-radius:12px;padding:12px}
+@media(max-width:540px){main,nav{padding:14px}section{padding:16px}h1{font-size:30px}}
+</style>
+</head>
+<body>
+<header><nav aria-label="Dashboard"><strong>Surf Card</strong><a href="/dashboard/cards">Cards</a><a href="/dashboard/add-money">Add money</a><button type="button" class="secondary" id="logout" hidden>Sign out</button></nav></header>
+<main>
+<form id="login" class="panel login" hidden>
+  <p class="label">IZIPAY Sandbox</p><h1>Test dashboard</h1>
+  <label for="passcode">Dashboard access code</label>
+  <input id="passcode" type="password" maxlength="100" autocomplete="current-password" required>
+  <button>Sign in</button><p id="login-error" role="alert"></p>
+</form>
+<div id="dashboard" hidden>
+  <p id="banner" hidden>Offline rehearsal · Synthetic data only · No requests to Surf or IZIPAY</p>
+  <p class="label">IZIPAY Sandbox · Flex+ · Test USD</p>
+  <h1 id="page-title">Cards</h1>
+  <div class="grid">
+    <section aria-labelledby="issue-heading">
+      <h2 id="issue-heading">1. Create an order</h2>
+      <div class="card"><strong>Surf Card · Flex+</strong><small>Virtual Mastercard · Sandbox</small></div>
+      <form id="issue"><button>Order &amp; issue Flex+</button></form>
+    </section>
+    <section aria-labelledby="fund-heading">
+      <h2 id="fund-heading">2. Add money</h2>
+      <form id="fund">
+        <label for="card">Test card</label><select required id="card"></select>
+        <label for="amount">Amount in test USD</label><input id="amount" type="number" value="10" readonly>
+        <button id="fund-button" disabled>Top up test card</button>
+      </form>
+    </section>
+  </div>
+  <section class="journey" aria-labelledby="purchase-title">
+    <div class="row"><h2 id="purchase-title">3. First purchase</h2><span class="label" id="reference">Flex+</span></div>
+    <div id="trail" aria-live="polite"></div>
+    <div class="total" id="balance"></div>
+    <p id="hint" role="status"></p>
+    <div class="row">
+      <button type="button" id="buy" disabled>Simulate $1 at OpenAI</button>
+      <button type="button" class="secondary" id="export" disabled>Export issuer evidence</button>
+    </div>
+    <div id="practice" hidden>
+      <p>Optional rehearsal for the integration console. This synthetic order also simulates payment, AML and treasury. The test arithmetic is not a retail tariff.</p>
+      <button type="button" class="secondary" id="training">Download practice order · surf.flex.v1</button>
+    </div>
+  </section>
+  <p>Orders use the issuer’s sandbox balance. Customer payment, AML and treasury are outside this test.</p>
+  <section aria-labelledby="operations-heading">
+    <div class="row"><h2 id="operations-heading">Operations</h2><button class="secondary" id="refresh" type="button">Refresh</button></div>
+    <p id="status" role="status"></p><p id="error" role="alert"></p><ul id="operations"></ul>
+  </section>
+</div>
+</main>
+<script nonce="__NONCE__">
+const api = '/api/izipay-staging-dashboard';
+const sessionPath = '/dashboard/session';
+const offline = location.protocol === 'file:';
+const signedIn = offline || __SIGNED_IN__;
+const get = id => document.getElementById(id);
+const cards = get('card');
+const status = get('status');
+const message = get('error');
+let busy = false;
+let refreshing = false;
+let timer;
+let pollingUntil = Date.now() + 120000;
+let retry;
+let latest = [];
+let fresh = false;
+const issueKey = 'surf.flex.sandbox.issue';
+const simulated = [];
+if (offline) {
+  get('banner').hidden = false;
+  document.querySelectorAll('nav a').forEach(a => a.hidden = true);
+}
+function rehearse(command) {
+  const card = simulated.find(i => i.operation === 'issue' && i.cardId === command.cardId);
+  const index = simulated.length + 1;
+  if (command.op === 'issue') {
+    simulated.unshift({id:index, operation:'issue', status:'issued', order:'SB-' + index.toString(16).padStart(8,'0').toUpperCase(),
+      cardId:'card_test_demo_' + index, last4:String(1000 + index).slice(-4), event:'card.issued', eventId:'demo-' + index});
+    cards.value = '';
+  } else if (command.op === 'fund' && card && !simulated.some(i => i.cardId === card.cardId && i.operation === 'fund')) {
+    simulated.unshift({id:index, operation:'fund', status:'credited', grossCents:1000, netCents:770,
+      cardId:card.cardId, event:'topup.completed', eventId:'demo-' + index});
+  } else if (command.op === 'purchase' && card && !card.purchase &&
+      simulated.some(i => i.cardId === card.cardId && i.status === 'credited')) {
+    card.purchase = {state:'pending', cents:100, before:770, reference:'TX-0001', last4:card.last4};
+  } else if (command.op === 'verify' && card?.purchase) {
+    card.purchase.state = 'settled';
+    card.purchase.after = 670;
+  } else throw new Error('Finish the previous step.');
+  return {ok:true, status:200};
+}
+get('page-title').textContent = 'Flex+ · Order to first purchase';
+get('dashboard').hidden = !signedIn;
+get('login').hidden = signedIn;
+get('logout').hidden = !signedIn || offline;
+async function post(path, value) {
+  if (offline) return rehearse(value);
+  return fetch(path, { method:'POST', headers:{ 'Content-Type':'application/json' }, body:JSON.stringify(value) });
+}
+get('login').addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button');
+  button.disabled = true;
+  try {
+    const response = await post(sessionPath, {passcode:get('passcode').value});
+    if (response.ok) location.reload();
+    else get('login-error').textContent = 'Check the dashboard access code.';
+  } catch {
+    get('login-error').textContent = 'Unable to reach the test dashboard.';
+  } finally { button.disabled = false; }
+});
+get('logout').addEventListener('click', async () => {
+  if ((await post(sessionPath, {logout:true})).ok) location.reload();
+});
+const money = cents => (cents / 100).toFixed(2) + ' test USD';
+const labels = {issued:'Issued',credited:'Credited',failed:'Failed',pending:'Waiting for webhook',review:'Awaiting issuer confirmation'};
+function selection() {
+  const order = latest.find(i => i.order && i.cardId === cards.value && i.status === 'issued');
+  const funds = order ? latest.filter(i => i.operation === 'fund' && i.cardId === order.cardId) : [];
+  const funding = funds.length === 1 ? funds[0] : null;
+  const purchase = order?.purchase;
+  const eligible = funding?.status === 'credited' && funding.grossCents === 1000 &&
+    Number.isSafeInteger(funding.netCents) && funding.netCents >= 100;
+  return {order, funds, funding, purchase, eligible};
+}
+function draw() {
+  const {order, funds, funding, purchase:p, eligible} = selection();
+  const locked = !fresh || busy;
+  get('issue').querySelector('button').disabled = locked || latest.some(i => i.order && ['pending','review'].includes(i.status));
+  get('fund-button').disabled = locked || !order || funds.length > 0 || !!p;
+  get('reference').textContent = order?.order || 'Flex+';
+  const settled = p?.state === 'settled';
+  const hints = {
+    pending:'Waiting for the final webhook, card history and balance. Check again without a second debit.',
+    reserved:'Submission reserved. Check the existing transaction only. Do not spend again.',
+    review:'Confirmation incomplete or conflicting. Review the issuer record before continuing.',
+    declined:'Issuer declined this attempt. No automatic retry.',
+    settled: offline ? 'Rehearsal complete. These amounts are synthetic.' :
+      'Matched the signed event, purchase history and card balance.'
+  };
+  get('trail').replaceChildren(...[
+    ['Order', order?.order || 'Select or issue a card', !!order],
+    ['Card', order ? '•••• ' + (order.last4 || p?.last4 || '—') : 'Waiting', !!order],
+    ['Credited', funding?.netCents != null ? money(funding.netCents) : 'Waiting', !!eligible],
+    ['Purchase', p ? p.state : 'Not sent', settled],
+  ].map(([name,value,done]) => {
+    const step = document.createElement('div');
+    const label = document.createElement('small');
+    label.textContent = name;
+    step.append(label,document.createTextNode(value));
+    if (done) step.className = 'done';
+    return step;
+  }));
+  get('balance').textContent = p?.after != null ? 'Card balance · ' + money(p.after) : '';
+  get('hint').textContent = !fresh ? 'Refresh the sandbox before continuing.' :
+    p ? hints[p.state] : !order ? 'Start with a Flex+ order or select an issued card.' :
+    !funds.length ? 'Top up this card with 10 test USD.' : !eligible ?
+    'One confirmed $10 top-up is required. Review the operations log.' :
+    'The issuer will check the card before simulating one purchase.';
+  get('buy').disabled = locked || !eligible || settled || p?.state === 'declined';
+  get('buy').textContent = p ? 'Check purchase again' : 'Simulate $1 at OpenAI';
+  get('export').disabled = locked || !order;
+  get('practice').hidden = !offline || locked || !settled;
+}
+function render(items) {
+  latest = items;
+  fresh = true;
+  const selected = cards.value;
+  const eligible = items.filter(item => item.order && item.status === 'issued');
+  const placeholder = new Option(eligible.length ? 'Select a card' : 'Awaiting card issuance', '');
+  cards.replaceChildren(placeholder);
+  for (const card of eligible) {
+    cards.add(new Option(card.last4 ? 'Mastercard ••••' + card.last4 : 'Test card ' + card.cardId.slice(-6), card.cardId));
+  }
+  if (eligible.some(card => card.cardId === selected)) cards.value = selected;
+  else if (eligible.length === 1 || (offline && eligible.length)) cards.value = eligible[0].cardId;
+  draw();
+  const names = new Map(eligible.map(card => [card.cardId, card.last4]));
+  get('operations').replaceChildren(...items.map(item => {
+    const row = document.createElement('li');
+    const text = document.createElement('strong');
+    const card = names.get(item.cardId);
+    text.textContent = (item.order ? item.order + ' · Flex+ issuance' : item.operation === 'issue' ? 'Card issuance' : 'Top-up') +
+      (card ? ' · ••••' + card : '') + ' · ' + labels[item.status];
+    row.append(text);
+    if (item.operation === 'fund' && item.grossCents != null) {
+      const amount = document.createElement('small');
+      amount.textContent = money(item.grossCents) + (item.netCents == null ? '' : ' · Credited ' + money(item.netCents));
+      row.append(amount);
+    }
+    if (item.event) {
+      const event = document.createElement('code');
+      event.textContent = item.event + ' · ' + item.eventId;
+      row.append(event);
+    }
+    return row;
+  }));
+}
+async function refresh() {
+  clearTimeout(timer);
+  if (refreshing || busy) return;
+  refreshing = true;
+  let retryStatus;
+  try {
+    const response = offline ? {ok:true, json:async () => ({items:simulated})} : await fetch(api, {cache:'no-store'});
+    if (response.status === 401) return location.reload();
+    if (!response.ok) throw new Error('The sandbox is starting or temporarily unavailable.');
+    const {items} = await response.json();
+    render(items);
+    status.textContent = items.length ? '' : 'No sandbox operations yet.';
+    retryStatus = items.some(item => item.status === 'pending' || item.status === 'review');
+  } catch (error) {
+    fresh = false;
+    draw();
+    status.textContent = error.message;
+    retryStatus = true;
+  } finally {
+    refreshing = false;
+    if (retryStatus && !document.hidden && Date.now() < pollingUntil) timer = setTimeout(refresh, 3000);
+  }
+}
+async function submit(command) {
+  if (busy || !fresh || refreshing) return;
+  busy = true;
+  draw();
+  message.textContent = '';
+  status.textContent = offline ? 'Rehearsing…' : command.op === 'verify' ? 'Checking…' : 'Submitting to IZIPAY…';
+  const fingerprint = JSON.stringify(command);
+  try {
+    const existing = !offline && command.op === 'issue' && sessionStorage.getItem(issueKey);
+    const operationId = offline ? 'demo' : existing ||
+      (retry?.fingerprint === fingerprint ? retry.operationId : crypto.randomUUID().replaceAll('-', ''));
+    if (!offline && command.op === 'issue') sessionStorage.setItem(issueKey, operationId);
+    retry = {fingerprint, operationId};
+    const response = await post(api, {...command, operationId});
+    if (response.status === 401) return location.reload();
+    if (!response.ok) {
+      const {message: text} = await response.json().catch(() => ({}));
+      throw new Error(text || 'Unable to confirm submission. Refresh operations before retrying.');
+    }
+    if (command.op === 'issue') {
+      cards.value = '';
+      if (!offline) sessionStorage.removeItem(issueKey);
+    }
+    retry = undefined;
+    status.textContent = 'Waiting for webhook…';
+  } catch (error) { message.textContent = error.message; }
+  finally {
+    busy = false;
+    fresh = false;
+    draw();
+    pollingUntil = Date.now() + 120000;
+    await refresh();
+  }
+}
+get('refresh').addEventListener('click', () => { pollingUntil = Date.now() + 120000; void refresh(); });
+cards.addEventListener('change', draw);
+get('buy').addEventListener('click', () => {
+  const {order, purchase, eligible} = selection();
+  if (eligible && order) void submit({op:purchase ? 'verify' : 'purchase', cardId:order.cardId});
+});
+get('export').addEventListener('click', () => {
+  const {order, funding, purchase:p} = selection();
+  if (!order || !fresh) return;
+  const snapshot = {
+    version:'surf.flex.issuer.v1', environment:'sandbox', source:offline ? 'synthetic' : 'staging',
+    asOf:new Date().toISOString(), issuer:'izipay', product:'virtual-card',
+    reference:order.order, last4:order.last4 || p?.last4 || null, issuance:order.status,
+    funding:funding ? {status:funding.status, grossCents:funding.grossCents, creditedCents:funding.netCents ?? null} : null,
+    purchase:p ? {state:p.state, reference:p.reference, cents:p.cents, before:p.before, after:p.after ?? null} : null,
+  };
+  download(snapshot, 'flex-' + snapshot.source + '-' + order.order + '.json');
+});
+function download(snapshot, filename) {
+  const a = document.createElement('a');
+  a.download = filename;
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)], {type:'application/json'}));
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// Never fill missing customer-side evidence on a connected or imported order.
+get('training').addEventListener('click', () => {
+  const {order, purchase, eligible} = selection();
+  if (!offline || !eligible || purchase?.state !== 'settled') return;
+  const id = order.order.slice(3);
+  const snapshot = {
+    version:'surf.flex.v1', environment:'sandbox', network:'TRON', asset:'USDT',
+    issuer:'izipay', product:'virtual-card', asOf:new Date().toISOString(),
+    orders:[{
+      reference:order.order, customerRef:'CU-' + id, totalCents:1000,
+      paymentRef:'TX-A' + id, receivedUnits:'10000000', amlStatus:'clear',
+      treasuryRef:'TR-A' + id, issuerRef:'IZ-' + id, issuerState:'issued',
+      cardRef:'CA-' + id, last4:order.last4, verifiedBalanceCents:purchase.after,
+      firstPurchase:{outcome:'settled', cents:100},
+      funding:{grossCents:1000, retailBps:2300, creditedCents:770,
+        requestRef:'FN-' + id, receiptRef:'RC-' + id, paymentRef:'TX-B' + id,
+        treasuryRef:'TR-B' + id, amlStatus:'clear', held:true},
+    }],
+  };
+  download(snapshot,'PRACTICE-ONLY-flex-' + id + '.json');
+});
+get('issue').addEventListener('submit', event => { event.preventDefault(); void submit({op:'issue', product:'virtual-card'}); });
+get('fund').addEventListener('submit', event => {
+  event.preventDefault();
+  void submit({op:'fund', cardId:cards.value, grossCents:Math.round(Number(get('amount').value) * 100)});
+});
+if (signedIn) { draw(); void refresh(); }
+</script>
+</body>
+</html>

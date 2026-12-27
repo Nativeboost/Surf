@@ -279,6 +279,52 @@ export function izipay(
     },
   };
   if (sandbox && scope === 'admin') {
+    adapter.checkTestAccount = async () => {
+      requireValue((await call('balance')).sandbox === true);
+    };
+    // Use the list projection. Never fetch PAN, expiry or CVC for this flow.
+    // Fail closed beyond the first page rather than infer missing history.
+    adapter.testStatement = async (cardId) => {
+      requireValue(/^card_test_[A-Za-z0-9_-]+$/.test(identifier(cardId)));
+      const data = await call('cards/' + cardId + '/transactions?limit=50&offset=0');
+      requireValue(data.card_id === cardId && Array.isArray(data.transactions) &&
+        data.transactions.length < 50);
+      if (data.pagination != null) {
+        const page = record(data.pagination);
+        requireValue(page.has_more !== true &&
+          (page.total == null || page.total === data.transactions.length));
+      }
+      const purchases = data.transactions.map(record)
+        .filter(tx => text(tx.type).toLowerCase() === 'purchase')
+        .map(tx => ({
+          id: identifier(tx.id), status: text(tx.status).toUpperCase(),
+          amount: number(tx.amount), currency: text(tx.currency),
+          debit: tx.is_credit === false, merchant: text(tx.merchant),
+        }));
+      const list = await call('cards?status=issued&page=1&limit=100');
+      requireValue(Array.isArray(list.cards) && list.cards.length <= 100);
+      const matches = list.cards.map(record).filter(card => card.card_id === cardId);
+      requireValue(matches.length === 1);
+      const card = matches[0];
+      requireValue(card.issue_status === 'issued' && card.is_frozen === false &&
+        /^\d{4}$/.test(text(card.last4)));
+      return { last4: text(card.last4), balanceCents: cents(card.balance), purchases };
+    };
+    adapter.firstTestPurchase = async (cardId) => {
+      requireValue(/^card_test_[A-Za-z0-9_-]+$/.test(identifier(cardId)));
+      await adapter.checkTestAccount!();
+      const data = await call('sandbox/transaction', {
+        card_id: cardId, amount: 1, merchant: 'OpenAI',
+      });
+      requireValue(data.sandbox === true &&
+        (data.card_id === undefined || data.card_id === cardId) &&
+        (data.status === 'success' || data.status === 'failed') &&
+        cents(data.amount) === 100 && data.merchant === 'OpenAI');
+      return {
+        id: identifier(data.transaction_id), status: data.status,
+        balanceCents: cents(data.balance),
+      };
+    };
     adapter.validateTestConfig = () => {
       apiKey();
     };

@@ -1,4 +1,4 @@
-import template from './izipay-dashboard.txt';
+import template from './izipay-dashboard.html';
 
 export const dashboardAPI = '/api/izipay-staging-dashboard';
 const sessionName = '__Host-surf-izipay-stage';

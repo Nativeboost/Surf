@@ -112,7 +112,11 @@ export function izipayTestNotice(...args: Delivery): Notice | null {
     cardId: identifier(data.card_id),
     created,
     ...(kind === 'transaction'
-      ? { transactionId: identifier(data.transaction_id) }
+      ? {
+          transactionId: identifier(data.transaction_id),
+          ...(data.is_final === true && data.type === 'purchase' &&
+            data.is_credit === false && { finalPurchaseDebit: true }),
+        }
       : {}),
     ...(transferId === undefined ? {} : { transferId }),
     ...(type === 'topup.completed' && typeof netUsd === 'number' &&

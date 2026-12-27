@@ -140,6 +140,18 @@ export interface IssuerAdapter {
     transferId: string,
   ): Promise<Extract<Receipt, { op: 'fund' }>>;
   // Only available for explicitly configured test accounts.
+  // Installed only for the IZIPAY sandbox administrator.
+  checkTestAccount?(): Promise<void>;
+  testStatement?(cardId: string): Promise<{
+    last4: string;
+    balanceCents: number;
+    purchases: { id: string; status: string; amount: number; currency: string; debit: boolean; merchant: string }[];
+  }>;
+  firstTestPurchase?(cardId: string): Promise<{
+    id: string;
+    status: 'success' | 'failed';
+    balanceCents: number;
+  }>;
   validateTestConfig?(): void;
   submitTest?(command: Command, idempotencyKey: string): Promise<Receipt>;
 }
