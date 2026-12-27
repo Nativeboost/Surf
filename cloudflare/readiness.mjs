@@ -58,6 +58,8 @@ function publicFlags(result) {
     const catalogFlags = ["dualInvitation","flexListed","businessListed","invitedActive","invitedOther"]
     if (!result?.cmsUnavailable && catalogFlags.some(field => Object.hasOwn(result ?? {}, field)))
       fields.push(...catalogFlags)
+    if (!result?.cmsUnavailable && Object.hasOwn(result ?? {}, "mailRoute"))
+      fields.push("mailRoute","mailVerified")
     const checkoutFlags = ["scorechainConfigured","scorechainTronFull","issueConfigured",
       "businessFundingConfigured","businessQuoteAvailable"]
     if (!result?.cmsUnavailable && checkoutFlags.some(field => Object.hasOwn(result ?? {}, field)))

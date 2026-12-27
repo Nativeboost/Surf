@@ -57,7 +57,7 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   await route(ctx,assert.fail);
   assert.equal(calls.filter(c => c.url.includes('/cards?')).length,1);
   assert.deepEqual(ctx.body, { balanceRead:true, cardListRead:true, priorLinked:true, noIssuerDuplicate:true,
-    scorechainConfigured:false,scorechainTronFull:false,issueConfigured:false,
+    mailRoute:false,mailVerified:false,scorechainConfigured:false,scorechainTronFull:false,issueConfigured:false,
     businessFundingConfigured:false,businessQuoteAvailable:false,
     dualInvitation:false,flexListed:true,businessListed:true,invitedActive:false,invitedOther:false,
     noLocalOrders:true, invitation:true, termsMatch:true, issueFunds:true, issueQuota:true, ledgerSchema:true, receiving:false });

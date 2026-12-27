@@ -1,3 +1,4 @@
+import { cardMailReady } from '../customer/pilot-mail';
 import { relayLiveNotices } from './activation-receipt';
 import { amlQueue, screenDeposit } from './amlbot';
 import { scorechainPolicy } from './scorechain';
@@ -43,7 +44,7 @@ export async function paidFlexPrice(app: Core.Strapi, buyer: Buyer) {
   const config = paidCheckoutConfig();
   if (!config || !await receivingConfig(app)) return null;
   if (app.db.dialect.client === 'postgres' && !await assertLedgerReady(app).then(() => true, () => false)) return null;
-  if (liveOnly(buyer) && (!process.env.SURF_CARD_SMTP_URL?.trim() || !process.env.SURF_CARD_MAIL_FROM?.trim() ||
+  if (liveOnly(buyer) && (!await cardMailReady(buyer.email) ||
       !canOfferLiveTopUp(app, buyer, flexProduct) || await alreadyIssued(app, buyer) ||
       !await izipayPaidCard(flexProduct).canIssueFirstFlex(buyer.email, config.maxFeeCents).catch(() => false))) return null;
   return (await issuePrice(app, config.maxFeeCents, flexProduct))?.product.priceUsd ?? null;
@@ -60,7 +61,7 @@ async function alreadyIssued(app: Core.Strapi, buyer: Buyer) {
 async function businessIssueOffer(app: Core.Strapi, buyer: Buyer) {
   const subsidyLimit = businessSubsidyLimit(app, buyer);
   if (subsidyLimit === null ||
-      !process.env.SURF_CARD_SMTP_URL?.trim() || !process.env.SURF_CARD_MAIL_FROM?.trim()) return null;
+      !await cardMailReady(buyer.email)) return null;
   const config = paidCheckoutConfig();
   if (!config || !await receivingConfig(app) || !canOfferLiveTopUp(app, buyer) ||
       !await assertLedgerReady(app).then(() => true, () => false)) return null;

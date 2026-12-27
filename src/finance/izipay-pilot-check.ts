@@ -1,3 +1,4 @@
+import { pilotMailRequest, pilotMailVerified } from '../customer/pilot-mail';
 import type { Core } from '@strapi/strapi';
 import { emailIdentity } from '../customer/email-code';
 import { readPilotAccount } from './issuers/izipay';
@@ -24,7 +25,7 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
   // A missing ledger grant can make a schema query throw. Preserve the other
   // read-only evidence without treating an unknown count as an empty account.
   const buyer = { email, subject };
-  const [prior, existing, orders, schema, receiving, issuer, catalog, coverage, quote] = await Promise.all([
+  const [prior, existing, orders, schema, receiving, issuer, catalog, coverage, quote, mailRoute] = await Promise.all([
     local.findMany({ where: { last4, state:'issued' }, limit:2, select:['cardId','reference','frozen','ownerSubject'] }).catch(() => null),
     local.count({ where: { ownerSubject:subject } }).catch(() => null),
     app.db.query('api::live-deposit.live-deposit').count({
@@ -45,6 +46,7 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
     // but neither probe creates an invoice, submits a risk analysis or debits an account.
     scorechainCoverage(),
     businessPilotPrice(app, buyer).catch(() => null),
+    pilotMailRequest(email, {kind:'check'}),
   ]);
   const old = prior?.length === 1 ? prior[0] : null;
   const card = issuer.prior?.length === 1 ? issuer.prior[0] : null;
@@ -68,6 +70,7 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
     ledgerSchema:schema?.rows[0]?.present === true, receiving,
     scorechainConfigured:scorechainPolicy().state === 'required',
     scorechainTronFull:coverage === 'full',
+    mailRoute, mailVerified:mailRoute && pilotMailVerified(email),
     issueConfigured:!!paidCheckoutConfig(),
     businessFundingConfigured:canOfferLiveTopUp(app, buyer, businessProduct),
     businessQuoteAvailable:quote === pilotIssueCents / 100,

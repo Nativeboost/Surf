@@ -74,3 +74,34 @@ An operator may register the paid subscription without exporting the pilot key o
 2. For an authorized installation, configure a persistent Worker secret `SURF_IZIPAY_HOOK_STORAGE_KEY` containing 32 fresh random bytes encoded as 64 lowercase hex characters. Keep it separate from the API credentials. Never overwrite this key or delete the cms Durable Object. The DO stores the one-time signing secret sealed with AES-GCM. A pre-existing manually configured `IZIPAY_FLEX_WEBHOOK_SECRET` takes priority and blocks installation.
 3. Set the temporary job to `install:<new expiry>:<prior card suffix>` with a later expiry. The job rechecks registrations and never replaces an existing callback. A durable intent precedes the POST. An uncertain result requires manual reconciliation with IZIPAY. Do not clear that intent or retry a creation blindly. One graceful CMS restart can occur after successful registration so the running container can receive the secret. Use a maintenance window.
 4. Repeat inspect with a later expiry. Require `active`, `secretPresent` and `cmsVerified`. The last check uses a signed internal unsupported event, ignored before any database insert. Confirm real delivery separately. Remove the temporary job, retaining the wrapping key. If the CMS or subscription is unavailable leave checkout disabled. Rolling back to code without managed subscriptions will stop receipt of these events unless the manual binding is supplied.
+
+## Private email for card details and Apple Pay setup
+
+If an authenticated SMTP URL is configured, it remains authoritative. For the
+pinned invitation without SMTP, the CMS can use a Cloudflare Email Service
+binding. This is separate from login and IZIPAY's own wallet verification.
+Verify the notify subdomain is onboarded. The binding restricts the sender to
+`cards@notify.surf.cards`. The private handler takes the recipient exclusively
+from the invitation and accepts only fixed templates. Strapi encrypts each
+message to an internal host intercepted by the container, with a separate
+32-byte random `SURF_PILOT_MAIL_KEY` in lowercase hex stored as a Worker secret.
+No public send URL is registered. No delivery fallback occurs on an error.
+
+1. Keep payments off. Verify `mailRoute` on the signed readiness check after
+   the container has loaded the settings. It checks the private channel only
+   and cannot send an email. SMTP users should verify their transport separately.
+2. Only with explicit approval for a test message, set a short-lived Worker
+   secret `SURF_PILOT_MAIL_TEST` to the Unix expiry in seconds (within 15
+   minutes), a colon and the lowercase SHA-256 hex digest of the exact lowercase
+   invited email address. Treat this digest as private. Each expiry is claimed
+   at most once. A single fixed delivery check contains no code or payment link.
+   Check the scheduled event and remove the temporary secret. An accepted
+   message does not prove delivery. Do not retry an ambiguous result.
+3. Only after the owner confirms delivery, set `SURF_PILOT_MAIL_VERIFIED`
+   to the same private digest as a Worker secret. Verify the container
+   and Worker agree on the pinned recipient. The quote checks both at runtime.
+   Changes to the invitation require fresh confirmation. Remove the verification
+   secret and keep sales closed on a delivery problem.
+
+No mail setting enables issuance, changes issuer credentials, selects AML
+thresholds, or sets a funding budget.
