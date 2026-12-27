@@ -4,13 +4,13 @@ This is a single-use workflow for one previously pinned invitation, one Business
 
 ## Customer checkout
 
-The Business payment screen offers USDT on TRON mainnet. Selecting it never creates a request or invoice. The Pay button requires a live quote from the signed-in portfolio. Checkout refreshes pending offers while visible and when returning to the tab. Only a confirmed, unexpired invoice in the awaiting state can show its individual receiving address and QR code.
+The Business payment screen preselects USDT on TRON mainnet. It shows the signed-in customer's review status and reference when available. Only an explicit request submits a case to a staffed queue. The Pay button requires a live quote. Status refreshes cannot create an invoice or submit a request. An open order links back to its original invoice.
 
-Existing request references remain in the Strapi case store for **Risk & Compliance → Business**. Older clients can submit a request only while the manual policy, mandate, receiving configuration and assigned reviewer's finance access are valid. A paused request retains its reference. No request or status update can approve an account, allocate an address or issue a card.
+Existing request references remain in the Strapi case store for **Risk & Compliance → Business**. The manual policy, mandate, receiving configuration and assigned reviewer's finance access must be valid to submit a request. A paused request retains its reference. No request or status update can approve an account, allocate an address or issue a card.
 
 ## Deposit address and Tatum
 
-Surf derives a unique TRON address for each invoice from the configured receiving account. The server checks address history through Tatum before showing the address and its QR. Reloads keep the same invoice. After expiry, the customer must use a new invoice. Never send funds to the treasury address shown in operations.
+Surf derives a unique TRON address for each invoice from the configured receiving account. After committing a new Business reservation, the server immediately checks address history through Tatum using the scheduled worker's lease. If that read fails, the worker can retry. Only an unexpired invoice in the awaiting state can show the address and QR. Reloads keep the same invoice. Never send funds to the treasury address shown in operations. Checking payment reads the stored order. The final step opens only after issuance.
 
 For the pinned 5 USDT Business purchase, the worker checks the actual sender from the confirmed USDT Transfer log with [Tatum's address API](https://docs.tatum.io/reference/checkmalicousaddress). Each address lookup costs one credit. Opening the checkout, refreshing the QR and polling an unpaid invoice make no address screening requests. The worker uses the existing mainnet key. It accepts no sender input from the customer.
 

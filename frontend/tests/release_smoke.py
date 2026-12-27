@@ -676,6 +676,8 @@ def check(browser, width, height):
     business_offer = None
     business_ref = 'live-' + 'd' * 32
     business_expiry = invoice['expiresAt']
+    business_state = 'awaiting'
+    review_requests = []
     wallet_prepared = wallet_acknowledged = False
     issued_card = False
     live_funding_ref = 'live-' + 'b' * 32
@@ -744,13 +746,18 @@ def check(browser, width, height):
             assert signed_in and request.headers['authorization'] == f'Bearer fixture-token-{rotations}'
             data = request.post_data_json
             calls.append(action)
+            if action == 'business-review':
+                assert business_offer == 'review' and not review_requests
+                assert data == dict(slug='apple-google-pay', quantity=1, quotedCents=500)
+                review_requests.append(dict(state='requested', reference='SC-123456ABCD'))
+                return reply(review_requests[0])
             if action == 'live-tron' and business_offer == 'ready':
                 assert data['slug'] == 'apple-google-pay' and data['quantity'] == 1 and data['quotedCents'] == 500
                 assert re.fullmatch(r'[a-f0-9]{32}',data['nonce'])
                 return reply(dict(reference=business_ref))
             if action == 'view' and data.get('reference') == business_ref:
                 return reply(dict(invoice,reference=business_ref,mode='tron_mainnet',productName='Business',
-                                  productSlug='apple-google-pay',totalCents=500,state='awaiting',
+                                  productSlug='apple-google-pay',totalCents=500,state=business_state,
                                   expiresAt=business_expiry,address='TEST-INVOICE-ONLY'))
             if business_offer == 'issued':
                 if action == 'card-code':
@@ -835,8 +842,11 @@ def check(browser, width, height):
                                         canTopUp=business_offer == 'issued' or wallet_acknowledged,
                                         maxTopUpCents=20000)] if business_offer in ('issued', 'dedicated') else [],
                         liveOnly=business_offer != 'uninvited',
-                        businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'older', 'delisted', 'review') else None,
-                        businessReview=dict(state='requested',reference='SC-123456ABCD') if business_offer == 'review' else None,
+                        businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'older', 'delisted', 'review', 'paused', 'resume') else None,
+                        businessReview=(dict(state='paused',reference='SC-123456ABCD') if business_offer == 'paused' else
+                            (review_requests[0] if review_requests else dict(state='available')) if business_offer == 'review' else None),
+                        livePurchases=[dict(reference=business_ref,productSlug='apple-google-pay',purpose='issue',
+                                            totalCents=500,state=business_state)] if business_offer == 'resume' else [],
                         pendingFlexPriceUsd=49.90 if business_offer == 'pending' else None,
                         paidFlexPriceUsd=49.90 if business_offer == 'ready' else None,
                         paidBusinessPriceUsd=5 if business_offer == 'ready' else None,
@@ -1501,9 +1511,9 @@ def check(browser, width, height):
             expect(page.get_by_role('heading',name='Pay with crypto')).to_be_visible()
             expect(page.get_by_text('02 Payment',exact=True)).to_be_visible()
             expect(page.get_by_text('$5.00',exact=True).filter(visible=True)).to_be_visible()
-            expect(methods.get_by_role('button')).to_have_text('Pay 5.00 USDT')
-            expect(methods.get_by_role('button')).to_be_disabled()
-            expect(methods.get_by_role('status')).to_contain_text('temporarily unavailable')
+            expect(methods.get_by_role('button',name='Check payment status')).to_be_enabled()
+            expect(methods.get_by_role('status')).to_contain_text('No payment is due')
+            expect(methods.get_by_role('button',name='Pay 5.00 USDT')).to_have_count(0)
             expect(page.get_by_role('button',name='Retry checkout')).to_have_count(0)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
             page.goto(origin + '/dashboard/cards?buy=virtual-card&quantity=1')
@@ -1532,25 +1542,34 @@ def check(browser, width, height):
     page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
     rail = methods.get_by_role('radio',name=re.compile('USDT.*TRON mainnet'))
     pay = methods.get_by_role('button',name='Pay 5.00 USDT')
-    expect(rail).to_be_enabled()
-    expect(pay).to_be_disabled()
-    expect(page.get_by_text(re.compile('Request review|Review requested|Check status|SC-123456ABCD'))).to_have_count(0)
-    rail.check()
     expect(rail).to_be_checked()
-    expect(methods.get_by_role('status')).to_contain_text('temporarily unavailable')
-    expect(pay).to_be_disabled()
+    expect(pay).to_have_count(0)
+    methods.get_by_role('button',name='Request review').click()
+    expect(methods.get_by_role('status')).to_contain_text('SC-123456ABCD')
+    business_offer = 'paused'
+    page.reload()
+    expect(methods.get_by_role('status')).to_contain_text('SC-123456ABCD')
+    expect(methods.get_by_role('status')).to_contain_text('review is paused')
+    expect(methods.get_by_role('button',name='Request review')).to_have_count(0)
+    expect(pay).to_have_count(0)
     expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
     business_offer = 'ready'
-    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    methods.get_by_role('button',name='Check payment status').click()
     expect(pay).to_be_enabled()
-    assert calls.count('live-tron') == before and 'business-review' not in calls
+    expect(methods.get_by_text('Request SC-123456ABCD')).to_have_count(0)
+    assert calls.count('live-tron') == before and len(review_requests) == 1
     pay.click()
     expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
     if width < 768:
         assert page.get_by_alt_text('Invoice QR').bounding_box()['width'] >= 144
     expect(page.get_by_text('TEST-INVOICE-ONLY',exact=True)).to_be_visible()
     expect(page.get_by_role('button',name='Copy',exact=True)).to_be_enabled()
+    business_offer = 'resume'
+    page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
+    expect(pay).to_have_count(0)
+    methods.get_by_role('link',name='Resume payment').click()
+    expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
     page.reload()
     expect(page.get_by_text('TEST-INVOICE-ONLY',exact=True)).to_be_visible()
     business_expiry = '2000-01-01T00:00:00Z'
@@ -1558,7 +1577,17 @@ def check(browser, width, height):
     expect(page.get_by_text('Checking final blocks',exact=True)).to_be_visible()
     expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
     expect(page.get_by_text('TEST-INVOICE-ONLY',exact=True)).to_have_count(0)
-    assert calls.count('live-tron') == before + 1 and 'business-review' not in calls
+    for business_state in ['aml_pending', 'issuer_pending', 'issued']:
+        page.get_by_role('button',name='Check payment',exact=True).click()
+        expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+        if business_state != 'issued':
+            expect(page.locator('[aria-current="step"]')).to_have_text('02 Payment')
+            expect(page.get_by_role('status')).to_contain_text('Verifying payment' if business_state == 'aml_pending' else 'Waiting for card issuance')
+    expect(page.locator('[aria-current="step"]')).to_have_text('03 Done')
+    expect(page.get_by_role('heading',name='Your Business card is ready')).to_be_visible()
+    expect(page.get_by_role('link',name='Set up Apple Pay in Cards')).to_have_attribute('href','/dashboard/cards')
+    expect(page.get_by_role('button',name='Check payment')).to_have_count(0)
+    assert calls.count('live-tron') == before + 1 and calls.count('business-review') == 1
     # Recheck only the portfolio on this page. An invitation alone must
     # not offer a charge, even when the store omits the Business product.
     business_offer = 'uninvited'
