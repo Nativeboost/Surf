@@ -513,14 +513,8 @@ module.exports=async function testIntake(app) {
     }
     assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].last4,'1234');
     assert.equal((await accountInvoices(app,other,'portfolio',{})).liveCards.length,0);
-    const setup={reference:order.reference,prepareWallet:true};
-    assert.equal(await accountInvoices(app,other,'card-code',setup),null);
-    if (business) {
-      assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].canPrepareWallet,true);
+    async function setupWalletAfterFunding(setup) {
       const beforeWallet = {cardReference:order.reference,grossCents:load.gross};
-      assert.equal(await accountInvoices(app,owner,'wallet-acknowledge',order),null);
-      assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].canTopUp,false);
-      await assert.rejects(accountInvoices(app,owner,'live-fund-quote',beforeWallet));
       const mail=require('../dist/src/customer/card-detail-mail');
       const saved=mail.sendCardDetailCode;
       const codes=new Map();
@@ -544,12 +538,10 @@ module.exports=async function testIntake(app) {
         await assert.rejects(accountInvoices(app,owner,'card-details',verify));
         assert.equal(walletRequests,1);
         assert.equal(await accountInvoices(app,other,'wallet-acknowledge',order),null);
-        // Wallet acknowledgement is required even if funding is already enabled.
-        process.env.SURF_PAID_IZIPAY_TOPUP_ENABLED='true';
-        await assert.rejects(accountInvoices(app,owner,'live-fund-quote',beforeWallet));
+        assert.equal((await accountInvoices(app,owner,'live-fund-quote',beforeWallet)).creditCents,load.credit);
         const armed=(await accountInvoices(app,owner,'portfolio',{})).liveCards[0];
         assert.equal(armed.walletPrepared,true);
-        assert.equal(armed.canTopUp,false);
+        assert.equal(armed.canTopUp,true);
         delete process.env.SURF_PAID_IZIPAY_TOPUP_ENABLED;
         for (let i=0;i<2;i++) assert.deepEqual(await accountInvoices(app,owner,'wallet-acknowledge',order),{acknowledged:true});
         const acknowledged=(await accountInvoices(app,owner,'portfolio',{})).liveCards[0];
@@ -559,10 +551,29 @@ module.exports=async function testIntake(app) {
         process.env.SURF_PAID_IZIPAY_TOPUP_ENABLED='true';
         assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].canTopUp,true);
         console.log('PASS: pinned Business issuance and Wallet work independently of live funding');
-        assert.equal(topupPosts,0);
+        assert.equal(topupPosts,1);
         assert.equal(balanceDebits,1);
         console.log('PASS: owner-verified IZIPAY wallet preparation, separate email challenge, one signed POST and no debit');
       } finally { mail.sendCardDetailCode=saved; }
+    }
+    const setup={reference:order.reference,prepareWallet:true};
+    assert.equal(await accountInvoices(app,other,'card-code',setup),null);
+    if (business) {
+      assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].canPrepareWallet,true);
+      const beforeWallet = {cardReference:order.reference,grossCents:load.gross};
+      assert.equal(await accountInvoices(app,owner,'wallet-acknowledge',order),null);
+      assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].canTopUp,false);
+      await assert.rejects(accountInvoices(app,owner,'live-fund-quote',beforeWallet));
+      process.env.SURF_PAID_IZIPAY_TOPUP_ENABLED='true';
+      const active=(await accountInvoices(app,owner,'portfolio',{})).liveCards[0];
+      assert.equal(active.walletRequiredForTopUp,false);
+      assert.equal(active.walletPrepared,false);
+      assert.equal(active.walletAcknowledged,false);
+      assert.equal(active.canTopUp,true);
+      await store.update({where:order,data:{issuerStatus:'frozen'}});
+      assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].canTopUp,false);
+      await assert.rejects(accountInvoices(app,owner,'live-fund-quote',beforeWallet));
+      await store.update({where:order,data:{issuerStatus:'active'}});
     } else {
       assert.equal(await accountInvoices(app,owner,'card-code',setup),null);
       assert.equal(walletRequests,0);
@@ -710,7 +721,14 @@ module.exports=async function testIntake(app) {
         SURF_PAID_PILOT_EMAIL:business?other.email:owner.email, SURF_PAID_IZIPAY_TOPUP_ENABLED:'true',
         SURF_IZIPAY_MAX_TOPUP_CENTS:business?'20000':'2500', SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS:business?'50000':'4000',
       });
-      if (business) pinKey();
+      if (business) {
+        // A dedicated pair retains the original Wallet requirement.
+        const dedicated=(await accountInvoices(app,owner,'portfolio',{})).liveCards[0];
+        assert.equal(dedicated.walletRequiredForTopUp,true);
+        assert.equal(dedicated.canTopUp,false);
+        await assert.rejects(accountInvoices(app,owner,'live-fund-quote',{cardReference:order.reference,grossCents:load.gross}));
+        pinKey();
+      }
       const topups = require('../dist/src/finance/live-card-topup');
       const args = {cardReference:order.reference,grossCents:load.gross};
       if (business) {
@@ -784,6 +802,11 @@ module.exports=async function testIntake(app) {
         assert.equal(portfolio.businessInvitation,null);
         assert.equal(portfolio.liveCards.length,1);
         assert.equal(portfolio.livePurchases.find(p => p.purpose === 'topup').creditCents,load.credit);
+        assert.equal(walletRequests,0);
+        assert.equal(portfolio.liveCards[0].walletPrepared,false);
+        assert.equal(portfolio.liveCards[0].walletAcknowledged,false);
+        console.log('PASS: pinned active Business credited before any Wallet request');
+        await setupWalletAfterFunding(setup);
         const firstTopUp=topupOrder.reference;
         assert.equal((await store.findOne({where:topupOrder})).surfSubsidyCents,114);
         let expectedBalance=load.credit;

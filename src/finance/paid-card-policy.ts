@@ -17,6 +17,13 @@ export const pilotIssueCents = 500;
 export const businessRetailBps = 350;
 export const minTopUpCents = 500;
 
+// The pinned Business owner can fund an active card independently of
+// device enrolment. Dedicated issuer credentials keep the original order.
+export function businessWalletRequired(buyer: Buyer) {
+  return paidKeySource() !== 'IZIPAY_FLEX_PILOT' ||
+    !paidKeyAllows(businessProduct, buyer.subject, buyer.email);
+}
+
 // The opt-in requires both verified Business identifiers. The existing daily
 // budgets still apply to the full debit, including Surf's contribution.
 export function businessSubsidyLimit(app: Core.Strapi, buyer: Buyer) {

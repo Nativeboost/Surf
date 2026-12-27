@@ -160,7 +160,9 @@ function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLi
     card.canPrepareWallet && !card.walletAcknowledged && !challenge && h('div',{className:styles.walletSetup},
       !walletUntil && h('p',null,prepared || card.walletPrepared
         ? 'Confirm once your card appears in Apple Wallet.'
-        : 'Add your card to Apple Wallet before your first top-up.'),
+        : card.walletRequiredForTopUp && !card.canTopUp
+          ? 'Add your card to Apple Wallet before your first top-up.'
+          : 'Set up Apple Pay whenever you’re ready.'),
       (prepared || card.walletPrepared) && h('button',{type:'button',className:styles.walletConfirm,
         disabled:busy,onClick:acknowledge},'I’ve added this card to Apple Wallet')),
     card.providerMode === 'simulation' && h('p',null,card.origin === 'gift' ? 'Gift · Test card' : 'Test card', ' · Demo details only'),
@@ -684,7 +686,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const cards=account.cards;
     const card = query.has('fund') ? cards.find(c=>cardKey(c)===query.get('fund')) : cards.length===1 ? cards[0] : null;
     if (!card) {
-      const needsWallet = account.liveCards?.some(item=>item.canPrepareWallet && !item.walletAcknowledged);
+      const needsWallet = account.liveCards?.some(item=>item.canPrepareWallet && item.walletRequiredForTopUp && !item.walletAcknowledged);
       const message = needsWallet ? 'Add your card to Apple Wallet and confirm in Cards first.' : cards.length ? 'Choose a card to top up.' : account.liveCards?.length ? 'Top-ups are not available for these cards yet.' : 'Choose a card before adding money.';
       const choices = cards.length
         ? h('ul',{className:F.choices,'aria-label':'Choose a card to top up'},cards.map(c => fundingCard(c)))
