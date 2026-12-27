@@ -14,8 +14,9 @@ import { checkMainnetReader, mainnetTransfers, transferHistory } from './tron-ma
 import { reconcileTreasury } from './tron-collection';
 import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
+import { businessKeyStatus } from './issuers/paid-key';
 import { izipayPaidCard } from './issuers/izipay';
-import { businessProduct, liveOnly, orderReference, pilotIssueCents, businessSubsidyLimit, businessRetailBps, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp } from './paid-card-policy';
+import { businessProduct, liveOnly, orderReference, pilotIssueCents, businessSubsidyLimit, businessRetailBps, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp, topUpLimits } from './paid-card-policy';
 import { reconcilePaidCards } from './paid-card-issuance';
 import { assertLedgerReady } from './customer-ledger';
 import { listTopUpTariffs } from './top-up-settings';
@@ -63,7 +64,11 @@ async function businessIssueOffer(app: Core.Strapi, buyer: Buyer) {
   if (subsidyLimit === null ||
       !await cardMailReady(buyer.email)) return null;
   const config = paidCheckoutConfig();
-  if (!config || !await receivingConfig(app) || !canOfferLiveTopUp(app, buyer) ||
+  // Only the pinned Business invitation can stage issuance before opening
+  // funding. Keep the approved limits and tariff mandatory even in this case.
+  const fundingReady = businessKeyStatus().businessKeyBound
+    ? !!topUpLimits() : canOfferLiveTopUp(app, buyer);
+  if (!config || !fundingReady || !await receivingConfig(app) ||
       !await assertLedgerReady(app).then(() => true, () => false)) return null;
   if (await alreadyIssued(app, buyer)) return null;
   // No top-up amount is chosen or reserved at purchase. Funding gets its own quote.

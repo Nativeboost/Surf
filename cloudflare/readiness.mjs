@@ -64,6 +64,9 @@ function publicFlags(result) {
       fields.push("keyMaskMatches","keyOwnerMatches","businessKeyBound","issuerHookLoaded","issueCapsReady")
     if (!result?.cmsUnavailable && Object.hasOwn(result ?? {}, "topUpLimitsReady"))
       fields.push("businessEnabled","topUpLimitsReady")
+    const receivingFlags = ["tronReaderReady","tronHistoryReady","ledgerEnabled","businessPilotOn"]
+    if (!result?.cmsUnavailable && receivingFlags.some(field => Object.hasOwn(result ?? {}, field)))
+      fields.push(...receivingFlags)
     const checkoutFlags = ["scorechainConfigured","scorechainTronFull","issueConfigured",
       "businessFundingConfigured","businessQuoteAvailable"]
     if (!result?.cmsUnavailable && checkoutFlags.some(field => Object.hasOwn(result ?? {}, field)))

@@ -85,6 +85,11 @@ test('the scheduled invocation emits a filtered RPC result, never a raw error or
   const staged = {...pinned,mailRoute:true,mailVerified:true,businessEnabled:true,topUpLimitsReady:true}
   await reportPilot(async()=>({...staged,recipient:'redact'}),log)
   assert.deepEqual(JSON.parse(messages.at(-1).slice('Surf issuer readiness '.length)),staged)
+  const readers = {...staged,tronReaderReady:true,tronHistoryReady:false,ledgerEnabled:true,businessPilotOn:false}
+  await reportPilot(async()=>({...readers,treasury:'private',ids:['redact']}),log)
+  assert.deepEqual(JSON.parse(messages.at(-1).slice('Surf issuer readiness '.length)),readers)
+  await reportPilot(async()=>({...readers,tronHistoryReady:'private'}),log)
+  assert.deepEqual(JSON.parse(messages.at(-1).slice('Surf issuer readiness '.length)),{unavailable:true})
   await reportPilot(async()=>({...staged,topUpLimitsReady:'secret'}),log)
   assert.deepEqual(JSON.parse(messages.at(-1).slice('Surf issuer readiness '.length)),{unavailable:true})
   await reportPilot(async()=>({...pinned,keyMaskMatches:'secret'}),log)
