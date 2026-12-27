@@ -674,6 +674,7 @@ def check(browser, width, height):
     paid_order_state = None
     paid_checkout = False
     business_offer = None
+    review_requests = []
     wallet_prepared = wallet_acknowledged = False
     issued_card = False
     live_funding_ref = 'live-' + 'b' * 32
@@ -742,6 +743,11 @@ def check(browser, width, height):
             assert signed_in and request.headers['authorization'] == f'Bearer fixture-token-{rotations}'
             data = request.post_data_json
             calls.append(action)
+            if action == 'business-review':
+                assert business_offer == 'review'
+                assert data == dict(slug='apple-google-pay',quantity=1,quotedCents=500)
+                review_requests.append(dict(state='requested',reference='SC-123456ABCD'))
+                return reply(review_requests[-1])
             if business_offer == 'issued':
                 if action == 'card-code':
                     assert data == dict(reference=live_ref, prepareWallet=True)
@@ -825,7 +831,8 @@ def check(browser, width, height):
                                         canTopUp=business_offer == 'issued' or wallet_acknowledged,
                                         maxTopUpCents=20000)] if business_offer in ('issued', 'dedicated') else [],
                         liveOnly=business_offer != 'uninvited',
-                        businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'older', 'delisted') else None,
+                        businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'older', 'delisted', 'review') else None,
+                        businessReview=(review_requests[-1] if review_requests else dict(state='available')) if business_offer == 'review' else None,
                         pendingFlexPriceUsd=49.90 if business_offer == 'pending' else None,
                         paidFlexPriceUsd=49.90 if business_offer == 'ready' else None,
                         paidBusinessPriceUsd=5 if business_offer == 'ready' else None,
@@ -1516,6 +1523,26 @@ def check(browser, width, height):
                 expect(page.get_by_role('heading',name='Checkout unavailable')).to_be_visible()
             expect(methods).to_have_count(0)
         expect(page.get_by_text(re.compile('Simulation|Testnet|Nile',re.I)).filter(visible=True)).to_have_count(0)
+    business_offer = 'review'
+    before = calls.count('live-tron')
+    page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
+    review = page.get_by_role('region',name='Business review')
+    expect(review).to_contain_text('5.00 USDT')
+    expect(review).to_contain_text('TRON mainnet')
+    expect(review.get_by_role('button',name='Request review')).to_be_enabled()
+    expect(methods).to_have_count(0)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    review.get_by_role('button',name='Request review').click()
+    expect(review).to_contain_text('SC-123456ABCD')
+    page.reload()
+    expect(review).to_contain_text('Review requested')
+    expect(review.get_by_role('button',name='Request review')).to_have_count(0)
+    expect(review.get_by_role('button',name='Check status')).to_be_enabled()
+    business_offer = 'ready'
+    review.get_by_role('button',name='Check status').click()
+    expect(methods.get_by_role('button')).to_be_enabled()
+    expect(methods.get_by_role('button')).to_contain_text('5.00 USDT')
+    assert len(review_requests) == 1 and calls.count('live-tron') == before
     # Recheck only the portfolio on this page. An invitation alone must
     # not offer a charge, even when the store omits the Business product.
     business_offer = 'uninvited'

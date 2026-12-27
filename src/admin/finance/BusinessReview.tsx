@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {useFetchClient} from '@strapi/strapi/admin';
 
 const labels = {
@@ -11,7 +11,7 @@ const labels = {
   transfer_verified:'Заключение по переводу принято. Статус выпуска смотрите в Live Sales.',
   hold:'Проверка остановлена. Передайте дело ответственному за AML.',
 };
-type Review = {state:keyof typeof labels; scope?:string; subject?:string; facts?:Record<string,unknown>};
+type Review = {request?:{reference:string;requestedAt:string}; state:keyof typeof labels; scope?:string; subject?:string; facts?:Record<string,unknown>};
 const path = '/surf-finance/business-review';
 
 export function BusinessReview() {
@@ -34,11 +34,13 @@ export function BusinessReview() {
       set(response.data);
     } catch {set(undefined);fail(true);} finally {wait(false);}
   }
+  useEffect(()=>{void read();},[]);
   return <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,
     display:'grid',gap:14,marginBottom:20,overflowWrap:'anywhere'}}>
     <h2>Business · 5 USDT · Ручная проверка</h2>
     <p>Один выпуск на основной сети TRON. Пополнения проверяются отдельно.</p>
-    <button type="button" disabled={busy} onClick={()=>read()}
+    {data?.request && <strong>Заявка {data.request.reference} · {new Date(data.request.requestedAt).toLocaleString('ru-RU')}</strong>}
+    <button type="button"  disabled={busy} onClick={()=>read()}
       style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
       {busy ? 'Проверяем…' : 'Проверить статус'}
     </button>
