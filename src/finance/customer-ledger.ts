@@ -42,6 +42,7 @@ export async function postPaymentMovement(
   type Posting = [string, string, string, 'USDT' | 'USD', string | number, string | undefined];
   let movements: Posting[];
   switch (event) {
+    case 'tatum_sender_hold':
     case 'aml_queued':
       movements = [['deposit', 'receiving', 'customer_deposit_hold', 'USDT', usdt, transferEvidence]];
       break;

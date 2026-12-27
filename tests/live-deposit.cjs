@@ -156,6 +156,8 @@ module.exports=async function testIntake(app) {
     const isoUtc = time => new Date(time).toISOString().slice(0,19).replace('T',' ');
     const failedCardId='card_failed_fixture';
     const payer=fixture.addresses[3];
+    const addressLookups=[];
+    let addressResponse=()=>Response.json({status:'valid'});
 
     global.fetch=async(url,init)=>{
       if (url === 'https://api.scorechain.com/v1/scoringAnalysis') {
@@ -238,6 +240,10 @@ module.exports=async function testIntake(app) {
       assert.equal(new URL(url).origin,new URL(url).pathname.startsWith('/v3/') ?
         'https://api.tatum.io' : 'https://tron-mainnet.gateway.tatum.io');
       const path=new URL(url).pathname,body=init.body&&JSON.parse(init.body);
+      if (path.startsWith('/v3/security/address/')) {
+        addressLookups.push({url,method:init.method,redirect:init.redirect});
+        return addressResponse();
+      }
       if(path.endsWith('/getnowblock'))return Response.json({blockID,block_header:{raw_data:head}});
       if(path.endsWith('/trc20')) {
         const params=new URL(url).searchParams;
@@ -419,7 +425,56 @@ module.exports=async function testIntake(app) {
     assert.equal(postCount,0);
     tatumUnavailable=false;
     await store.update({where:order,data:{nextCheckAt:new Date(0)}});
-    await checkLiveDeposit(app,row);
+    assert.equal(addressLookups.length,0);
+    if (business) {
+      const rollback = new Error('rollback held fixture');
+      for (const [result,response] of [
+        ['flagged',()=>Response.json({status:'invalid',address:payer,source:'private-test-source'})],
+        ['unavailable',()=>Response.json({status:'valid',address:row.address})],
+        ['unavailable',()=>Response.json({status:'valid',sanctions:{}})],
+        ['unavailable',()=>Response.json({})],
+        ['unavailable',()=>Response.json({status:'valid'},{status:202})],
+        ['unavailable',()=>new Response('quota',{status:429})],
+        ['unavailable',()=>{throw Error('Tatum timeout');}],
+      ]) {
+        addressResponse=response;
+        await assert.rejects(app.db.transaction(async({trx})=>{
+          await checkLiveDeposit(app,row);
+          const held=await store.findOne({where:order});
+          assert.equal(held.paymentState,'review');
+          assert.equal(held.paymentReviewReason,'tatum_sender_'+result);
+          assert.equal(held.sweepState,'review');
+          assert.equal(held.amlStatus,'review');
+          assert.equal(held.issuerState,'not_requested');
+          assert.equal(held.nextCheckAt,null);
+          const customer=await accountInvoices(app,owner,'view',order);
+          assert.equal(customer.address,null);
+          assert.equal(customer.reviewReason,'payment_review');
+          assert.doesNotMatch(JSON.stringify(customer),/tatum|flagged|private-test-source/i);
+          const entries=await trx.withSchema('surf_customer_ledger').table('movements')
+            .where({order_ref:order.reference,kind:'deposit'});
+          assert.equal(entries.length,1);
+          assert.equal(entries[0].credit_account,'customer_deposit_hold');
+          const event=await app.db.query('api::payment-event.payment-event').findOne({
+            where:{reference:order.reference,eventKind:'tatum_sender_hold'},
+          });
+          assert.equal(event.details.tatumSender,result);
+          assert.ok(!JSON.stringify(event.details).includes(payer));
+          assert.ok(!JSON.stringify(event.details).includes('private-test-source'));
+          await checkLiveDeposit(app,row);
+          assert.equal(addressLookups.length,1);
+          assert.equal(broadcasts,0);
+          assert.equal(postCount,0);
+          throw rollback;
+        }),e=>e===rollback);
+        addressLookups.length=0;
+      }
+      addressResponse=()=>Response.json(manual ? {status:'valid'} : {status:'valid',address:payer});
+    }
+    await Promise.all([checkLiveDeposit(app,row),checkLiveDeposit(app,row)]);
+    assert.deepEqual(addressLookups,business ? [{
+      url:'https://api.tatum.io/v3/security/address/'+payer,method:'GET',redirect:'error',
+    }] : []);
     row=await store.findOne({where:order});
     assert.equal(row.paymentState,'received');assert.equal(row.txId,inboxId);assert.equal(row.paidAt,null);
     if (manual) {
@@ -902,6 +957,7 @@ module.exports=async function testIntake(app) {
       assert.equal(topupPosts,2);
       console.log('PASS: live top-up, verified posting, issuer balance after a purchase and timeout without a second debit');
     }
+    assert.equal(addressLookups.length,business?1:0);
     console.log('PASS: terminal issuer failure, replayed webhook and single confirmed refund');
     console.log('PASS: payment event timeline and reconciliation');
     console.log('PASS: encrypted multicoin backup, two TRON addresses, signed collection, receipt attribution, paid issuance, timeout recovery and legacy reconciliation');
