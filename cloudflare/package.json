@@ -2,7 +2,7 @@
   "name": "surf-strapi-worker",
   "private": true,
   "scripts": {
-    "check": "node --test issuer-runtime.test.cjs && wrangler deploy --config ../wrangler.jsonc --dry-run",
+    "check": "node --test issuer-runtime.test.cjs issuer-subscription.test.mjs && wrangler deploy --config ../wrangler.jsonc --dry-run",
     "deploy": "wrangler deploy --config ../wrangler.jsonc"
   },
   "dependencies": {
