@@ -39,6 +39,13 @@ export const portfolioApi = createApi({
         }
         // Older servers also return a full ledger. Keep just the dashboard fields.
         const { cards, catalog, balanceCents, lastFundingReference } = data
+        const invitation = data.liveOnly === true && data.paidBusinessPriceUsd == null &&
+          Number.isFinite(data.businessInvitation?.priceUsd) && data.businessInvitation.priceUsd > 0 &&
+          /^surf-account-[1-9]\d*$/.test(data.businessInvitation.accountRef)
+          ? { priceUsd:data.businessInvitation.priceUsd, accountRef:data.businessInvitation.accountRef } : null
+        const review = invitation?.priceUsd === 5 && data.businessReview
+        const reference = typeof review?.reference === 'string' && /^SC-[A-F0-9]{10}$/.test(review.reference)
+          ? review.reference : null
         return { data: {
           cards: cards.map(({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps}) =>
             ({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps})),
@@ -48,15 +55,15 @@ export const portfolioApi = createApi({
           liveOnly: data.liveOnly === true,
           pendingFlexPriceUsd: data.liveOnly === true && data.paidFlexPriceUsd == null &&
             Number.isFinite(data.pendingFlexPriceUsd) && data.pendingFlexPriceUsd > 0 ? data.pendingFlexPriceUsd : null,
-          businessInvitation: data.liveOnly === true && data.paidBusinessPriceUsd == null &&
-            Number.isFinite(data.businessInvitation?.priceUsd) && data.businessInvitation.priceUsd > 0 &&
-            /^surf-account-[1-9]\d*$/.test(data.businessInvitation.accountRef)
-            ? { priceUsd:data.businessInvitation.priceUsd, accountRef:data.businessInvitation.accountRef } : null,
+          businessInvitation: invitation,
+          businessReview: ['available','paused','preparing','support'].includes(review?.state) ||
+            (review?.state === 'requested' && reference)
+            ? {state:review.state, reference:['paused','requested'].includes(review.state) ? reference : null} : null,
           paidBusinessPriceUsd: data.liveOnly === true ? data.paidBusinessPriceUsd ?? null : null,
           paidFlexPriceUsd: data.paidFlexPriceUsd ?? null,
           sandboxFlexCheckout: data.sandboxFlexCheckout === true,
-          ...(Array.isArray(data.livePurchases) ? {livePurchases:data.livePurchases.map(({reference, productName, totalCents, state, purpose, openedAt, creditCents}) =>
-              ({reference, productName, totalCents, state, purpose, openedAt, creditCents})) } : {}),
+          ...(Array.isArray(data.livePurchases) ? {livePurchases:data.livePurchases.map(({reference, productName, productSlug, totalCents, state, purpose, openedAt, creditCents}) =>
+              ({reference, productName, productSlug, totalCents, state, purpose, openedAt, creditCents})) } : {}),
         } }
       }
       return { data }

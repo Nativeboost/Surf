@@ -186,7 +186,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   // Issued cards and older invoices may have only the original product name.
   function planFor(card) {
     const name = card.productName ?? card.name;
-    let slug = card.slug;
+    let slug = card.slug ?? card.productSlug;
     if (!slug && (name === 'Virtual Card' || name === 'Flex' || name === 'Flex+')) slug = 'virtual-card';
     if (!slug && name === 'Apple & Google Pay') slug = 'apple-google-pay';
     return cardOptions.find(plan => slug ? plan.slug === slug : plan.title === name) ?? {slug, title:name};
@@ -220,7 +220,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   const mounted = React.useRef(false);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [invoice, setInvoice] = React.useState(null);
-  const [paymentChoice, setPaymentChoice] = React.useState(null);
+  const refreshInvoice = React.useRef(null);
   const [actionError, setError] = React.useState('');
   const error = actionError || (portfolio?.isError && (account ? 'Could not refresh. Showing the last known balance.' : 'Could not load your account.'));
   const [busy, setBusy] = React.useState(false);
@@ -300,9 +300,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       clearTimeout(poll);
       if (!document.hidden) update();
     }
+    refreshInvoice.current = update;
     update();
     document.addEventListener('visibilitychange',visibility);
-    return () => {ac.abort(); clearTimeout(poll); document.removeEventListener('visibilitychange',visibility);};
+    return () => {refreshInvoice.current = null; ac.abort(); clearTimeout(poll); document.removeEventListener('visibilitychange',visibility);};
   }, [api, invoiceId, page, reload, onAccountChanged]);
   React.useEffect(() => {
     if (!account || !['issued','simulated_active'].includes(invoice?.state) || invoice.reference !== invoiceId ||
@@ -791,7 +792,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const receive = async mode => {
       if (pending || (mode === 'live-tron' && !paid)) return;
       const d=await submitOnce(mode,{slug:buy,quantity,...(mode==='live-tron'?{quotedCents:liveCents}:{})});
-      if (mode === 'live-tron') onAccountChanged?.();
+      if (mode === 'live-tron') {
+        if (!/^live-[0-9a-f]{32}$/.test(d?.reference)) throw new Error('Could not verify your invoice. Check your orders in Cards.');
+        onAccountChanged?.();
+      }
       go(shop+'?invoice='+encodeURIComponent(d.reference));
     };
     const simulation = {id:'simulation', asset:'USDT',network:'Simulation · No transfer',color:'#26a17b',symbol:'₮'};
@@ -808,27 +812,55 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     }
     const method=live ? mainnet : sim ? simulation : methods[0];
     const businessPayment = !invoice && buy === 'apple-google-pay' && (paid || pending);
+    const businessInvoice = live && !topupInvoice && hasWallet(invoice);
+    const issuedBusiness = businessInvoice && invoice.state === 'issued';
     let body;
     if (businessPayment) {
-      // Choosing a rail is local. Only an explicit payment with a current server
-      // quote may request a real invoice. Never use the invitation as a quote.
-      const choice = [user.id,buy,displayCents,mainnet.id].join(':');
-      const selected = paymentChoice === choice;
-      const checking = portfolio?.isFetching;
-      const unavailable = pending || portfolio?.isError;
+      // An invitation is display-only. Neither a status refresh nor a review
+      // submission can create an invoice, even if the quote becomes available.
+      const checking = !!portfolio?.isFetching;
+      const review = pending && displayCents === 500 && account.businessReview;
+      const canRequest = review?.state === 'available' && !portfolio?.isError;
+      const existing = account.livePurchases?.find(p => p.productSlug === buy && p.purpose === 'issue' &&
+        p.totalCents === displayCents && /^live-[0-9a-f]{32}$/.test(p.reference) &&
+        ['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending',
+          'issuing','issuer_review','issuer_failed','review'].includes(p.state));
+      const requestReview = async () => {
+        const result = await api('business-review',{slug:buy,quantity:1,quotedCents:displayCents});
+        if (!mounted.current) return;
+        if (managed) await checkPrices();
+        else retry();
+        if (!['paused','requested'].includes(result?.state)) throw new Error('Could not confirm your request.');
+      };
+      const status = {
+        available:'Request an account review before payment.',
+        requested:'Your request is saved. Payment opens after approval.',
+        paused:'Account review is paused. Surf Card must resume it before you can pay.',
+        preparing:'Review complete. Your payment address is not ready yet.',
+        support:'Contact support about your order before sending funds.',
+      }[review?.state] ?? 'Surf Card has not confirmed this order yet. No payment is due.';
+      const action = existing
+        ? link(existing.state === 'awaiting' ? 'Resume payment' : 'View order',shop+'?invoice='+existing.reference,C.payAction)
+        : pending || portfolio?.isError
+          ? review?.state === 'support' ? link('Contact support','/dashboard/support',C.payAction)
+            : act(checking ? 'Checking…' : canRequest ? (busy ? 'Submitting…' : 'Request review') : 'Check payment status',
+              canRequest ? requestReview : retry,C.payAction,checking)
+          : act(busy?'Creating invoice…':'Pay '+mainnet.badge,()=>receive(mainnet.id),C.payAction,checking);
       body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
         h('h2',{className:C.methodCard__title},'Choose payment method'),
-        h('label',{className:C.networkBtn+' '+C.paymentOption+(selected?' '+C['networkBtn--selected']:'')},
+        h('label',{className:C.networkBtn+' '+C.paymentOption+' '+C['networkBtn--selected']},
           h('span',{className:C.networkBtn__left},
             h('span',{className:C.coinBadge,style:{background:mainnet.color},'aria-hidden':true},mainnet.symbol),
-            h('span',null,h('span',{className:C.networkBtn__asset},mainnet.asset),
+            h('span',null,h('span',{className:C.networkBtn__asset},mainnet.badge),
               h('span',{className:C.networkBtn__net},mainnet.network))),
-          h('input',{type:'radio',name:'paymentMethod',value:mainnet.id,checked:selected,disabled:busy,
-            onChange:()=>{setPaymentChoice(choice);if (unavailable) checkPrices?.();}})),
-        act(busy?'Creating invoice…':'Pay '+mainnet.badge,()=>receive(mainnet.id),C.payAction,
-          !selected || unavailable || !!checking),
-        unavailable && h('p',{className:C.paymentNote,role:'status'},
-          checking ? 'Checking availability…' : 'Payment is temporarily unavailable.'));
+          h('input',{type:'radio',name:'paymentMethod',value:mainnet.id,checked:true,readOnly:true})),
+        existing ? h('p',{className:C.paymentNote,role:'status'},invoiceStatus(existing.state)) :
+          (pending || portfolio?.isError) && h('div',{className:C.paymentNote,role:'status'},
+            review?.reference && h('strong',null,'Request '+review.reference),
+            portfolio?.isError ? 'Could not refresh your order. Please try again.' : status,
+            !portfolio?.isError && portfolio?.fulfilledTimeStamp && h('small',null,
+              'Last checked '+new Date(portfolio.fulfilledTimeStamp).toLocaleTimeString())),
+        action);
     } else if (!invoice) body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
       h('h2',{className:C.methodCard__title},'Choose payment method'),
       h('p',{className:C.methodCard__sub},paid || pending ? planFor(product).title+' · 1 card' : 'Choose the asset and network for your invoice.'),
@@ -842,28 +874,32 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       const invoiceSlug = planFor(invoice).slug ?? account.catalog.find(p => p.name === invoice.productName)?.slug;
       const selector=area('Payment method',h('p',{className:C.methodCard__sub},'The asset and network for this invoice.'),methodTile(method,true),
         awaiting && !topupInvoice && link('← Change payment method',shop+'?'+new URLSearchParams({buy:invoiceSlug ?? '',quantity:String(units)}),C.changeMethodBtn));
-      const details=h('section',{className:C.methodCard},h('p',{className:C.invoiceAmount},currency(total)+' USDT'),
+      const details=h('section',{className:C.methodCard},issuedBusiness && h('div',{className:C.successMark,'aria-hidden':true},'✓'),
+        h('p',{className:C.invoiceAmount},currency(total)+' USDT'),
         h('p',{className:C.invoiceNet},method.network),
         awaiting && h('div',{className:C.invoiceBody},h('div',{className:C.qrPreview},h('img',{src:invoice.qr,width:112,height:112,alt:'Invoice QR'})),
           h('div',null,h('p',{className:C.addressLabel},sim?'Simulation reference':'Send to this address'),
             h('div',{className:C.addressBox},h('code',null,invoice.address),act('Copy',()=>navigator.clipboard.writeText(invoice.address),'')),
-            row('Exact amount',currency(total)+' USDT'),topupInvoice && row('Credit to card','$'+currency(invoice.creditCents)),row('Invoice expires in',Math.floor(seconds/3600)+'h '+Math.floor(seconds/60)%60+'m '+seconds%60+'s'))),
-        awaiting && h('div',{className:C.warningBox},h('strong',null,live?'USDT on TRON mainnet':sim?'Simulated payment':'TRON Nile testnet only'),
+            !businessInvoice && row('Exact amount',currency(total)+' USDT'),topupInvoice && row('Credit to card','$'+currency(invoice.creditCents)),row('Invoice expires in',Math.floor(seconds/3600)+'h '+Math.floor(seconds/60)%60+'m '+seconds%60+'s'))),
+        awaiting && businessInvoice && h('p',{className:C.transferNote},'Send exactly '+currency(total)+' USDT via TRC-20 before expiry.'),
+        awaiting && !businessInvoice && h('div',{className:C.warningBox},h('strong',null,live?'USDT on TRON mainnet':sim?'Simulated payment':'TRON Nile testnet only'),
           h('span',null,live?'Send the exact amount to this invoice address before it expires.':sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
         h('div',{className:C.waitingBar,role:'status'},state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state)),
         awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference+'paid';onAccountChanged?.();setReload(x=>x+1);},clsBtn),
-        ['issued','simulated_active'].includes(state) && link(state==='issued' && account.liveOnly && hasWallet(invoice) ? 'Set up Apple Pay in Cards' : 'View issued cards',shop,C.backBtn),
+        businessInvoice && ['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending','issuing'].includes(state) &&
+          act(busy ? 'Checking…' : 'Check payment',()=>refreshInvoice.current?.(),C.payAction),
+        ['issued','simulated_active'].includes(state) && link(issuedBusiness && account.liveOnly ? 'Set up Apple Pay in Cards' : 'View issued cards',shop,issuedBusiness ? C.payAction : C.backBtn),
         state==='topup_credited' && link('View card balance','/dashboard',C.backBtn),
         state==='paid' && link('Go to Home','/dashboard',C.backBtn));
-      body=h('div',{className:C.invoiceCol},selector,details);
+      body=h('div',{className:C.invoiceCol},!businessInvoice && selector,details);
     }
     const complete = live ? ['issued','topup_credited'].includes(invoice.state) : Boolean(invoice);
-    const step=(label,active)=>h('span',{className:active?C['steps--active']:undefined},label);
-    return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
-      h('p',{className:C.subtitle},invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : businessPayment ? 'Business · 1 card' : 'Choose the asset and network you’ll pay with.'),
+    const step=(label,active)=>h('span',{className:active?C['steps--active']:undefined,'aria-current':active?'step':undefined},label);
+    return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},issuedBusiness ? 'Your Business card is ready' : invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
+      h('p',{className:C.subtitle},issuedBusiness ? 'Payment confirmed · 1 card issued' : invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : businessPayment ? 'Business · 1 card' : 'Choose the asset and network you’ll pay with.'),
       h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!complete),' — ',step('03 Done',complete))),
-      h('div',{className:C.grid,'data-payment':!invoice && (paid || pending) || undefined},mobile && body,summary(invoice ?? product,topupInvoice ? 'Card top-up' : units+(units===1?' card':' cards'),topupInvoice ? 'Payment amount' : live || (!invoice && (paid || pending)) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && (paid || pending) ? displayCents : total),
-        pending ? null : topupInvoice ? 'The issuer credits your card after Surf verifies and receives the payment.' : live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
+      h('div',{className:C.grid,'data-payment':businessInvoice || !invoice && (paid || pending) || undefined},mobile && body,summary(invoice ?? product,topupInvoice ? 'Card top-up' : units+(units===1?' card':' cards'),topupInvoice ? 'Payment amount' : live || (!invoice && (paid || pending)) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && (paid || pending) ? displayCents : total),
+        pending || issuedBusiness ? null : topupInvoice ? 'The issuer credits your card after Surf verifies and receives the payment.' : live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
   }
   const fundingNotice = query.has('funded') && account?.lastFundingReference===query.get('funded') &&
     h('div',{className:H.receiptNotice,role:'status'},

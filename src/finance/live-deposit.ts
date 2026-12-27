@@ -144,7 +144,7 @@ export async function createLiveDeposit(
   await checkMainnetReader();
   const first = await deriveTronAddress(config.xpub,0);
   const destination = config.treasury;
-  return app.db.transaction(async ({trx}) => {
+  const reservation = await app.db.transaction(async ({trx}) => {
     if (app.db.dialect.client === 'postgres') await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
     const saved = await store.findOne({where:{reference,customerRef:buyer.subject}}) ??
       await store.findOne({where:{openOrderKey:buyer.subject}});
@@ -200,8 +200,17 @@ export async function createLiveDeposit(
       nextCheckAt:new Date(now),amlStatus:'required',paymentState:'allocating',issuerState:'not_requested',
     }});
     await recordEvent(app,created.id,'address_reserved');
-    return {reference};
+    return {reference, prepare:business && !topup ? created : null};
   });
+  // Only the creator of a new Business invoice starts a history check. Run
+  // outside the allocation lock, using the scheduler's ordinary lease. If
+  // Tatum is slow or unavailable the reservation stays private for retry.
+  if ('prepare' in reservation && reservation.prepare) {
+    await prepareAddress(app,reservation.prepare).catch(() => {
+      app.log.warn('Business address check deferred to the deposit worker.');
+    });
+  }
+  return {reference:reservation.reference};
 }
 
 interface PendingDeposit {
@@ -362,7 +371,7 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
       state = 'review';
   }
   const showAddress = state === 'awaiting' && hasManagedIntake(row.checkoutKind);
-  return {reference,mode:'tron_mainnet',state,totalCents:row.totalCents,productName:row.productName,
+  return {reference,mode:'tron_mainnet',state,totalCents:row.totalCents,productName:row.productName,productSlug:row.productSlug,
     ...(row.checkoutKind === paidTopUp ? { purpose:'topup', cardReference:row.topupCardReference, creditCents:row.topupCreditCents } : {}),
     quantity:1,network:'TRON',asset:'USDT',expiresAt:row.expiresAt,
     reviewReason:row.paymentReviewReason?.startsWith('tatum_sender_') ? 'payment_review' : row.paymentReviewReason,

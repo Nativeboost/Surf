@@ -144,6 +144,7 @@ module.exports=async function testIntake(app) {
     let inboxId='a'.repeat(64);
     let row, showIncoming=false, showOutgoing=false,wrongSender=false, treasuryTx, signed, broadcasts=0, amount=issuePrice*10000;
     let gas=true, tatumUnavailable=false;
+    let addressChecks=0, deferAddress=false;
     let postCount=0, balanceDebits=0, issuedReference;
     const issuedId = 'card_paid_fixture';
     let showIssuerCard = false, failedOrder, failAt, refundId;
@@ -249,7 +250,11 @@ module.exports=async function testIntake(app) {
         const params=new URL(url).searchParams;
         assert.equal(params.get('onlyConfirmed'),'true');
         assert.equal(params.get('contractAddress'),mainnets.TRON.tokens.USDT);
-        if(params.get('minTimestamp')==='0')return Response.json({transactions:[]});
+        if(params.get('minTimestamp')==='0'){
+          addressChecks++;
+          if (deferAddress) throw new Error('Fixture address history unavailable');
+          return Response.json({transactions:[]});
+        }
         if(tatumUnavailable)throw new Error('Fixture history timed out');
         const outbound=new URL(url).searchParams.has('onlyFrom');
         return Response.json({transactions:(outbound?showOutgoing:showIncoming)?[{type:'Transfer',
@@ -384,7 +389,11 @@ module.exports=async function testIntake(app) {
     await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quantity:2}));
     const manual = business && process.argv.includes('--manual-review')
       ? await require('./manual-business-review.cjs')(app,owner,other,input) : null;
+    const initialChecks=addressChecks;
+    deferAddress=!!manual;
     const order=await accountInvoices(app,owner,'live-tron',{...input,issuerProvider:'usdtcryptocard'});
+    assert.deepEqual(Object.keys(order),['reference']);
+    deferAddress=false;
     assert.deepEqual(await accountInvoices(app,owner,'live-tron',input),order);
     assert.deepEqual(await accountInvoices(app,owner,'live-tron',{...input,nonce:nonce()}),order);
     assert.equal(await accountInvoices(app,other,'view',order),null);
@@ -402,12 +411,17 @@ module.exports=async function testIntake(app) {
       await assert.rejects(app.db.connection('surf_live_tron_deposits')
         .where({id:row.id}).update({issuer_state:'issuing'}),/surf_paid_izipay_evidence_(check|v2|v3)/);
     assert.equal(row.address,(await derive(cfg.xpub,1)).address);assert.equal(row.treasuryAddress,treasury);
-    const allocatingInvoice=await accountInvoices(app,owner,'view',order);
-    assert.equal(allocatingInvoice.address,null);
-    assert.equal(allocatingInvoice.qr,undefined);
-    await checkLiveDeposit(app,row);
+    assert.equal(addressChecks-initialChecks,business ? 1 : 0);
+    if (!business || manual) {
+      const allocatingInvoice=await accountInvoices(app,owner,'view',order);
+      assert.equal(allocatingInvoice.address,null);
+      assert.equal(allocatingInvoice.qr,undefined);
+      if (manual) await store.update({where:order,data:{nextCheckAt:new Date(0)}});
+      await checkLiveDeposit(app,row);
+    } else assert.equal(row.paymentState,'awaiting');
     row=await store.findOne({where:order});
     const openedInvoice=await accountInvoices(app,owner,'view',order);
+    assert.equal(openedInvoice.productSlug,input.slug);
     assert.equal(openedInvoice.address,row.address);
     assert.notEqual(openedInvoice.address,treasury);
     assert.match(openedInvoice.qr,/^data:image\/svg\+xml;base64,/);
