@@ -108,7 +108,13 @@ No public send URL is registered. No delivery fallback occurs on an error.
    message does not prove delivery. Do not retry an ambiguous result.
 3. Only after the owner confirms delivery, set `SURF_PILOT_MAIL_VERIFIED`
    to the same private digest as a Worker secret. Verify the container
-   and Worker agree on the pinned recipient. The quote checks both at runtime.
+   and Worker agree on the pinned recipient. A warm container can retain its
+   old environment after a Worker secret update. If needed, roll out the
+   container using the normal release process and run a fresh signed check.
+   Require both `mailRoute` and `mailVerified`. The latter verifies both ends
+   without sending another message. Check `topUpLimitsReady` for valid configured
+   limits and `businessEnabled` for invitation eligibility. Neither flag opens
+   payments or confirms that the issuer will accept a funding request.
    Changes to the invitation require fresh confirmation. Remove the verification
    secret and keep sales closed on a delivery problem.
 

@@ -1,4 +1,4 @@
-import { pilotMailRequest, pilotMailVerified } from '../customer/pilot-mail';
+import { pilotMailRequest } from '../customer/pilot-mail';
 import type { Core } from '@strapi/strapi';
 import { emailIdentity } from '../customer/email-code';
 import { businessKeyStatus } from './issuers/paid-key';
@@ -7,7 +7,7 @@ import { receivingConfig } from './receiving-wallet';
 import { scorechainCoverage, scorechainPolicy } from './scorechain';
 import { businessPilotPrice } from './live-deposit';
 import { canOfferLiveTopUp } from './live-card-topup';
-import { paidWebhookSecret, businessInvitation, businessProduct, dualInvitation, flexProduct, paidCheckoutConfig, pilotIssueCents } from './paid-card-policy';
+import { paidWebhookSecret, pilotProduct, topUpLimits, businessInvitation, businessProduct, dualInvitation, flexProduct, paidCheckoutConfig, pilotIssueCents } from './paid-card-policy';
 import { flexRetailPrice } from './product-price';
 
 // Only an operator can stage a short-lived check in the CMS Worker. Inputs are
@@ -77,7 +77,11 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
     ledgerSchema:schema?.rows[0]?.present === true, receiving,
     scorechainConfigured:scorechainPolicy().state === 'required',
     scorechainTronFull:coverage === 'full',
-    mailRoute, mailVerified:mailRoute && pilotMailVerified(email),
+    // A warm CMS may have a different mail binding from the Worker. Check
+    // both sides with the private, non-sending handshake used at checkout.
+    mailRoute, mailVerified:mailRoute && await pilotMailRequest(email, {kind:'ready'}),
+    businessEnabled:pilotProduct(app, buyer, businessProduct) === businessProduct,
+    topUpLimitsReady:!!topUpLimits(),
     ...binding,
     issuerHookLoaded:!!paidWebhookSecret(),
     issueCapsReady:process.env.SURF_BUSINESS_SUBSIDY_MAX_CENTS === '300' &&

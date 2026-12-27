@@ -78,11 +78,15 @@ export function pilotCheckoutFor(app: Core.Strapi, buyer: Buyer) {
 }
 
 export function liveTopUpConfig(app: Core.Strapi) {
+  return ledgerEnabled(app) && process.env.SURF_PAID_IZIPAY_TOPUP_ENABLED === 'true' &&
+    paidKeySource() ? topUpLimits() : null;
+}
+
+// Validate the limits independently so a preflight can check them with payments off.
+export function topUpLimits() {
   const maxCents = Number(process.env.SURF_IZIPAY_MAX_TOPUP_CENTS);
   const dailyBudgetCents = Number(process.env.SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS);
-  return ledgerEnabled(app) && process.env.SURF_PAID_IZIPAY_TOPUP_ENABLED === 'true' &&
-    paidKeySource() &&
-    Number.isSafeInteger(maxCents) && maxCents >= 500 && maxCents <= 2147483647 &&
+  return Number.isSafeInteger(maxCents) && maxCents >= 500 && maxCents <= 2147483647 &&
     Number.isSafeInteger(dailyBudgetCents) && dailyBudgetCents >= maxCents && dailyBudgetCents <= 2147483647
     ? { maxCents, dailyBudgetCents } : null;
 }

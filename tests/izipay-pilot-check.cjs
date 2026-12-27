@@ -57,7 +57,7 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   await route(ctx,assert.fail);
   assert.equal(calls.filter(c => c.url.includes('/cards?')).length,1);
   assert.deepEqual(ctx.body, { balanceRead:true, cardListRead:true, priorLinked:true, noIssuerDuplicate:true,
-    mailRoute:false,mailVerified:false,scorechainConfigured:false,scorechainTronFull:false,issueConfigured:false,
+    mailRoute:false,mailVerified:false,businessEnabled:false,topUpLimitsReady:false,scorechainConfigured:false,scorechainTronFull:false,issueConfigured:false,
     businessFundingConfigured:false,businessQuoteAvailable:false,
     keyMaskMatches:false,keyOwnerMatches:false,businessKeyBound:false,issuerHookLoaded:false,issueCapsReady:false,
     dualInvitation:false,flexListed:true,businessListed:true,invitedActive:false,invitedOther:false,
@@ -103,4 +103,31 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
     assert.match(init.headers['X-Signature'],/^[0-9a-f]{64}$/);
   }
   assert.equal(process.env.SURF_BUSINESS_PILOT_ENABLED,'false');
+
+  // A CMS-only pin must not pass when the live Worker has not loaded it.
+  denied=false;
+  const {pilotMail}=await import('../cloudflare/pilot-mail.mjs');
+  const {randomBytes,createHash}=require('node:crypto');
+  const worker={SURF_BUSINESS_PILOT_EMAIL:process.env.SURF_BUSINESS_PILOT_EMAIL,
+    SURF_BUSINESS_PILOT_SUBJECT:process.env.SURF_BUSINESS_PILOT_SUBJECT,
+    SURF_PILOT_MAIL_KEY:randomBytes(32).toString('hex')};
+  Object.assign(process.env,worker,{SCORECHAIN_MODE:'off',SURF_IZIPAY_MAX_TOPUP_CENTS:'10000',
+    SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS:'9999',SURF_PAID_IZIPAY_TOPUP_ENABLED:'false',
+    SURF_PILOT_MAIL_VERIFIED:createHash('sha256').update(worker.SURF_BUSINESS_PILOT_EMAIL).digest('hex')});
+  worker.SURF_CARD_EMAIL={send:t.mock.fn()};
+  const remote=global.fetch;
+  global.fetch=(url,init)=>url==='http://surf-card-mail.internal/v1/code'
+    ? pilotMail(new Request(url,init),worker) : remote(url,init);
+  const stale=await pilotCheck(app,setting,now);
+  assert.equal(stale.mailRoute,true);
+  assert.equal(stale.mailVerified,false);
+  assert.equal(stale.topUpLimitsReady,false);
+  worker.SURF_PILOT_MAIL_VERIFIED=process.env.SURF_PILOT_MAIL_VERIFIED;
+  process.env.SURF_IZIPAY_DAILY_TOPUP_BUDGET_CENTS='10000';
+  const staged=await pilotCheck(app,setting,now);
+  assert.equal(staged.mailVerified,true);
+  assert.equal(staged.topUpLimitsReady,true);
+  assert.equal(staged.businessFundingConfigured,false);
+  assert.equal(staged.businessQuoteAvailable,false);
+  assert.equal(worker.SURF_CARD_EMAIL.send.mock.callCount(),0);
 });
