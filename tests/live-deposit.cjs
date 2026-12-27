@@ -376,6 +376,8 @@ module.exports=async function testIntake(app) {
     } else assert.equal(Number((await accountInvoices(app,owner,'portfolio',{})).paidFlexPriceUsd),49.90);
     await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quotedCents:100}));
     await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quantity:2}));
+    const manual = business && process.argv.includes('--manual-review')
+      ? await require('./manual-business-review.cjs')(app,owner,other,input) : null;
     const order=await accountInvoices(app,owner,'live-tron',{...input,issuerProvider:'usdtcryptocard'});
     assert.deepEqual(await accountInvoices(app,owner,'live-tron',input),order);
     assert.deepEqual(await accountInvoices(app,owner,'live-tron',{...input,nonce:nonce()}),order);
@@ -410,51 +412,57 @@ module.exports=async function testIntake(app) {
     await checkLiveDeposit(app,row);
     row=await store.findOne({where:order});
     assert.equal(row.paymentState,'received');assert.equal(row.txId,inboxId);assert.equal(row.paidAt,null);
-    assert.equal(row.amlStatus,'queued');
-    assert.equal(row.amlProvider,'scorechain');
-    assert.equal(row.scorechainMinimum,85);
-    if (hasLedger) await assert.rejects(app.db.connection('surf_live_tron_deposits').where({id:row.id})
-      .update({scorechain_minimum:null}), /surf_izipay_scorechain_v1/);
-    assert.equal(scored.length,0);
-    process.env.SCORECHAIN_MIN_SCORE='95'; // Changing policy cannot mutate an existing invoice.
-    assert.equal(Date.parse(row.nextCheckAt)-Date.parse(row.receivedAt),300000);
-    assert.equal(screeningStatus().threshold,null);
-    assert.doesNotMatch(JSON.stringify(screeningStatus()),/example-key|accessId|ACCESS_KEY/);
-    await reconcileLiveDeposits(app);
-    assert.equal(scored.length,0);
-    await assert.rejects(accountInvoices(app,owner,'activate',order),/Invalid reference/);
-    assert.equal((await liveSales(app,1)).paidCents,0);
-    const tick=async()=>{
-      await store.update({where:order,data:{nextCheckAt:new Date(0)}});
-      await Promise.all([job.job.invoke(),job.job.invoke()]);
-      assert.ok(screeningStatus().lastCompletedAt);
-      assert.equal(screeningStatus().failed,false);
-      return store.findOne({where:order});
-    };
-    const pending=await accountInvoices(app,owner,'view',order);
-    assert.equal(pending.state,'aml_pending');
-    assert.doesNotMatch(JSON.stringify(pending),/amlDetails|riskscore|example-key|amlStatus|scorechain/i);
-    await reconcileTreasury(app,row);
-    assert.equal(broadcasts,0);
-    row=await tick();
-    assert.equal(row.amlStatus,'clear');
-    assert.deepEqual(scored,[inboxId]);
-    assert.equal(row.amlDetails.scorechain.minimum,85);
-    assert.equal(row.amlDetails.uid,undefined);
-    process.env.SCORECHAIN_MIN_SCORE='85';
-    if (business) {
-      const {amlCleared} = require('../dist/src/finance/amlbot');
-      assert.ok(amlCleared(row));
-      const missing = {...row,amlDetails:{...row.amlDetails,scorechain:undefined}};
-      assert.equal(amlCleared(missing),false);
-      await reconcileTreasury(app,missing);
+    if (manual) {
+      row = await manual(row,payer);
       assert.equal(broadcasts,0);
+      assert.equal(postCount,0);
+    } else {
+      assert.equal(row.amlStatus,'queued');
+      assert.equal(row.amlProvider,'scorechain');
+      assert.equal(row.scorechainMinimum,85);
+      if (hasLedger) await assert.rejects(app.db.connection('surf_live_tron_deposits').where({id:row.id})
+        .update({scorechain_minimum:null}), /surf_izipay_aml_v2/);
+      assert.equal(scored.length,0);
+      process.env.SCORECHAIN_MIN_SCORE='95'; // Changing policy cannot mutate an existing invoice.
+      assert.equal(Date.parse(row.nextCheckAt)-Date.parse(row.receivedAt),300000);
+      assert.equal(screeningStatus().threshold,null);
+      assert.doesNotMatch(JSON.stringify(screeningStatus()),/example-key|accessId|ACCESS_KEY/);
+      await reconcileLiveDeposits(app);
+      assert.equal(scored.length,0);
+      await assert.rejects(accountInvoices(app,owner,'activate',order),/Invalid reference/);
+      assert.equal((await liveSales(app,1)).paidCents,0);
+      const tick=async()=>{
+        await store.update({where:order,data:{nextCheckAt:new Date(0)}});
+        await Promise.all([job.job.invoke(),job.job.invoke()]);
+        assert.ok(screeningStatus().lastCompletedAt);
+        assert.equal(screeningStatus().failed,false);
+        return store.findOne({where:order});
+      };
+      const pending=await accountInvoices(app,owner,'view',order);
+      assert.equal(pending.state,'aml_pending');
+      assert.doesNotMatch(JSON.stringify(pending),/amlDetails|riskscore|example-key|amlStatus|scorechain/i);
+      await reconcileTreasury(app,row);
+      assert.equal(broadcasts,0);
+      row=await tick();
+      assert.equal(row.amlStatus,'clear');
+      assert.deepEqual(scored,[inboxId]);
+      assert.equal(row.amlDetails.scorechain.minimum,85);
+      assert.equal(row.amlDetails.uid,undefined);
+      process.env.SCORECHAIN_MIN_SCORE='85';
+      if (business) {
+        const {amlCleared} = require('../dist/src/finance/amlbot');
+        assert.ok(amlCleared(row));
+        const missing = {...row,amlDetails:{...row.amlDetails,scorechain:undefined}};
+        assert.equal(amlCleared(missing),false);
+        await reconcileTreasury(app,missing);
+        assert.equal(broadcasts,0);
+      }
     }
     app.cron.remove('surfLiveDeposits');
     delete process.env.SURF_LIVE_SCHEDULER;
     delete process.env.AMLBOT_ENABLED;
     console.log('PASS: standalone Strapi AML cron, missing credentials and concurrent ticks');
-    assert.equal(scored.length,1);
+    assert.equal(scored.length,manual?0:1);
     assert.equal((await accountInvoices(app,owner,'view',order)).state,'treasury_pending');
     assert.equal((await liveSales(app,1)).paidCents,0);
     assert.equal(postCount,0);
@@ -513,6 +521,13 @@ module.exports=async function testIntake(app) {
     }
     assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].last4,'1234');
     assert.equal((await accountInvoices(app,other,'portfolio',{})).liveCards.length,0);
+    if (manual) {
+      await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,nonce:nonce()}));
+      assert.equal(scored.length,0);
+      assert.equal(balanceDebits,1);
+      console.log('PASS: signed Business review before invoice and after confirmed transfer, one mock issuer debit');
+      return;
+    }
     async function setupWalletAfterFunding(setup) {
       const beforeWallet = {cardReference:order.reference,grossCents:load.gross};
       const mail=require('../dist/src/customer/card-detail-mail');
@@ -889,6 +904,7 @@ module.exports=async function testIntake(app) {
     delete process.env.SURF_LIVE_SCHEDULER;
     for (const key of ['ENABLED','ACCESS_ID','ACCESS_KEY','REVIEW_PERCENT']) delete process.env['AMLBOT_'+key];
     for (const key of ['MODE','API_KEY','MIN_SCORE']) delete process.env['SCORECHAIN_'+key];
+    delete process.env.SURF_BUSINESS_AML_MANDATE;
     global.fetch=original;delete process.env.TATUM_API_KEY;
     await storeSettings.delete({key:'wallet-v1'});
     await users.delete({where:{id:recipient.id}});

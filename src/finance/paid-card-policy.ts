@@ -199,11 +199,29 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
     const evidence = 'surf_paid_izipay_evidence_v3';
     const topup = 'surf_izipay_topup_evidence_v2';
     const subsidy = 'surf_business_subsidy_v1';
-    const screening = 'surf_izipay_scorechain_v1';
+    const screening = 'surf_izipay_aml_v2';
     // A NULL provider belongs to the pre-cutover path. Never backfill it from today's policy.
     if (!await hasConstraint(table, screening)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
-      aml_provider IS NULL OR (
-        aml_provider = 'scorechain' AND checkout_kind IS NOT NULL
+      (aml_provider IS NULL AND (aml_details->'manual') IS NULL) OR (
+        aml_provider IS NOT DISTINCT FROM 'manual_business_v1' AND scorechain_minimum IS NULL
+        AND checkout_kind IS NOT DISTINCT FROM 'paid_izipay'
+        AND product_slug IS NOT DISTINCT FROM 'apple-google-pay'
+        AND total_cents IS NOT DISTINCT FROM 500 AND issuer_provider IS NOT DISTINCT FROM 'izipay'
+        AND customer_ref IS NOT NULL AND customer_email IS NOT NULL
+        AND aml_status IS NOT NULL AND aml_status IN ('required','pending','clear','review')
+        AND aml_details->'scorechain' IS NULL AND aml_details->'uid' IS NULL
+        AND aml_details->'manual'->'admission'->>'decision' IS NOT DISTINCT FROM 'pass'
+        AND aml_details->'manual'->'admission'->>'signature' IS NOT NULL
+        AND (aml_status <> 'clear' OR (
+          received_units IS NOT DISTINCT FROM '5000000' AND tx_id IS NOT NULL
+          AND transfer_index IS NOT NULL AND transfer_index >= 0 AND received_at IS NOT NULL
+          AND aml_details->'manual'->>'sender' IS NOT NULL
+          AND aml_details->'manual'->'transfer'->>'decision' IS NOT DISTINCT FROM 'pass'
+          AND aml_details->'manual'->'transfer'->>'signature' IS NOT NULL
+        ))
+      ) OR (
+        aml_details->'manual' IS NULL AND
+        aml_provider IS NOT DISTINCT FROM 'scorechain' AND checkout_kind IS NOT NULL
         AND checkout_kind IN ('paid_izipay', 'izipay_topup')
         AND issuer_provider IS NOT DISTINCT FROM 'izipay' AND aml_status IS NOT NULL
         AND scorechain_minimum IS NOT NULL AND scorechain_minimum BETWEEN 1 AND 100
@@ -214,6 +232,9 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
         ))
       )
     )`, [table, screening]);
+    // A signed payer report is single-use even across concurrent workers or a changed pin.
+    await trx.raw(`CREATE UNIQUE INDEX IF NOT EXISTS surf_single_business_review
+      ON ?? (aml_provider) WHERE aml_provider = 'manual_business_v1'`,[table]);
     if (!await hasConstraint(table, subsidy)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
       (surf_subsidy_cents IS NULL OR (
         product_slug IS NOT DISTINCT FROM 'apple-google-pay' AND issuer_provider IS NOT DISTINCT FROM 'izipay'
@@ -276,7 +297,7 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
       )
     )`, [table, topup]);
     // Only retire old checks after validating all replacements in this transaction.
-    for (const old of [previous, revised, 'surf_business_pilot_load_amount', 'surf_izipay_topup_evidence_check']) {
+    for (const old of ['surf_izipay_scorechain_v1', previous, revised, 'surf_business_pilot_load_amount', 'surf_izipay_topup_evidence_check']) {
       if (await hasConstraint(table, old)) await trx.raw('ALTER TABLE ?? DROP CONSTRAINT ??', [table, old]);
     }
     const owner = 'surf_live_transfer_claim_owned';

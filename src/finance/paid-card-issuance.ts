@@ -130,7 +130,7 @@ export async function reconcilePaidCards(app: Core.Strapi) {
       return null;
     });
     if (!row) continue;
-    const issuer = izipayPaidCard(row.productSlug);
+    const issuer = izipayPaidCard(row.productSlug,row);
     const readOnly = row.issuerState === 'issuer_review';
     const where = { id, issuerLease: row.issuerLease, issuerState: readOnly ? 'issuer_review' : 'issuing' };
     const pending = { issuerState: 'issuer_pending', issuerCheckAt: new Date(Date.now() + minute) };

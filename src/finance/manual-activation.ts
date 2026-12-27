@@ -69,7 +69,7 @@ async function receiptTotals(app:Core.Strapi) {
   return {paidCount,paidCents,receivedUnits:String(received),collectedUnits:String(collected),
     pendingUnits:String(received-collected),owedUnits:String(owed),refundedUnits:String(refunded)};
 }
-const receiptFields=['amlStatus','amlDetails','amlProvider','scorechainMinimum','reference','customerRef','address','receivedUnits','totalCents','paymentState','paidAt',
+const receiptFields=['customerEmail','productSlug','issuerProvider','openedAt','expiresAt','amlStatus','amlDetails','amlProvider','scorechainMinimum','reference','customerRef','address','receivedUnits','totalCents','paymentState','paidAt',
   'txId','treasuryTxId','sweepState','overpayment','receivedAt','transferIndex','treasuryAddress',
   'checkoutKind','issuerState','paymentReviewReason','issuerReviewReason','issuerFeeCents','refundedAt','refundTxId',
   'additionalPaymentReview','topupReceiptId','topupCreditCents','topupObservedCents'];
@@ -90,7 +90,7 @@ export async function flagPayment(app:Core.Strapi,reference:string,action:unknow
 }
 
 export async function liveSales(app:Core.Strapi,page:number,queue='all',search='',actor='') {
-  const review={$or:[{paymentState:'review'},{sweepState:'review'},{issuerState:'issuer_review'},
+  const review={$or:[{amlProvider:'manual_business_v1',amlStatus:'pending'},{paymentState:'review'},{sweepState:'review'},{issuerState:'issuer_review'},
     {issuerReviewReason:{$in:['missing_payment_evidence','topup_terms_or_liquidity']}},{additionalPaymentReview:true}]};
   const debt={$or:[{overpayment:{$notNull:true}},{issuerState:'issuer_failed',refundedAt:{$null:true}}]};
   const filters:Record<string,Record<string,unknown>>={
@@ -106,7 +106,7 @@ export async function liveSales(app:Core.Strapi,page:number,queue='all',search='
   const grants = app.db.query(activationUid);
   const [rows,count,totals] = await Promise.all([
     payments.findMany({where,orderBy:{id:'desc'},limit:20,offset:(page-1)*20,
-      select:[...receiptFields,'sweepTxId','openedAt','productName','customerEmail']}),
+      select:[...receiptFields,'sweepTxId','productName']}),
     payments.count({where}),receiptTotals(app),
   ]);
   const active = rows.length ? await grants.findMany({where:{reference:{$in:rows.map(r=>r.reference)}},select:['reference']}) : [];
@@ -119,6 +119,7 @@ export async function liveSales(app:Core.Strapi,page:number,queue='all',search='
     if (e.eventKind==='release') owners.delete(e.reference);
   }
   const refs = new Set(active.map(r=>r.reference));
-  return {rows:rows.map(({overpayment,transferIndex,treasuryAddress,...r})=>({...r,owner:owners.get(r.reference),mine:!!actor && owners.get(r.reference)===actor,history:history.filter(e=>e.reference===r.reference),creditUnits:overpayment?.creditUnits,reviewedBy:overpayment?.actor,reviewedAt:overpayment?.at,activated:refs.has(r.reference)})),
+  return {rows:rows.map(({overpayment,transferIndex,treasuryAddress,amlDetails,...r})=>({...r,
+    ...(amlDetails?.manual ? {} : {amlDetails}),owner:owners.get(r.reference),mine:!!actor && owners.get(r.reference)===actor,history:history.filter(e=>e.reference===r.reference),creditUnits:overpayment?.creditUnits,reviewedBy:overpayment?.actor,reviewedAt:overpayment?.at,activated:refs.has(r.reference)})),
     count,...totals};
 }

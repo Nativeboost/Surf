@@ -45,8 +45,9 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
   // IZIPAY rejects a repeated signature. When the quote uses the same pair,
   // avoid identical concurrent balance and card-list reads in this diagnostic.
   const pinned = binding.businessKeyBound;
-  const sharedQuote = pinned && paidCheckoutConfig() ? await businessPilotPrice(app, buyer).catch(() => null) : null;
-  if (pinned && paidCheckoutConfig()) await new Promise(resolve => setTimeout(resolve, 1050));
+  const checkQuote = pinned && (!!paidCheckoutConfig() || !!process.env.SURF_BUSINESS_AML_MANDATE);
+  const sharedQuote = checkQuote ? await businessPilotPrice(app, buyer).catch(() => null) : null;
+  if (checkQuote) await new Promise(resolve => setTimeout(resolve, 1050));
   const [prior, existing, orders, schema, receiving, issuer, catalog, coverage, quote, mailRoute] = await Promise.all([
     local.findMany({ where: { last4, state:'issued' }, limit:2, select:['cardId','reference','frozen','ownerSubject'] }).catch(() => null),
     local.count({ where: { ownerSubject:subject } }).catch(() => null),
@@ -104,7 +105,7 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
     issueCapsReady:process.env.SURF_BUSINESS_SUBSIDY_MAX_CENTS === '300' &&
       process.env.SURF_IZIPAY_MAX_ISSUE_CENTS === '800' &&
       process.env.SURF_IZIPAY_DAILY_ISSUE_BUDGET_CENTS === '800',
-    issueConfigured:!!paidCheckoutConfig(),
+    issueConfigured:!!paidCheckoutConfig() || sharedQuote === pilotIssueCents / 100,
     businessFundingConfigured:canOfferLiveTopUp(app, buyer, businessProduct),
     businessQuoteAvailable:quote === pilotIssueCents / 100,
   };

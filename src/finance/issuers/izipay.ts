@@ -1,3 +1,4 @@
+import { manualCleared, manualProvider, type ManualRow } from '../manual-aml-evidence';
 import { scorechainPolicy } from '../scorechain';
 import { paidKeySource } from './paid-key';
 import { izipayTestNotice } from './izipay-notice';
@@ -121,7 +122,7 @@ function funding(
 
 // Keys, not a base URL override, select the environment. Never forward a bearer
 // token to an alternative host or follow a provider redirect.
-function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'topup' | 'wallet') {
+function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'topup' | 'wallet', evidence?: ManualRow) {
   const source = prefix === 'IZIPAY_FLEX_ISSUE' ? paidKeySource() : prefix;
   const credential = () => {
     const token = source && process.env[source + '_KEY'];
@@ -148,7 +149,10 @@ function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'top
       requireValue(paidKeySource() === source && process.env.SURF_BUSINESS_PILOT_ENABLED === 'true');
       if (liveWrite === 'issue' || liveWrite === 'topup') {
         const flag = liveWrite === 'issue' ? 'SURF_PAID_IZIPAY_ENABLED' : 'SURF_PAID_IZIPAY_TOPUP_ENABLED';
-        requireValue(process.env[flag] === 'true' && scorechainPolicy().state === 'required');
+        const reviewed = liveWrite === 'issue' && evidence && evidence.reference === body?.client_card_ref &&
+          evidence.customerEmail === body?.cardholder_email && manualCleared(evidence);
+        requireValue(process.env[flag] === 'true' && (evidence?.amlProvider === manualProvider
+          ? !!reviewed : scorechainPolicy().state === 'required'));
       }
       if (liveWrite === 'issue') requireValue(body?.card_type === 'mastercard_applepay' &&
         body.cardholder_email === process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase());
@@ -280,9 +284,9 @@ export async function readPilotAccount(previous: string, invited: string) {
     invited:list?.get(invited) ?? null, terms };
 }
 
-export function izipayPaidCard(product: Product = 'virtual-card') {
+export function izipayPaidCard(product: Product = 'virtual-card', evidence?: ManualRow) {
   requireValue(product === 'virtual-card' || product === 'apple-google-pay');
-  const { call } = connection('IZIPAY_FLEX_ISSUE', false, 'issue');
+  const { call } = connection('IZIPAY_FLEX_ISSUE', false, 'issue', evidence);
   async function issueTerms(maxFeeCents: number) {
     const data = await call('balance');
     const terms = accountTerms(data);

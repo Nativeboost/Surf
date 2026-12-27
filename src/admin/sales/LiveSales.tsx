@@ -7,7 +7,7 @@ const labels:Record<string,string>={take:'Взято в работу',release:'�
   rpc_error:'Ошибка запроса к сети',signature_expired:'Подпись просрочена',collection_review:'Сбор на сверке',
   collected:'Казначейство получило перевод',test_activation:'Тестовая карта активирована'};
 interface Receipt {
-  scorechainMinimum?:number;
+  amlProvider?:string; scorechainMinimum?:number;
   amlStatus?:string; amlDetails?:{uid?:string;score?:number;reason?:string;threshold?:number;
     scorechain?:{id?:string;score?:number;reason?:string}};
   owner?:string; mine?:boolean; sweepTxId?:string; openedAt:string;
@@ -128,6 +128,7 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
         <td>{states[r.paymentState]} · {usdt(r.totalCents)}{r.receivedUnits && <div>Получено {units(r.receivedUnits)} USDT</div>}
           {r.amlStatus && r.amlStatus!=='required' && <div>
             {labels['aml_'+r.amlStatus] || 'Проверка выполняется'}
+            {r.amlProvider==='manual_business_v1' && <div>Ручная проверка · Risk &amp; Compliance</div>}
             {r.scorechainMinimum != null && <div>Scorechain · {
               r.amlDetails?.scorechain?.score != null ? r.amlDetails.scorechain.score + ' из 100' : 'нет оценки'
             } · минимум {r.scorechainMinimum}
