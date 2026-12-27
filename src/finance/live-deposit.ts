@@ -16,7 +16,7 @@ import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
 import { businessKeyStatus } from './issuers/paid-key';
 import { izipayPaidCard } from './issuers/izipay';
-import { businessProduct, liveOnly, orderReference, pilotIssueCents, businessSubsidyLimit, businessRetailBps, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp, topUpLimits } from './paid-card-policy';
+import { businessProduct, businessWalletRequired, liveOnly, orderReference, pilotIssueCents, businessSubsidyLimit, businessRetailBps, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, paidTopUp, topUpLimits } from './paid-card-policy';
 import { reconcilePaidCards } from './paid-card-issuance';
 import { assertLedgerReady } from './customer-ledger';
 import { listTopUpTariffs } from './top-up-settings';
@@ -138,7 +138,9 @@ export async function createLiveDeposit(
       const target = await store.findOne({ where: { reference: load.cardReference, customerRef: buyer.subject,
         checkoutKind: paidCheckout, productSlug: product, issuerProvider: 'izipay',
         issuerState: 'issued', paymentState: 'confirmed',
-        ...(business ? { customerEmail: buyer.email, issuerStatus: 'active', walletAcknowledgedAt: { $notNull: true } } : {}),
+        ...(business ? { customerEmail: buyer.email, issuerStatus: 'active' } : {}),
+        ...(business && businessWalletRequired(buyer)
+          ? { walletPreparedAt: { $notNull: true }, walletAcknowledgedAt: { $notNull: true } } : {}),
       }, select: ['productName'] });
       if (!target) throw new errors.ValidationError('Card unavailable.');
       productName = target.productName;

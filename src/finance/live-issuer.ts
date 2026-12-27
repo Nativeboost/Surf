@@ -7,7 +7,7 @@ import { issueCode, redeemCardCode } from '../customer/email-code';
 import { paidKeyAllows } from './issuers/paid-key';
 import { inspectExistingFlexCard, izipayPaidCard, prepareIzipayWallet, readIzipayCardBalance } from './issuers/izipay';
 import { transition } from './payment-events';
-import { businessProduct, liveTopUpConfig, pilotProduct, paidCheckout } from './paid-card-policy';
+import { businessProduct, businessWalletRequired, liveTopUpConfig, pilotProduct, paidCheckout } from './paid-card-policy';
 import { canOfferLiveTopUp } from './live-card-topup';
 import { ledgerEnabled, syncIssuerCardBalance } from './customer-ledger';
 
@@ -18,6 +18,7 @@ const previousFlexUid = 'api::flex-pilot-card.flex-pilot-card';
 
 export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
   const funding = liveTopUpConfig(app);
+  const walletRequiredForTopUp = businessWalletRequired(buyer);
   const [cards, previous] = await Promise.all([app.db
     .query(deposits)
     .findMany({
@@ -53,11 +54,12 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
       canReadBalance: ledgerEnabled(app) && c.issuerProvider === 'izipay',
       ...(product === businessProduct && c.productSlug === businessProduct && c.issuerStatus === 'active' &&
         c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.customerEmail === buyer.email ? {
-          canPrepareWallet: true, walletPrepared: Boolean(c.walletPreparedAt),
+          canPrepareWallet: true, walletRequiredForTopUp, walletPrepared: Boolean(c.walletPreparedAt),
           walletAcknowledged: Boolean(c.walletAcknowledgedAt),
         } : {}),
       ...(funding && c.productSlug === product ? { maxTopUpCents: funding.maxCents } : {}),
-      canTopUp: (product !== businessProduct || Boolean(c.walletAcknowledgedAt && c.customerEmail === buyer.email)) &&
+      canTopUp: (product !== businessProduct || (c.customerEmail === buyer.email &&
+          (!walletRequiredForTopUp || Boolean(c.walletPreparedAt && c.walletAcknowledgedAt)))) &&
         c.productSlug === product && c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.issuerStatus === 'active' && canOfferLiveTopUp(app,buyer,c.productSlug),
     };
   }), ...previous.map((c) => ({

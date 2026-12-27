@@ -756,7 +756,7 @@ def check(browser, width, height):
                     wallet_acknowledged = True
                     return reply(dict(acknowledged=True))
                 if action == 'live-fund-quote':
-                    assert wallet_acknowledged and data['cardReference'] == live_ref
+                    assert data['cardReference'] == live_ref
                     gross = data['grossCents']
                     fee = (gross * 350 + 5000) // 10000
                     return reply(dict(cardReference=live_ref, customerCents=gross, feeCents=fee, creditCents=gross-fee))
@@ -821,8 +821,9 @@ def check(browser, width, height):
                         cards=[], balanceCents=0, sandboxFlexCheckout=False,
                         liveCards=[dict(reference=live_ref, productName='Apple & Google Pay', last4='1234', network='mastercard',
                                         status='active', canPrepareWallet=True, walletPrepared=wallet_prepared,
-                                        walletAcknowledged=wallet_acknowledged, canTopUp=wallet_acknowledged,
-                                        maxTopUpCents=20000)] if business_offer == 'issued' else [],
+                                        walletAcknowledged=wallet_acknowledged, walletRequiredForTopUp=business_offer == 'dedicated',
+                                        canTopUp=business_offer == 'issued' or wallet_acknowledged,
+                                        maxTopUpCents=20000)] if business_offer in ('issued', 'dedicated') else [],
                         liveOnly=business_offer != 'uninvited',
                         businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'older', 'delisted') else None,
                         pendingFlexPriceUsd=49.90 if business_offer == 'pending' else None,
@@ -1531,12 +1532,25 @@ def check(browser, width, height):
     expect(recheck).to_have_count(0)
     assert page.url == origin + '/dashboard/cards'
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
-    business_offer = 'issued'
+    business_offer = 'dedicated'
     page.goto(origin + '/dashboard/add-money')
     expect(page.get_by_text('Add your card to Apple Wallet and confirm in Cards first.')).to_be_visible()
     page.goto(origin + '/dashboard/cards')
     issued = page.locator('article[data-tour="issued"]')
     expect(issued.get_by_role('link', name='Add money')).to_have_count(0)
+    business_offer = 'issued'
+    page.goto(origin + '/dashboard/add-money')
+    expect(page.get_by_text('Choose a card to top up.')).to_be_visible()
+    page.goto(origin + '/dashboard/cards')
+    expect(issued.get_by_text('Set up Apple Pay whenever you’re ready.')).to_be_visible()
+    expect(issued.get_by_role('button', name='Set up Apple Pay')).to_be_visible()
+    issued.get_by_role('link', name='Add money').click()
+    page.get_by_label('Amount in USDT', exact=True).fill('12.34')
+    page.get_by_role('button', name='Review top-up').click()
+    expect(page.get_by_text('$11.91', exact=True)).to_be_visible()
+    expect(page.get_by_role('button', name='Create USDT invoice')).to_be_enabled()
+    assert not wallet_prepared and not wallet_acknowledged
+    page.goto(origin + '/dashboard/cards')
     issued.get_by_role('button', name='Set up Apple Pay').click()
     issued.locator('input[inputmode=numeric]').fill('123456')
     issued.get_by_role('button', name='Verify and start setup').click()

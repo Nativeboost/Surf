@@ -7,7 +7,7 @@ import { paidKeyAllows } from './issuers/paid-key';
 import { izipayPaidTopUp } from './issuers/izipay';
 import { cardRoute } from './issuers/registry';
 import {
-  businessProduct, businessSubsidyLimit, businessRetailBps, minTopUpCents, pilotProduct, confirmedOrderFunds, flexProduct, liveOrders, liveTopUpConfig, orderReference,
+  businessProduct, businessWalletRequired, businessSubsidyLimit, businessRetailBps, minTopUpCents, pilotProduct, confirmedOrderFunds, flexProduct, liveOrders, liveTopUpConfig, orderReference,
   paidCheckout, paidTopUp, paidWebhookSecret,
 } from './paid-card-policy';
 import { events, transition } from './payment-events';
@@ -35,7 +35,10 @@ async function targetCard(app: Core.Strapi, owner: string, reference: string) {
   if (!row?.issuerCardId || !paidKeyAllows(row.productSlug, owner, row.customerEmail) || row.issuerNetwork !== 'mastercard' || !/^\d{4}$/.test(row.issuerLast4)) return null;
   const { id } = cardRoute(row);
   return { id, reference, productSlug: row.productSlug, customerEmail: row.customerEmail,
-    walletReady: Boolean(row.walletAcknowledgedAt && row.walletPreparedAt && row.issuerStatus === 'active'), last4: row.issuerLast4, network: 'mastercard' as const };
+    fundingReady: row.issuerStatus === 'active' && (
+      !businessWalletRequired({ subject:owner, email:row.customerEmail }) ||
+      Boolean(row.walletAcknowledgedAt && row.walletPreparedAt)),
+    last4: row.issuerLast4, network: 'mastercard' as const };
 }
 
 function providerNet(gross: bigint, bps: number, network: number) {
@@ -80,7 +83,7 @@ export async function quoteLiveTopUp(app: Core.Strapi, buyer: Buyer, input: Reco
   if (!card || !canOfferLiveTopUp(app, buyer, card.productSlug)) throw invalid();
   const business = card.productSlug === businessProduct;
   const limit = business ? businessSubsidyLimit(app, buyer) : 0;
-  if (limit === null || (business && (!card.walletReady || card.customerEmail !== buyer.email))) throw invalid();
+  if (limit === null || (business && (!card.fundingReady || card.customerEmail !== buyer.email))) throw invalid();
   const [terms, tariffs] = await Promise.all([
     izipayPaidTopUp().terms(card).catch(() => null), listTopUpTariffs(app, false),
   ]);
@@ -176,9 +179,8 @@ export async function reconcileLiveCardTopUps(app: Core.Strapi) {
       const target = await targetCard(app, row.customerRef, row.topupCardReference);
       const owner = { subject: row.customerRef, email: row.customerEmail };
       if (!target || target.productSlug !== row.productSlug || (row.productSlug === businessProduct &&
-          (pilotProduct(app, owner) !== businessProduct || target.customerEmail !== owner.email ||
-            (row.surfSubsidyCents != null && (!target.walletReady ||
-              row.surfSubsidyCents > (businessSubsidyLimit(app, owner) ?? -1)))))) throw invalid();
+          (pilotProduct(app, owner) !== businessProduct || target.customerEmail !== owner.email || !target.fundingReady ||
+            (row.surfSubsidyCents != null && row.surfSubsidyCents > (businessSubsidyLimit(app, owner) ?? -1))))) throw invalid();
       const issuer = izipayPaidTopUp();
       const terms = await issuer.terms(target);
       if (terms.liquidityCents < row.topupGrossCents ||
