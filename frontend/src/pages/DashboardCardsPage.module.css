@@ -306,7 +306,7 @@
 
 @media (max-width: 767px) {
   .qrPreview { height: auto; padding: 8px; background: #fff; }
-  .qrPreview img { width: min(164px, 100%); height: auto; aspect-ratio: 1; }
+  .qrPreview img { width: min(148px, 100%); aspect-ratio: 1; }
 }
 
 .addressLabel {

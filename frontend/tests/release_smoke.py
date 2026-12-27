@@ -1547,6 +1547,8 @@ def check(browser, width, height):
     assert calls.count('live-tron') == before and 'business-review' not in calls
     pay.click()
     expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
+    if width < 768:
+        assert page.get_by_alt_text('Invoice QR').bounding_box()['width'] >= 144
     expect(page.get_by_text('TEST-INVOICE-ONLY',exact=True)).to_be_visible()
     expect(page.get_by_role('button',name='Copy',exact=True)).to_be_enabled()
     page.reload()

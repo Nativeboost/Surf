@@ -396,10 +396,20 @@ module.exports=async function testIntake(app) {
       await assert.rejects(app.db.connection('surf_live_tron_deposits')
         .where({id:row.id}).update({issuer_state:'issuing'}),/surf_paid_izipay_evidence_(check|v2|v3)/);
     assert.equal(row.address,(await derive(cfg.xpub,1)).address);assert.equal(row.treasuryAddress,treasury);
-    assert.equal((await accountInvoices(app,owner,'view',order)).address,null);
+    const allocatingInvoice=await accountInvoices(app,owner,'view',order);
+    assert.equal(allocatingInvoice.address,null);
+    assert.equal(allocatingInvoice.qr,undefined);
     await checkLiveDeposit(app,row);
     row=await store.findOne({where:order});
-    assert.match((await accountInvoices(app,owner,'view',order)).qr,/^data:image\/svg\+xml;base64,/);
+    const openedInvoice=await accountInvoices(app,owner,'view',order);
+    assert.equal(openedInvoice.address,row.address);
+    assert.notEqual(openedInvoice.address,treasury);
+    assert.match(openedInvoice.qr,/^data:image\/svg\+xml;base64,/);
+    const svg=Buffer.from(openedInvoice.qr.split(',')[1],'base64');
+    for (const width of [112,148]) {
+      const bytes=await require('sharp')(svg,{density:240}).resize(width,width).ensureAlpha().raw().toBuffer();
+      assert.equal(require('jsqr')(new Uint8ClampedArray(bytes),width,width)?.data,row.address);
+    }
     assert.equal(receiptTransfers({id:inboxId,receipt:{result:'FAILED'}},inboxId,row.address).length,0);
     showIncoming=true;
     tatumUnavailable=true;
