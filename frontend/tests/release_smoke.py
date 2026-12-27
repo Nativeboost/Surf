@@ -1538,8 +1538,17 @@ def check(browser, width, height):
     expect(review).to_contain_text('Review requested')
     expect(review.get_by_role('button',name='Request review')).to_have_count(0)
     expect(review.get_by_role('button',name='Check status')).to_be_enabled()
-    business_offer = 'ready'
+    review_requests[-1]['state'] = 'paused'
     review.get_by_role('button',name='Check status').click()
+    expect(review).to_contain_text('Review unavailable')
+    expect(review).to_contain_text('SC-123456ABCD')
+    expect(review.get_by_role('button')).to_have_count(0)
+    expect(methods).to_have_count(0)
+    page.reload()
+    expect(review).to_contain_text('Your request is saved.')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    business_offer = 'ready'
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
     expect(methods.get_by_role('button')).to_be_enabled()
     expect(methods.get_by_role('button')).to_contain_text('5.00 USDT')
     assert len(review_requests) == 1 and calls.count('live-tron') == before

@@ -747,7 +747,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   const reviewState = account?.businessReview?.state;
   React.useEffect(() => {
     if (!checkPrices || page !== 'cards' || invoiceId || buy !== 'apple-google-pay' ||
-        !['requested','preparing'].includes(reviewState)) return;
+        !['paused','requested','preparing'].includes(reviewState)) return;
     const timer = setInterval(() => { if (!document.hidden) checkPrices(); }, 60000);
     return () => clearInterval(timer);
   }, [checkPrices,page,buy,invoiceId,reviewState]);
@@ -805,10 +805,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     }
     const method=live ? mainnet : sim ? simulation : methods[0];
     const review = pending && buy === 'apple-google-pay' && displayCents === 500 && account.businessReview;
-    const reviewing = review && ['available','requested','preparing','support'].includes(review.state);
+    const reviewing = review && ['available','paused','requested','preparing','support'].includes(review.state);
     const requestReview = async () => {
       const result = await api('business-review',{slug:buy,quantity:1,quotedCents:displayCents});
-      if (result?.state !== 'requested' || !/^SC-[A-F0-9]{10}$/.test(result.reference))
+      if (result?.state !== 'paused' && (result?.state !== 'requested' || !/^SC-[A-F0-9]{10}$/.test(result.reference)))
         throw new Error('Could not confirm your request. Please refresh.');
       if (!mounted.current) return;
       if (managed) await checkPrices();
@@ -817,10 +817,13 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     let body;
     if (reviewing) {
       const start = review.state === 'available';
+      const paused = review.state === 'paused';
       const help = review.state === 'support';
       const title = start ? 'Request a review' : help ? 'Contact support' :
+        paused ? 'Review unavailable' :
         review.state === 'preparing' ? 'Review complete' : 'Review requested';
       const message = start ? 'Surf Card needs to review your account before you can pay. No payment is due now.' :
+        paused ? (review.reference ? 'Your request is saved. ' : '') + 'Payment is on hold. Don’t send USDT.' :
         help ? 'Contact support about your Business order before sending funds.' :
         review.state === 'preparing' ? 'Your review is complete. Payment is not open yet.' :
         'Your request is saved. Wait for a payment address before sending USDT.';
@@ -830,7 +833,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         h('div',{role:'status'},h('h2',{className:C.methodCard__title},title),
           review.reference && h('span',{className:C.reviewTicket},'Request '+review.reference),
           h('p',{className:C.reviewCopy},message)),
-        help ? routeLink('/dashboard/support',C.backBtn,'Contact support') :
+        paused ? null : help ? routeLink('/dashboard/support',C.backBtn,'Contact support') :
           act(start ? (busy ? 'Submitting…' : 'Request review') : portfolio?.isFetching ? 'Checking…' : 'Check status',
             start ? requestReview : retry,C.reviewAction,!!portfolio?.isFetching));
     } else if (!invoice) body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},

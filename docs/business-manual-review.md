@@ -4,7 +4,9 @@ This is a single-use workflow for one previously pinned invitation, one Business
 
 ## Customer request
 
-On the pinned Business checkout, **Request review** saves a single reference in the Strapi case store. A retry returns the same reference. The customer sees it after a reload and the finance team sees it under **Risk & Compliance → Business**, including while a reviewer is unassigned. This request is separate from both signed assessments. It cannot approve an account, allocate a deposit address, submit a transfer or issue a card. Checkout refreshes while open and only presents a payment method for a live server quote.
+On the pinned Business checkout, **Request review** saves one reference in the Strapi case store. Before accepting a new request, the server checks the manual policy, mandate, receiving configuration and assigned reviewer's active finance access. If the queue is unavailable, checkout shows **Review unavailable** and preserves any existing reference. Once the queue recovers, the same request resumes automatically. Finance can find the reference under **Risk & Compliance → Business** even while the reviewer is unassigned.
+
+Checkout refreshes the portfolio every minute while visible and when the customer returns to the tab. Only a live server quote opens the payment method. Refreshing or submitting a review request cannot approve an account, allocate a deposit address, submit a transfer or issue a card.
 
 ## Responsibilities
 

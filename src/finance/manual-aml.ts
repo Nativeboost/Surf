@@ -20,6 +20,24 @@ export const payerReview = async (app: Core.Strapi, subject: string) =>
 const invalid = () => new errors.ValidationError('Проверьте полномочия, подпись, срок и данные проверки.');
 type Actor = { id:number; email:string };
 
+function manualMode() {
+  return process.env.SCORECHAIN_MODE === 'off' && !process.env.SCORECHAIN_API_KEY &&
+    !process.env.SCORECHAIN_MIN_SCORE;
+}
+
+// A ticket is not evidence that someone can process it. Match the admin
+// route's role and actor checks without exposing staff data to checkout.
+async function reviewQueueReady(app: Core.Strapi) {
+  if (!manualMode()) return false;
+  const c = mandate();
+  if (!c) return false;
+  const actor = await app.db.query('admin::user').findOne({
+    where:{id:c.reviewer,isActive:true,blocked:false,roles:{code:'strapi-super-admin'}},
+    select:['id','email'],
+  });
+  return !!actor && isReviewer(c,actor) && !!await receivingConfig(app);
+}
+
 // Never downgrade an existing obligation, retry a denied invoice via a second
 // provider, or accept a second order under the same mandate.
 async function existing(app: Core.Strapi, c: Pick<Buyer,'subject'>) {
@@ -50,10 +68,10 @@ export async function customerReview(app: Core.Strapi, buyer: Buyer) {
     const wallet = await receivingConfig(app);
     return {state:wallet && await manualAdmission(app,buyer,wallet.treasury) ? 'preparing' : 'support'} as const;
   }
-  if (record) return {state:'requested',reference:record.reference} as const;
-  if (process.env.SCORECHAIN_MODE !== 'off' || process.env.SCORECHAIN_API_KEY ||
-      process.env.SCORECHAIN_MIN_SCORE) return null;
-  return {state:'available'} as const;
+  if (!record && !manualMode()) return null;
+  const ready = await reviewQueueReady(app);
+  if (record) return {state:ready ? 'requested' : 'paused',reference:record.reference} as const;
+  return {state:ready ? 'available' : 'paused'} as const;
 }
 
 export async function requestBusinessReview(app: Core.Strapi, buyer: Buyer, input: Record<string,unknown>) {
@@ -65,7 +83,7 @@ export async function requestBusinessReview(app: Core.Strapi, buyer: Buyer, inpu
   return app.db.transaction(async ({trx}) => {
     await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
     const status = await customerReview(app,buyer);
-    if (status?.state === 'requested') return status;
+    if (status?.state === 'requested' || status?.state === 'paused') return status;
     if (status?.state !== 'available' || !await app.db.query('api::card-product.card-product').count({
       where:{slug:'apple-google-pay',issuanceType:'apple_google_pay',availability:'available'},
     })) return null;
@@ -76,8 +94,7 @@ export async function requestBusinessReview(app: Core.Strapi, buyer: Buyer, inpu
 }
 
 function eligible(c: Mandate, treasury: string, r: Report | null) {
-  return process.env.SCORECHAIN_MODE === 'off' && !process.env.SCORECHAIN_API_KEY &&
-    !process.env.SCORECHAIN_MIN_SCORE && !!r && authentic(c,admissionFacts(c,treasury),r) &&
+  return manualMode() && !!r && authentic(c,admissionFacts(c,treasury),r) &&
     r.decision === 'pass' && r.at + reviewDay > Date.now() + 30 * 60_000;
 }
 
@@ -91,9 +108,12 @@ export async function manualAdmission(app: Core.Strapi, buyer: Buyer, treasury: 
   return eligible(c,treasury,r) ? r : null;
 }
 
+function isReviewer(c: Mandate, actor: Actor) {
+  return actor.id === c.reviewer && !!actor.email?.trim() && actor.email.trim().toLowerCase() !== c.email;
+}
+
 function authorize(c: Mandate, actor: Actor) {
-  if (actor.id !== c.reviewer || !actor.email || actor.email.trim().toLowerCase() === c.email)
-    throw new errors.ForbiddenError();
+  if (!isReviewer(c,actor)) throw new errors.ForbiddenError();
 }
 
 async function inspect(app: Core.Strapi, c: Mandate) {

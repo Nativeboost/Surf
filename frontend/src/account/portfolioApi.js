@@ -41,8 +41,9 @@ export const portfolioApi = createApi({
         const { cards, catalog, balanceCents, lastFundingReference, businessReview } = data
         const review = data.liveOnly === true && data.paidBusinessPriceUsd == null &&
           data.businessInvitation?.priceUsd === 5 && businessReview
-        const ticket = review?.state === 'requested' && /^SC-[A-F0-9]{10}$/.test(review.reference)
-          ? { state: 'requested', reference: review.reference } : null
+        const ticket = ['requested', 'paused'].includes(review?.state) &&
+          typeof review.reference === 'string' && /^SC-[A-F0-9]{10}$/.test(review.reference)
+          ? { state: review.state, reference: review.reference } : null
         return { data: {
           cards: cards.map(({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps}) =>
             ({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps})),
@@ -56,7 +57,7 @@ export const portfolioApi = createApi({
             Number.isFinite(data.businessInvitation?.priceUsd) && data.businessInvitation.priceUsd > 0 &&
             /^surf-account-[1-9]\d*$/.test(data.businessInvitation.accountRef)
             ? { priceUsd:data.businessInvitation.priceUsd, accountRef:data.businessInvitation.accountRef } : null,
-          businessReview: ticket ?? (['available', 'preparing', 'support'].includes(review?.state) ? {state:review.state} : null),
+          businessReview: ticket ?? (['available', 'paused', 'preparing', 'support'].includes(review?.state) ? {state:review.state} : null),
           paidBusinessPriceUsd: data.liveOnly === true ? data.paidBusinessPriceUsd ?? null : null,
           paidFlexPriceUsd: data.paidFlexPriceUsd ?? null,
           sandboxFlexCheckout: data.sandboxFlexCheckout === true,
