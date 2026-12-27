@@ -8,6 +8,7 @@ import { riskSandbox } from '../src/finance/risk-sandbox';
  *
  * A separate Cron Trigger wakes the Nile monitor while invoices are outstanding.
  */
+import { maintainSubscription, subscriptionSecret } from "./issuer-subscription.mjs";
 import { issuerSummary, readCmsSummary } from "./issuer-summary.mjs";
 import { probePilot, probeRelease, reportPilot } from "./readiness.mjs";
 import { Container } from "@cloudflare/containers";
@@ -37,6 +38,20 @@ export class SurfStrapi extends Container {
       }));
     if (result?.unavailable) return issuerSummary(env, setting, Date.now(), cmsStatus);
     return result;
+  }
+
+  // These are private Durable Object RPCs. No public route can start a job or
+  // read the signing secret. The legacy key only manages a fixed subscription.
+  async checkSubscription() {
+    return maintainSubscription(this.ctx.storage, env, async (until: string, last4: string) => {
+      const check = await issuerSummary(env, [until,last4,800,200,150].join(":"));
+      return check.priorEmailMatch && check.suffixActive && check.cardListRead && check.balanceRead;
+    }, (request: Request) => this.forwardReady(request), () => this.stop());
+  }
+
+  async verifyManagedHook(body: Uint8Array, signature: string) {
+    const secret = await subscriptionSecret(this.ctx.storage,env);
+    return !!secret && verifyIssuerSignature(secret,body,signature);
   }
 
   async runLiveDeposits(): Promise<void> {
@@ -84,6 +99,12 @@ export class SurfStrapi extends Container {
 
   private async forwardReady(request: Request): Promise<Response> {
     if ((await this.getState()).status !== "healthy") {
+      if (!env.IZIPAY_FLEX_WEBHOOK_SECRET && env.SURF_IZIPAY_HOOK_STORAGE_KEY) {
+        // A missing/corrupt record closes the paid channel, not the whole CMS.
+        const secret = await subscriptionSecret(this.ctx.storage,env).catch(() => undefined);
+        if (secret) this.envVars.IZIPAY_FLEX_WEBHOOK_SECRET = secret;
+        else delete this.envVars.IZIPAY_FLEX_WEBHOOK_SECRET;
+      }
       await this.startAndWaitForPorts({
         ports: this.defaultPort,
         cancellationOptions: {
@@ -180,6 +201,8 @@ interface SurfEnv {
   SCORECHAIN_TEST?: { checkOfacTron(): Promise<unknown> };
   SURF_VERSION: { id: string };
   SURF_IZIPAY_PILOT_CHECK?: string;
+  SURF_IZIPAY_HOOK_JOB?: string;
+  SURF_IZIPAY_HOOK_STORAGE_KEY?: string;
   TATUM_API_KEY?: string;
   IZIPAY_FLEX_WEBHOOK_SECRET?: string;
   SURF_ISSUER_PILOT_TOKEN?: string;
@@ -233,6 +256,12 @@ async function boundedText(request: Request, limit: number) {
   return bytes ? new TextDecoder().decode(bytes) : null;
 }
 
+async function verifyIssuerSignature(secret: string, body: Uint8Array, signature: string) {
+  const bytes = Uint8Array.from(signature.match(/../g)!, byte=>parseInt(byte,16));
+  const key = await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+  return crypto.subtle.verify('HMAC',key,bytes,body);
+}
+
 async function paidIssuerWebhook(request: Request, env: SurfEnv) {
   const status = (code: number) => new Response(null, { status: code, headers: { 'Cache-Control':'no-store' } });
   if (request.method !== 'POST') return status(405);
@@ -241,7 +270,7 @@ async function paidIssuerWebhook(request: Request, env: SurfEnv) {
   const timestamp = request.headers.get('X-Izipay-Timestamp') ?? '';
   const event = request.headers.get('X-Izipay-Event') ?? '';
   const secret = env.IZIPAY_FLEX_WEBHOOK_SECRET;
-  if (!secret) return status(404);
+  if (!secret && !env.SURF_IZIPAY_HOOK_STORAGE_KEY) return status(404);
   if (!/^[0-9a-f]{64}$/i.test(signature) || !/^\d{10}$/.test(timestamp) ||
       !['card.issued','card.failed','card.transaction'].includes(event)) return status(401);
   const created = Number(timestamp);
@@ -250,10 +279,11 @@ async function paidIssuerWebhook(request: Request, env: SurfEnv) {
   const body = await boundedBytes(request,65536);
   if (!body) return status(413);
   try {
-    const signatureBytes = Uint8Array.from(signature.match(/../g)!, byte=>parseInt(byte,16));
-    const key = await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['verify']);
-    if (!await crypto.subtle.verify('HMAC',key,signatureBytes,body)) return status(401);
-    const reply = await env.SURF_STRAPI.getByName('cms').fetch(new Request(
+    const app = env.SURF_STRAPI.getByName('cms');
+    const valid = secret ? await verifyIssuerSignature(secret,body,signature)
+      : await app.verifyManagedHook(body,signature);
+    if (!valid) return status(401);
+    const reply = await app.fetch(new Request(
       'https://cms.surf.cards/api/issuer-webhooks/izipay/paid-flex', {
         method:'POST', body,
         headers:{'Content-Type':'application/json','X-Izipay-Signature':signature,
@@ -375,6 +405,9 @@ export default {
   async scheduled(_event: ScheduledController, env: SurfEnv, ctx: ExecutionContext) {
     const app = env.SURF_STRAPI.getByName("cms");
     ctx.waitUntil(app.warmRelease(env.SURF_VERSION.id));
+    if (env.SURF_IZIPAY_HOOK_JOB) ctx.waitUntil(app.checkSubscription().then(flags => {
+      if (flags) console.info("Surf webhook status " + JSON.stringify(flags));
+    }));
     const check = env.SURF_IZIPAY_PILOT_CHECK;
     if (check) ctx.waitUntil(reportPilot(() => app.checkPilot(check), console.info, env));
     if (env.TATUM_API_KEY) ctx.waitUntil(app.runLiveDeposits());
