@@ -15,6 +15,7 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
     SURF_BUSINESS_PILOT_EMAIL:'business@example.invalid', SURF_BUSINESS_PILOT_SUBJECT:'surf-account-101',
     SURF_PAID_PILOT_EMAIL:'other@example.invalid', SURF_BUSINESS_PILOT_ENABLED:'false',
   });
+  for (const key of ['MODE','MIN_SCORE','API_KEY']) delete process.env['SCORECHAIN_'+key];
   const old = { reference:'surf-flex-pilot-'+'a'.repeat(32), cardId:'card_fixture', frozen:false, ownerSubject:'surf-account-100' };
   const query = { findMany:async ()=>[old], count:async ()=>0 };
   const products = [{slug:'virtual-card',issuanceType:'virtual',priceUsd:'49.90'},
@@ -31,6 +32,8 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   t.mock.method(global,'fetch',async(url,init)=>{
     calls.push({url,init});
     if (denied) return new Response('secret details',{status:403});
+    if (url === 'https://api.scorechain.com/v1/blockchains')
+      return Response.json([{id:'TRON',isTestnet:false,coverageType:'FULL'}]);
     const data = url.endsWith('/balance') ? {pricing:{visa_issue_usd:3, mastercard_issue_usd:8,
       mastercard_topup_commission_pct:2,topup_network_fee_by_network:{trc20:1.5}},
       limits:{max_cards_per_day:10,cards_used_today:1,rate_limit_per_min:60},account_balance:{balance_usd:12}}
@@ -54,6 +57,8 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   await route(ctx,assert.fail);
   assert.equal(calls.filter(c => c.url.includes('/cards?')).length,1);
   assert.deepEqual(ctx.body, { balanceRead:true, cardListRead:true, priorLinked:true, noIssuerDuplicate:true,
+    scorechainConfigured:false,scorechainTronFull:false,issueConfigured:false,
+    businessFundingConfigured:false,businessQuoteAvailable:false,
     dualInvitation:false,flexListed:true,businessListed:true,invitedActive:false,invitedOther:false,
     noLocalOrders:true, invitation:true, termsMatch:true, issueFunds:true, issueQuota:true, ledgerSchema:true, receiving:false });
   const blocked = async () => { throw Error('private'); };
@@ -71,10 +76,24 @@ test('issuer preflight only reads signed summary endpoints, matches the complete
   assert.equal(conflict.invitedActive,false);
   cards[1].issue_status='issued';
   assert.equal((await pilotCheck(app,setting,now)).invitedActive,true);
+  Object.assign(process.env,{SCORECHAIN_MODE:'required',SCORECHAIN_MIN_SCORE:'85',SCORECHAIN_API_KEY:'scorechain-fixture'});
+  const screened=await pilotCheck(app,setting,now);
+  assert.equal(screened.scorechainTronFull,true);
+  assert.equal(screened.scorechainConfigured,true);
+  assert.equal(screened.businessQuoteAvailable,false);
+  assert.doesNotMatch(JSON.stringify(screened),/fixture|@|secret/);
   denied=true;
   const deniedCheck=await pilotCheck(app,setting,now);
   for (const flag of ['balanceRead','cardListRead','priorLinked','termsMatch','noIssuerDuplicate']) assert.equal(deniedCheck[flag],false);
+  assert.equal(deniedCheck.scorechainTronFull,false);
+  assert.equal(calls.filter(c=>c.url.startsWith('https://api.scorechain.com/')).length,2);
   for (const {url,init} of calls) {
+    if (url==='https://api.scorechain.com/v1/blockchains') {
+      assert.equal(init.method,'GET');
+      assert.equal(init.body,undefined);
+      assert.deepEqual(init.headers,{'X-API-KEY':'scorechain-fixture',Accept:'application/json'});
+      continue;
+    }
     assert.ok(['https://izipay.me/api/v1/balance','https://izipay.me/api/v1/cards?limit=100&page=1'].includes(url));
     assert.equal(init.method,'GET');
     assert.equal(init.headers['User-Agent'],'SurfCards-IZIPAY/1.0');

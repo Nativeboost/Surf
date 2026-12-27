@@ -12,8 +12,9 @@ RUN npm run build
 FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=1337
-COPY --from=build /app /app
-RUN mkdir -p /app/public/uploads && chown -R node:node /app
+# Assign ownership while copying. A recursive chown duplicates the entire app layer.
+COPY --from=build --chown=node:node /app /app
+RUN mkdir -p /app/public/uploads && chown node:node /app /app/public /app/public/uploads
 USER node
 EXPOSE 1337
 CMD ["node", "node_modules/@strapi/strapi/bin/strapi.js", "start"]

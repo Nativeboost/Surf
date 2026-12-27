@@ -1,5 +1,5 @@
 import type { Core } from '@strapi/strapi';
-import { amlConfig, amlCleared, type ScreenedPayment } from './amlbot';
+import { amlCleared, type ScreenedPayment } from './amlbot';
 import { scorechainPolicy } from './scorechain';
 import { transferClaims, transferKey, txHash } from './payment-events';
 import { ledgerEnabled, ledgerSchema } from './customer-ledger';
@@ -111,8 +111,8 @@ export function issuanceConfig() {
 }
 
 export function paidCheckoutConfig() {
-  if (scorechainPolicy().state === 'incomplete') return null;
-  return process.env.TATUM_API_KEY?.trim() && amlConfig() && paidWebhookSecret() ? issuanceConfig() : null;
+  if (scorechainPolicy().state !== 'required') return null;
+  return process.env.TATUM_API_KEY?.trim() && paidWebhookSecret() ? issuanceConfig() : null;
 }
 
 export type PaidEvidence = ScreenedPayment & {
@@ -187,6 +187,21 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
     const evidence = 'surf_paid_izipay_evidence_v3';
     const topup = 'surf_izipay_topup_evidence_v2';
     const subsidy = 'surf_business_subsidy_v1';
+    const screening = 'surf_izipay_scorechain_v1';
+    // A NULL provider belongs to the pre-cutover path. Never backfill it from today's policy.
+    if (!await hasConstraint(table, screening)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
+      aml_provider IS NULL OR (
+        aml_provider = 'scorechain' AND checkout_kind IS NOT NULL
+        AND checkout_kind IN ('paid_izipay', 'izipay_topup')
+        AND issuer_provider IS NOT DISTINCT FROM 'izipay' AND aml_status IS NOT NULL
+        AND scorechain_minimum IS NOT NULL AND scorechain_minimum BETWEEN 1 AND 100
+        AND (aml_status <> 'clear' OR (
+          aml_details->'scorechain'->>'id' IS NOT NULL
+          AND aml_details->'scorechain'->>'minimum' IS NOT DISTINCT FROM scorechain_minimum::text
+          AND aml_details->'scorechain'->>'reason' IS NULL AND aml_details->>'reason' IS NULL
+        ))
+      )
+    )`, [table, screening]);
     if (!await hasConstraint(table, subsidy)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
       (surf_subsidy_cents IS NULL OR (
         product_slug IS NOT DISTINCT FROM 'apple-google-pay' AND issuer_provider IS NOT DISTINCT FROM 'izipay'

@@ -82,10 +82,10 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
       {data.screening && <div>
         <p>Запуск сверки · {data.screening.local ? 'Strapi каждые 2 минуты' : 'Внешний планировщик'}
           {' · '}Tatum · {data.screening.tatumConfigured ? 'ключ задан' : 'нет ключа'}
-          {' · '}AMLBot · {data.screening.threshold === null ? 'не настроен' :
-              'настройки заданы, порог ' + data.screening.threshold + '%, санкции при любом риске'}</p>
+        </p>
+        {data.screening.threshold != null && <p>Прежние счета · AMLBot · порог {data.screening.threshold}%</p>}
         {data.screening.scorechain && <p>Scorechain · новые счета IZIPAY · {
-          data.screening.scorechain.state === 'off' ? 'отключён' :
+          data.screening.scorechain.state === 'off' ? 'отключён, новые счета недоступны' :
           data.screening.scorechain.state === 'incomplete' ? 'настройки неполные, новые счета недоступны' :
           'проверка обязательна, минимум ' + data.screening.scorechain.minimum + ' из 100'}</p>}
         {data.screening.local && <p>Последний завершённый цикл · {data.screening.lastCompletedAt ?

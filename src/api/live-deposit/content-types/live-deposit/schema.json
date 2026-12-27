@@ -73,6 +73,11 @@
       ],
       "private": true
     },
+    "amlProvider": {
+      "type": "enumeration",
+      "enum": ["scorechain"],
+      "private": true
+    },
     "scorechainMinimum": {
       "type": "integer",
       "min": 1,

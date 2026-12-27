@@ -42,7 +42,7 @@ function ScorechainStatus() {
       {failed && 'Не удалось получить статус подключения.'}
       {result && <>
         <strong>{coverageLabels[result.coverage]}</strong>
-        <p>Новые счета IZIPAY · {result.policy.state==='off' ? 'проверка Scorechain отключена' :
+        <p>Новые счета IZIPAY · {result.policy.state==='off' ? 'Scorechain отключён, счета недоступны' :
           result.policy.state==='required' ? 'обязательная проверка, минимум ' + result.policy.minimum + ' из 100' :
           'настройки неполные, счета недоступны'}</p>
         <small>Поддержка сети не подтверждает доступ к платному анализу транзакций или одобрение AML.</small>
