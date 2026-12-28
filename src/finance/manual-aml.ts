@@ -20,6 +20,19 @@ export const payerReview = async (app: Core.Strapi, subject: string) =>
 const invalid = () => new errors.ValidationError('Проверьте полномочия, подпись, срок и данные проверки.');
 type Actor = { id:number; email:string };
 
+// Record evidence, never an authorization bit. A staged report uses the
+// same immutable slot as an offline report, so even an unbound hold bars
+// replacement. Eligibility always verifies it against the Worker key.
+export async function recordPayerReport(app: Core.Strapi, c: Mandate, report: Report) {
+  const wallet = await receivingConfig(app);
+  if (!wallet || !manualMode() || !await assignedReviewer(app,c) ||
+      !authentic(c,admissionFacts(c,wallet.treasury),report) ||
+      Date.now()-report.at > reviewDay ||
+      (report.decision==='pass' && !eligible(c,wallet.treasury,report)) ||
+      await payerReview(app,c.subject) || await existingBusinessOrder(app,c)) throw invalid();
+  await cases(app).set({key:slot(c.subject),value:report});
+}
+
 export function manualMode() {
   return process.env.SCORECHAIN_MODE === 'off' && !process.env.SCORECHAIN_API_KEY &&
     !process.env.SCORECHAIN_MIN_SCORE;
@@ -185,8 +198,7 @@ export async function submitBusinessReview(app: Core.Strapi, actor: Actor, body:
     if (report.decision === 'pass' && !eligible(c,result.facts.treasury,report)) throw invalid();
     return app.db.transaction(async ({trx}) => {
       await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
-      if (await payerReview(app,c.subject) || await existingBusinessOrder(app,c)) throw invalid();
-      await cases(app).set({key:slot(c.subject),value:report});
+      await recordPayerReport(app,c,report);
       return {state:report.decision === 'pass' ? 'payer_verified' : 'hold'};
     });
   }
