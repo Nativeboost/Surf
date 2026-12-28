@@ -865,6 +865,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       const checking = !!portfolio?.isFetching;
       const review = pending && displayCents === 500 && account.businessReview;
       const canRequest = review?.state === 'available' && !portfolio?.isError;
+      const refreshOffer = () => managed ? checkPrices() : retry();
       const orders = openBusinessOrders(account,displayCents);
       const existing = orders.length === 1 && orders[0];
       const continuePayment = () => {
@@ -877,19 +878,24 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       const requestReview = async () => {
         const result = await api('business-review',{slug:buy,quantity:1,quotedCents:displayCents});
         if (!mounted.current) return;
-        if (managed) await checkPrices();
-        else retry();
+        await refreshOffer();
         if (!['paused','requested'].includes(result?.state)) throw new Error('Could not confirm your request.');
       };
-      const status = review?.state === 'support' ? 'Contact support before sending funds.' :
-        addressUnavailable && review?.state === 'paused' ? 'Surf Card must resume account verification. No invoice was created.' :
-        addressUnavailable && review?.state === 'requested' ? 'Account verification is pending. No invoice was created.' :
-        addressUnavailable ? 'Payment is unavailable. No invoice was created.' : null;
+      // A paused queue, an open review or a missing quote cannot be
+      // advanced by posting another invoice. Refresh the offer instead.
+      const paused = review?.state === 'paused';
+      const status = paused ? 'Account verification is paused. Contact support to continue.' :
+        review?.state === 'requested' ? 'Account verification is in progress. We’ll unlock payment when it’s complete.' :
+        review?.state === 'preparing' ? 'Checking card availability. No payment is due yet.' :
+        review?.state === 'support' ? 'Contact support before sending funds.' :
+        addressUnavailable && !canRequest ? 'Payment is unavailable. No invoice was created.' : null;
       const action = orders.length > 1 ? link('View orders in Cards',shop,C.payAction) : existing
         ? link(existing.state === 'awaiting' ? 'Resume payment' : 'View order',shop+'?invoice='+existing.reference,C.payAction)
         : pending || portfolio?.isError
           ? review?.state === 'support' ? link('Contact support','/dashboard/support',C.payAction)
             : canRequest ? act(busy ? 'Submitting…' : 'Request review',requestReview,C.payAction,checking)
+            : review || portfolio?.isError || addressUnavailable
+              ? act(checking || busy ? 'Checking…' : 'Check status',refreshOffer,C.payAction,checking)
             : act(busy ? 'Requesting address…' : checking ? 'Checking…' : 'Get payment address',continuePayment,C.payAction,checking)
           : act(busy?'Creating invoice…':'Pay '+mainnet.badge,()=>receive(mainnet.id),C.payAction,checking);
       body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
@@ -902,7 +908,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           h('input',{type:'radio',name:'paymentMethod',value:mainnet.id,checked:true,readOnly:true})),
         existing ? h('p',{className:C.paymentNote,role:'status'},invoiceStatus(existing.state)) :
           pending && status && h('p',{className:C.paymentNote,role:'status'},status),
-        action);
+        action,
+        !orders.length && paused && link('Contact support','/dashboard/support',C.backBtn));
     } else if (!invoice) body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
       h('h2',{className:C.methodCard__title},'Choose payment method'),
       h('p',{className:C.methodCard__sub},paid || pending ? planFor(product).title+' · 1 card' : 'Choose the asset and network for your invoice.'),
