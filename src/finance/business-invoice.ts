@@ -35,8 +35,13 @@ export function invoiceSummary({reference,amountCents,asset,network}:Invoice) {
 
 // Called under the same advisory lock as live-deposit address allocation.
 export async function saveInvoice(app: Core.Strapi, fields:Pick<Invoice,'owner'|'operator'|'addressIndex'|
-  'destinationHash'|'treasuryHash'|'issuerFeeLimitCents'|'issuerTopUpBps'>) {
-  if (app.db.dialect.client!=='postgres' || await reservedInvoice(app)) throw new Error('Invoice conflict');
+  'destinationHash'|'treasuryHash'|'issuerFeeLimitCents'|'issuerTopUpBps'>, replace?:string) {
+  const prior=await reservedInvoice(app);
+  if (app.db.dialect.client!=='postgres' || prior?.reference!==replace ||
+      (prior && (prior.owner!==fields.owner || prior.operator!==fields.operator ||
+        prior.addressIndex>=fields.addressIndex || prior.destinationHash===fields.destinationHash ||
+        prior.treasuryHash!==fields.treasuryHash || fields.issuerFeeLimitCents>prior.issuerFeeLimitCents)))
+    throw new Error('Invoice conflict');
   const invoice:Invoice = {...fields,slug:'apple-google-pay',amountCents:500,asset:'USDT',network:'TRON',
     reference:'live-'+randomBytes(16).toString('hex'),createdAt:new Date().toISOString()};
   await store(app).set({key:slot,value:invoice});
