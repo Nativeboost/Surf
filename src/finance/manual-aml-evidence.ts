@@ -5,6 +5,7 @@ import { businessKeyStatus, paidKeyAllows } from './issuers/paid-key';
 // A single external compliance mandate. No signing key, client-supplied
 // reviewer identity, default approver or "manual clear" flag in this service.
 export const manualProvider = 'manual_business_v1';
+export const reservedIntake = 'reserved_tron_5_v1';
 const product = 'apple-google-pay';
 const units = '5000000';
 const digest = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -53,7 +54,7 @@ export type Report = {
   source: string; assessment: string; signature: string;
 };
 export type ManualEvidence = {
-  admission: Report; sender?: string; transfer?: Report;
+  intake?: typeof reservedIntake; admission?: Report; sender?: string; transfer?: Report;
 };
 export type ManualRow = {
   amlProvider?: string | null; scorechainMinimum?: number | null;
@@ -73,7 +74,7 @@ export function admissionFacts(c: Pick<Mandate,'owner'|'reviewer'|'pilot'|'polic
 }
 export function transferFacts(c: Mandate, row: ManualRow, sender: string) {
   return {...admissionFacts(c,row.treasuryAddress!),stage:'transfer',
-    prior:digest(row.amlDetails!.manual!.admission.signature), reference:row.reference, sender,
+    prior:digest(row.amlDetails!.manual!.admission!.signature), reference:row.reference, sender,
     address:row.address, txId:row.txId, index:row.transferIndex, receivedAt:new Date(row.receivedAt!).getTime()};
 }
 export const scopeOf = (facts: object) => digest(JSON.stringify(facts));
@@ -104,9 +105,14 @@ export function validAdmission(c: Mandate, row: ManualRow) {
   const r = row.amlDetails?.manual?.admission;
   const opened = new Date(row.openedAt!).getTime();
   const expiry = new Date(row.expiresAt!).getTime();
-  return belongs(c,row) && Object.keys(row.amlDetails ?? {}).length === 1 &&
-    authentic(c,admissionFacts(c,row.treasuryAddress!),r) && r.decision === 'pass' &&
-    opened >= r.at && expiry > opened && expiry <= r.at + reviewDay;
+  if (!belongs(c,row) || Object.keys(row.amlDetails ?? {}).length !== 1 ||
+      !authentic(c,admissionFacts(c,row.treasuryAddress!),r) || r.decision!=='pass' || !(expiry>opened)) return false;
+  if (row.amlDetails?.manual?.intake===reservedIntake) {
+    const at = new Date(row.receivedAt!).getTime();
+    return c.pilot===pilotScope && c.subject==='surf-account-6' && c.reviewer===2 &&
+      at>=opened && at<=expiry && expiry-opened<=30*60_000 && r.at>=at && r.at<=at+reviewDay;
+  }
+  return row.amlDetails?.manual?.intake===undefined && opened>=r.at && expiry<=r.at+reviewDay;
 }
 
 // Reverify both signatures and the complete receipt on every settlement and
@@ -115,11 +121,11 @@ export function manualCleared(row: ManualRow) {
   const c = mandate();
   const m = row.amlDetails?.manual;
   const at = new Date(row.receivedAt!).getTime();
-  if (!c || row.amlStatus !== 'clear' || !validAdmission(c,row) || !m?.sender ||
+  if (!c || row.amlStatus !== 'clear' || !validAdmission(c,row) || !m?.admission || !m.sender ||
       !/^41[0-9a-f]{40}$/.test(m.sender) || !hash(row.txId) || row.receivedUnits !== units ||
       !Number.isSafeInteger(row.transferIndex) || row.transferIndex! < 0 ||
       !(at >= new Date(row.openedAt!).getTime() && at <= new Date(row.expiresAt!).getTime())) return false;
   const r = m.transfer;
   return authentic(c,transferFacts(c,row,m.sender),r) && r.decision === 'pass' &&
-    r.at >= at && r.at <= at + reviewDay && r.assessment !== m.admission.assessment;
+    r.at >= at && r.at >= m.admission.at && r.at <= at + reviewDay && r.assessment !== m.admission.assessment;
 }
