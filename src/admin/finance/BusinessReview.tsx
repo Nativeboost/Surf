@@ -1,4 +1,6 @@
 import {ReviewerEnrollment,saveMandate} from './ReviewerEnrollment';
+import {InlineBusinessReview} from './InlineBusinessReview';
+import {verifyProof} from './reviewerKey';
 import {useEffect,useState} from 'react';
 import {useFetchClient} from '@strapi/strapi/admin';
 
@@ -25,7 +27,14 @@ const checkLabels = {
   limits:'Лимиты пополнений заданы',
   enrolled:'Мандат привязан к проверяющему и аккаунту',
 };
-type Setup = {checks:Record<keyof typeof checkLabels,boolean>|null;signer?:string; enrollmentOwner?:string; proposal?:{pilot:string;owner:string;reviewer:number;spki:string;proof:string}; conflict?:boolean};
+type Setup = {
+  checks:Record<keyof typeof checkLabels,boolean>|null;
+  signer?:string; enrollmentOwner?:string;
+  proposal?:{pilot:string;owner:string;reviewer:number;spki:string;proof:string};
+  conflict?:boolean; awaitingBinding?:boolean;
+  intake?:{facts:Record<string,unknown>;scope:string};
+  device?:{owner:string;spki:string};
+};
 
 function saveSigner(source:string) {
   const link = document.createElement('a');
@@ -66,6 +75,11 @@ export function BusinessReview() {
     } catch {set(undefined);fail(true);} finally {wait(false);}
   }
   useEffect(()=>{void read();},[]);
+  const intake = setup?.enrollmentOwner && setup.intake && data?.state==='unassigned'
+    ? {...setup.intake,owner:setup.enrollmentOwner,spki:setup.proposal?.spki} : null;
+  const currentCase = intake || (setup?.device && data?.facts && data.scope &&
+    (data.state==='payer' || data.state==='transfer')
+    ? {...setup.device,scope:data.scope,facts:data.facts} : null);
   return <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,
     display:'grid',gap:14,marginBottom:20,overflowWrap:'anywhere'}}>
     <h2>Business · 5 USDT · Ручная проверка</h2>
@@ -86,7 +100,23 @@ export function BusinessReview() {
       <small>Галочки показывают настройки. Котировка, проверка плательщика и решение по переводу выполняются отдельно.</small>
     </details>}
     {setup?.conflict && <p role="alert">Настройки расходятся или уже есть заказ. Новый мандат не создаётся. Сверьте действующую привязку.</p>}
-    {setup?.enrollmentOwner && <ReviewerEnrollment owner={setup.enrollmentOwner} onEnrolled={()=>{void read();}} />}
+    {currentCase && !busy && !error && <InlineBusinessReview key={currentCase.scope}
+      {...currentCase} submit={async ({spki,proof,report})=>{
+        if (report.scope!==currentCase.scope || (currentCase.spki && currentCase.spki!==spki)) throw Error();
+        if (intake) {
+          const result = await post<NonNullable<Setup['proposal']>>('/surf-finance/business-mandate',{spki,proof,report});
+          const grant = result.data;
+          if (grant.owner!==currentCase.owner || grant.reviewer!==2 ||
+              grant.pilot!=='surf-business-pilot-tron-5-v1' || grant.spki!==spki) throw Error();
+          await verifyProof(grant.owner,grant.spki,grant.proof);
+        } else await post(path,report);
+        await read();
+      }}/>}
+    {setup?.awaitingBinding && <p role="status">Подпись по плательщику сохранена. Оператору нужно привязать публичный мандат к серверу. До привязки оплата закрыта.</p>}
+    {setup?.enrollmentOwner && !setup.proposal && <details>
+      <summary>Зарегистрировать ключ отдельно для автономной подписи</summary>
+      <ReviewerEnrollment owner={setup.enrollmentOwner} onEnrolled={()=>{void read();}} />
+    </details>}
     {setup?.proposal && <div style={{display:'grid',gap:10}}>
       <strong>{setup.checks?.enrolled ? 'Мандат проверен сервером' : 'Мандат создан. Ожидается привязка к серверу.'}</strong>
       <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
@@ -99,21 +129,23 @@ export function BusinessReview() {
       <small role="status">{copyMessage}</small>
       <small>Один выпуск Business на 5 USDT в TRON. Решения по плательщику и по переводу подписываются отдельно.</small>
     </div>}
-    {setup?.signer && <div>
+    {setup?.signer && data?.facts && <details>
+      <summary>Автономная подпись на отдельном устройстве</summary>
       <button type="button" disabled={busy} onClick={()=>saveSigner(setup.signer!)}
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
         Скачать инструмент подписи
       </button>
       <p>Откройте файл локально на устройстве проверяющего.
       Закрытый ключ, пароль и материалы проверки должны остаться у вас.</p>
-    </div>}
-    {setup?.checks?.assigned && !setup.signer && !setup.conflict && !setup.enrollmentOwner && !setup.proposal && <p>Создание мандата доступно в учётной записи проверяющего при активном ручном режиме и привязке Business.</p>}
+    </details>}
+    {setup?.checks?.assigned && !setup.signer && !setup.conflict && !setup.enrollmentOwner && !setup.proposal && <p>Проверяющий может сразу подписать заключение по плательщику в Business. Мандат создаётся при первой подписи.</p>}
     <div role="status">{error ? (setup?.checks?.enrolled && !setup.signer ? 'Данные проверки доступны назначенному проверяющему.' :
       'Не удалось подтвердить статус. Проверьте права и обновите данные.') :
       data && data.state==='unassigned' && (setup?.enrollmentOwner || setup?.proposal) ? null : data && labels[data.state]}</div>
-    {data?.facts && data.scope && <>
+    {(intake || data?.state==='payer') && <p>Решение действует до 24 часов. До истечения допуска при открытии счёта должно оставаться более 30 минут.</p>}
+    {data?.facts && data.scope && <details open={!currentCase}>
+      <summary>Импортировать заключение, подписанное автономно</summary>
       <strong>{data.subject}</strong>
-      {data.state==='payer' && <p>Положительное решение действует до 24 часов. Счёт нужно открыть, пока до истечения решения остаётся более 30 минут. Решение одноразовое.</p>}
       <details><summary>Данные для сверки</summary>
         <pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify({facts:data.facts,scope:data.scope},null,2)}</pre>
       </details>
@@ -122,6 +154,6 @@ export function BusinessReview() {
           onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void read(file);}}/>
       </label>
       <small>Загружайте только заключение по этому этапу. Документы клиента хранятся отдельно.</small>
-    </>}
+    </details>}
   </section>;
 }
