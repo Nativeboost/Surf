@@ -20,7 +20,7 @@ export const payerReview = async (app: Core.Strapi, subject: string) =>
 const invalid = () => new errors.ValidationError('Проверьте полномочия, подпись, срок и данные проверки.');
 type Actor = { id:number; email:string };
 
-function manualMode() {
+export function manualMode() {
   return process.env.SCORECHAIN_MODE === 'off' && !process.env.SCORECHAIN_API_KEY &&
     !process.env.SCORECHAIN_MIN_SCORE;
 }

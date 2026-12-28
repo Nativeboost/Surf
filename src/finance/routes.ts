@@ -1,3 +1,4 @@
+import { reviewSetup } from './business-review-setup';
 import { supportReviewer, businessReview, submitBusinessReview } from './manual-aml';
 import { riskSandbox } from './risk-sandbox';
 import { scorechainCoverage, scorechainPolicy } from './scorechain';
@@ -55,6 +56,15 @@ export function registerFinance(strapi: Core.Strapi) {
   strapi.server.routes({
     type: 'admin',
     routes: [
+      {
+        method:'GET',path:'/surf-finance/business-review-setup',info:{type:'admin'},
+        config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireBusinessReview(ctx);
+          ctx.set('X-Content-Type-Options','nosniff');
+          ctx.body = await reviewSetup(strapi,ctx.state.user);
+        },
+      },
       {
         method:'GET',path:'/surf-finance/business-review',info:{type:'admin'},
         config:{policies:['admin::isAuthenticatedAdmin']},

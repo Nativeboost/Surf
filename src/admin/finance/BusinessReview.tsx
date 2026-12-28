@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {useFetchClient} from '@strapi/strapi/admin';
 
 const labels = {
-  unassigned:'Ответственный за проверку и регламент ещё не назначены.',
+  unassigned:'Сервер пока не подтвердил мандат проверяющего.',
   wallet_unavailable:'Сервер не подтвердил кошелёк для приёма USDT.',
   payer:'Проверьте личность плательщика, санкционные риски и происхождение средств.',
   payer_verified:'Заключение по плательщику принято. Счёт создаёт покупатель при доступной оплате.',
@@ -14,14 +14,36 @@ const labels = {
 type Review = {request?:{reference:string;requestedAt:string}; state:keyof typeof labels; scope?:string; subject?:string; facts?:Record<string,unknown>};
 const path = '/surf-finance/business-review';
 
+const checkLabels = {
+  assigned:'Проверяющий активен и имеет нужную роль',
+  pinned:'Аккаунт привязан к Business',
+  manual:'Ручная проверка разрешена',
+  receiving:'Настроены приём USDT и доступ к Tatum',
+  issue:'Выпуск разрешён, лимиты заданы',
+  hook:'Секрет вебхука подключён',
+  limits:'Лимиты пополнений заданы',
+  enrolled:'Мандат привязан к проверяющему и аккаунту',
+};
+type Setup = {checks:Record<keyof typeof checkLabels,boolean>|null;signer?:string};
+
+function saveSigner(source:string) {
+  const link = document.createElement('a');
+  link.download='Surf-Business-Reviewer.html';
+  link.href=URL.createObjectURL(new Blob([source],{type:'application/octet-stream'}));
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+}
+
 export function BusinessReview() {
   const {get,post} = useFetchClient();
+  const [setup,setSetup] = useState<Setup>();
   const [data,set] = useState<Review>();
   const [busy,wait] = useState(false);
   const [error,fail] = useState(false);
   async function read(file?:File) {
     if (busy) return;
     wait(true); fail(false);
+    setSetup(undefined);
     try {
       if (file) {
         if (!data?.scope || file.size>4096) throw Error();
@@ -34,6 +56,8 @@ export function BusinessReview() {
         if (!window.confirm(action + ' для ' + data.subject + ' · Business · 5 USDT?')) return;
         await post(path,report);
       }
+      const current = await get<Setup>(path+'-setup').catch(()=>null);
+      if (current?.data?.checks) setSetup(current.data);
       const response = await get<Review>(path);
       if (!Object.hasOwn(labels,response.data.state)) throw Error();
       set(response.data);
@@ -49,10 +73,31 @@ export function BusinessReview() {
       style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
       {busy ? 'Проверяем…' : 'Проверить статус'}
     </button>
-    <div role="status">{error ? 'Не удалось подтвердить статус. Проверьте права и обновите данные.' :
+    {setup?.checks && <details open={!setup.checks.enrolled}>
+      <summary>Условия проверки Business</summary>
+      <ul style={{listStyle:'none',padding:0,marginTop:12}}>
+        {(Object.keys(checkLabels) as (keyof typeof checkLabels)[]).map(k=>
+          <li key={k} style={{marginBottom:6}}>
+            <strong>{setup.checks?.[k]===true ? '✓' : '—'}</strong> {checkLabels[k]}
+          </li>)}
+      </ul>
+      <small>Галочки показывают настройки. Котировка, проверка плательщика и решение по переводу выполняются отдельно.</small>
+    </details>}
+    {setup?.signer && <div>
+      <button type="button" disabled={busy} onClick={()=>saveSigner(setup.signer!)}
+        style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
+        Скачать инструмент подписи
+      </button>
+      <p>Откройте файл локально на устройстве проверяющего. Для настройки передайте оператору только mandate.json.
+      Закрытый ключ, пароль и материалы проверки должны остаться у вас.</p>
+    </div>}
+    {setup?.checks?.assigned && !setup.signer && <p>Инструмент подписи доступен в учётной записи проверяющего при активном ручном режиме и привязке Business.</p>}
+    <div role="status">{error ? (setup?.checks?.enrolled && !setup.signer ? 'Данные проверки доступны назначенному проверяющему.' :
+      'Не удалось подтвердить статус. Проверьте права и обновите данные.') :
       data && labels[data.state]}</div>
     {data?.facts && data.scope && <>
       <strong>{data.subject}</strong>
+      {data.state==='payer' && <p>Положительное решение действует до 24 часов. Счёт нужно открыть, пока до истечения решения остаётся более 30 минут. Решение одноразовое.</p>}
       <details><summary>Данные для сверки</summary>
         <pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify({facts:data.facts,scope:data.scope},null,2)}</pre>
       </details>
