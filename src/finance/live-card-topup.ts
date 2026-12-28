@@ -63,6 +63,23 @@ export function liveTopUpAmounts(amount: number, retailBps: number, providerBps:
 }
 
 // Quotes check current headroom. Recheck under the submission lock before the debit.
+// Customer limits use gross receipts, independently of the shared issuer
+// budget. One open order per owner prevents overlapping unpaid invoices.
+export function withinBusinessLimits(gross: number, used: number) {
+  return Number.isSafeInteger(gross) && gross >= minTopUpCents && gross <= 50_000 &&
+    Number.isSafeInteger(used) && used >= 0 && used + gross <= 200_000;
+}
+
+async function customerRoom(db: Core.Strapi['db']['connection'], owner: string, gross: number) {
+  const midnight = new Date();
+  midnight.setUTCHours(0, 0, 0, 0);
+  const [{ used }] = await db('surf_live_tron_deposits')
+    .where({ checkout_kind: paidTopUp, customer_ref: owner })
+    .whereNotNull('issuer_attempt_at').whereRaw('(issuer_attempt_at >= ? OR issuer_state <> ?)', [midnight, 'funded'])
+    .sum('total_cents as used');
+  return withinBusinessLimits(gross, Number(used ?? 0));
+}
+
 async function usedFundingBudget(db: Core.Strapi['db']['connection']) {
   const midnight = new Date();
   midnight.setUTCHours(0, 0, 0, 0);
@@ -84,6 +101,7 @@ export async function quoteLiveTopUp(app: Core.Strapi, buyer: Buyer, input: Reco
   const business = card.productSlug === businessProduct;
   const limit = business ? businessSubsidyLimit(app, buyer) : 0;
   if (limit === null || (business && (!card.fundingReady || card.customerEmail !== buyer.email))) throw invalid();
+  if (business && !await customerRoom(app.db.connection, buyer.subject, grossCents)) throw invalid();
   const [terms, tariffs] = await Promise.all([
     izipayPaidTopUp().terms(card).catch(() => null), listTopUpTariffs(app, false),
   ]);
@@ -109,6 +127,7 @@ async function reserveSubmission(app: Core.Strapi, id: number, maximum: number, 
     const row = await store.findOne({ where });
     if (!row || !paidKeyAllows(row.productSlug, row.customerRef, row.customerEmail) ||
         !await confirmedOrderFunds(app, trx, row)) return null;
+    if (row.productSlug === businessProduct && !await customerRoom(trx, row.customerRef, row.totalCents)) return null;
     if (row.totalCents > maximum || await usedFundingBudget(trx) + row.topupGrossCents > budget) return null;
     const issuerAttemptAt = new Date();
     const result = await transition(app, row.id, 'topup_requested', { where, data: {
