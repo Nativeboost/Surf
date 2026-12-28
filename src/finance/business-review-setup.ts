@@ -1,12 +1,12 @@
-import { invoiceSummary, reservedInvoice } from './business-invoice';
-import { reserveBusinessInvoice } from './live-deposit';
-import { createHash } from 'node:crypto';
+import { buyerDigest, digest, invoiceSummary, reservedInvoice } from './business-invoice';
+import { createLiveDeposit, liveInvoice, reserveBusinessInvoice } from './live-deposit';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { businessKeyStatus } from './issuers/paid-key';
-import { existingBusinessOrder, manualMode, payerReview, recordPayerReport, supportReviewer } from './manual-aml';
+import { existingBusinessOrder, heldCheckout, manualMode, reviewableReceipt, payerReview, recordPayerReport, supportReviewer } from './manual-aml';
 import { admissionFacts, mandate, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
 import { issuanceConfig, paidWebhookSecret, topUpLimits } from './paid-card-policy';
 import { receivingConfig } from './receiving-wallet';
@@ -31,23 +31,39 @@ async function enrollment(app: Core.Strapi) {
   return {assigned,pinned,owner};
 }
 
-async function unused(app:Core.Strapi) {
+async function unused(app:Core.Strapi,allowReceipt=false) {
+  const order = await existingBusinessOrder(app,{subject});
   return process.env.SURF_BUSINESS_AML_MANDATE===undefined &&
-    !await payerReview(app,subject) && !await existingBusinessOrder(app,{subject}) &&
+    !await payerReview(app,subject) && (!order || (allowReceipt && await reviewableReceipt(app,order))) &&
     !await app.db.query('api::flex-pilot-card.flex-pilot-card').count({where:{ownerSubject:subject}});
 }
 
-// The operator can reserve only the fixed invitation. Owner identity for
-// payment still comes from the independent authenticated customer service.
+// Only the reserving operator can open this invoice for the pinned customer.
+// The QR and address stay in the authenticated customer view.
 export async function issueBusinessInvoice(app:Core.Strapi, actor:Actor, input:unknown) {
   if (!actor?.roles?.some(role=>role.code==='strapi-super-admin') ||
       !Number.isSafeInteger(actor.id) || actor.id===reviewer || app.db.dialect.client!=='postgres')
     throw new errors.ForbiddenError();
   const body = input as Record<string,unknown>;
-  if (!body || Object.keys(body).sort().join(',')!=='quantity,quotedCents,slug' ||
+  const open = !!body && Object.keys(body).sort().join(',')==='quantity,quotedCents,reference,slug';
+  if (!body || (!open && Object.keys(body).sort().join(',')!=='quantity,quotedCents,slug') ||
       body.slug!=='apple-google-pay' || body.quantity!==1 || body.quotedCents!==500)
     throw new errors.ValidationError('Invalid Business invoice terms.');
   const buyer = {subject,email:process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase() ?? ''};
+  if (open) {
+    const invoice=await reservedInvoice(app);
+    if (!invoice || invoice.reference!==body.reference || invoice.operator!==actor.id ||
+        invoice.owner!==buyerDigest(buyer) || !businessKeyStatus().businessKeyBound)
+      throw new errors.ForbiddenError();
+    const current=await existingBusinessOrder(app,buyer);
+    if (current) {
+      if (current.reference!==invoice.reference || current.customerRef!==subject ||
+          current.customerEmail!==buyer.email) throw unavailable();
+      return {reference:invoice.reference};
+    }
+    return createLiveDeposit(app,buyer,{slug:invoice.slug,quantity:1,quotedCents:invoice.amountCents,
+      nonce:randomBytes(16).toString('hex')});
+  }
   return reserveBusinessInvoice(app,buyer,actor.id,async()=>{
     const state = await enrollment(app);
     const proposal = await cases(app).get({key:slot}) as PilotGrant|null;
@@ -68,7 +84,7 @@ export async function createBusinessMandate(app:Core.Strapi, actor:Actor, body:u
   return app.db.transaction(async ({trx})=>{
     await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
     const {assigned,pinned,owner} = await enrollment(app);
-    if (!assigned || !pinned || !manualMode() || !await unused(app)) throw unavailable();
+    if (!assigned || !pinned || !manualMode() || !await unused(app,true)) throw unavailable();
     const proposal:PilotGrant = {pilot:pilotScope,owner,reviewer,spki,proof};
     const candidate = readMandate(proposal);
     if (!candidate || candidate.pilot!==pilotScope) throw unavailable();
@@ -110,16 +126,30 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   if (invalid) return {checks,conflict:true};
   const reserved = await reservedInvoice(app);
   if (reserved && reserved.owner!==owner) return {checks,conflict:true};
-  const invoice = reserved && !await existingBusinessOrder(app,{subject})
-    ? {invoice:invoiceSummary(reserved),...(operator ? {issuerTopUpBps:reserved.issuerTopUpBps} : {})}
-    : {};
+  const buyer={subject,email:process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase() ?? ''};
+  const order=reserved ? await existingBusinessOrder(app,buyer) : null;
+  if (order && (order.reference!==reserved?.reference || order.customerRef!==subject ||
+      order.customerEmail!==buyer.email)) return {checks,conflict:true};
+  const invoice = reserved ? {invoice:invoiceSummary(reserved),
+    ...(operator ? {issuerTopUpBps:reserved.issuerTopUpBps} : {})} : {};
+  if (operator && reserved && order) {
+    const current=await liveInvoice(app,buyer,reserved.reference);
+    const qrReady=!!current && current.state==='awaiting' && !!current.address && !!current.qr &&
+      current.totalCents===500 && digest(current.address)===reserved.destinationHash &&
+      new Date(current.expiresAt).getTime()>Date.now();
+    Object.assign(invoice,{payment:{state:current?.state,expiresAt:current?.expiresAt,qrReady}});
+  }
   if (proposal && !config && await payerReview(app,subject)) return {checks,proposal,awaitingBinding:true,...invoice};
   if (operator) {
     const canReserve = !reserved && checks.receiving && checks.issue && checks.hook && checks.limits && await unused(app);
-    return {checks,...invoice,...(proposal ? {proposal} : {}),...(canReserve ? {canReserve:true} : {})};
+    const canOpen = reserved && !order && reserved.operator===actor.id && wallet && checks.issue &&
+      checks.hook && checks.limits && await heldCheckout(app,buyer,wallet.treasury);
+    return {checks,...invoice,...(proposal ? {proposal} : {}),...(canReserve ? {canReserve:true} : {}),
+      ...(canOpen ? {canOpen:true} : {})};
   }
   if (!config) {
-    if (!await unused(app)) return {checks,conflict:true};
+    if (order && !await reviewableReceipt(app,order)) return {checks,...invoice,waitingForReceipt:true};
+    if (!await unused(app,true)) return {checks,conflict:true};
     const facts = wallet?.treasury ? admissionFacts({owner,reviewer,pilot:pilotScope},wallet.treasury) : undefined;
     return {checks,proposal,...invoice,enrollmentOwner:owner,
       ...(facts ? {intake:{facts,scope:scopeOf(facts)}} : {})};

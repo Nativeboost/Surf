@@ -1,6 +1,6 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice, saveInvoice } from './business-invoice';
-import { manualAdmission, payerReview } from './manual-aml';
-import { manualProvider, mandate, validAdmission } from './manual-aml-evidence';
+import { existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview } from './manual-aml';
+import { manualProvider, mandate, reservedIntake, validAdmission } from './manual-aml-evidence';
 import { cardMailReady } from '../customer/pilot-mail';
 import { relayLiveNotices } from './activation-receipt';
 import { amlQueue, screenDeposit } from './amlbot';
@@ -68,6 +68,11 @@ async function businessCheckout(app: Core.Strapi, buyer: Buyer) {
     where:{customerRef:buyer.subject,amlProvider:manualProvider},select:['id']})) return null;
   if (process.env.SURF_BUSINESS_AML_MANDATE === undefined) {
     if (app.db.dialect.client === 'postgres' && await payerReview(app,buyer.subject)) return null;
+    if (buyer.subject==='surf-account-6' && await reservedInvoice(app)) {
+      const wallet=await receivingConfig(app);
+      return wallet && paidWebhookSecret() && await heldCheckout(app,buyer,wallet.treasury) &&
+        !await existingBusinessOrder(app,buyer) ? issuanceConfig() : null;
+    }
     return paidCheckoutConfig();
   }
   const wallet = await receivingConfig(app);
@@ -161,8 +166,11 @@ export async function createLiveDeposit(
   app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>, kind: typeof paidCheckout | typeof paidTopUp = paidCheckout,
 ) {
   const topup = kind === paidTopUp;
-  const issuer = topup ? null : input.slug === businessProduct && process.env.SURF_BUSINESS_AML_MANDATE !== undefined
-    ? (paidWebhookSecret() && mandate() ? issuanceConfig() : null) : paidCheckoutConfig();
+  const pinned = !topup && input.slug===businessProduct && buyer.subject==='surf-account-6' &&
+    businessKeyStatus().businessKeyBound && !!await reservedInvoice(app);
+  const issuer = topup ? null : pinned ? (paidWebhookSecret() ? issuanceConfig() : null)
+    : input.slug === businessProduct && process.env.SURF_BUSINESS_AML_MANDATE !== undefined
+      ? (paidWebhookSecret() && mandate() ? issuanceConfig() : null) : paidCheckoutConfig();
   const config = await receivingConfig(app);
   const store = app.db.query(deposits);
   // Top-ups inherit the owned card's product, never a caller-supplied slug.
@@ -246,14 +254,18 @@ export async function createLiveDeposit(
     // Freeze the obligation on both paid order types, independently of provider responses.
     const policy = scorechainPolicy();
     const manual = business && !topup && process.env.SURF_BUSINESS_AML_MANDATE !== undefined;
-    if (activate && !manual) throw new errors.ValidationError('Business admission required.');
+    const held = !!activate && !manual && pinned && await heldCheckout(app,buyer,destination) &&
+      !await existingBusinessOrder(app,buyer) && !await alreadyIssued(app,buyer) &&
+      !await store.findOne({where:{customerEmail:buyer.email},select:['id']});
+    if (activate && !manual && !held) throw new errors.ValidationError('Business review unavailable.');
     const admission = manual ? await manualAdmission(app,buyer,destination) : null;
     if (business && !topup && !manual && app.db.dialect.client === 'postgres' &&
         await payerReview(app,buyer.subject)) throw new errors.ValidationError('Business under review.');
-    if (manual ? !admission : policy.state !== 'required')
+    if (manual ? !admission : !held && policy.state !== 'required')
       throw new errors.ValidationError('Paid card checkout unavailable.');
     const created = await store.create({data:{
-      ...(admission ? {amlProvider:manualProvider,amlDetails:{manual:{admission}}} :
+      ...(held ? {amlProvider:manualProvider,amlDetails:{manual:{intake:reservedIntake}}} :
+        admission ? {amlProvider:manualProvider,amlDetails:{manual:{admission}}} :
         {amlProvider:'scorechain',scorechainMinimum:policy.minimum}),
       ...(business ? { surfSubsidyCents: Math.max(0, load ? load.issuerCents - load.customerCents : feeLimit - pilotIssueCents) } : {}),
       documentId:randomUUID().replaceAll('-',''), reference:invoiceReference,address,addressIndex:index,
@@ -317,7 +329,9 @@ async function prepareAddress(app: Core.Strapi, row: PendingDeposit) {
   if (row.amlProvider === manualProvider) {
     const c = mandate();
     const saved = await store.findOne({where:owned});
-    if (!c || !saved || !validAdmission(c,{...saved,openedAt:new Date(opened).toISOString(),expiresAt:new Date(opened+invoiceLife).toISOString()})) {
+    const held = saved && await heldOrder(app,saved) && saved.amlStatus==='required' &&
+      await heldCheckout(app,{subject:saved.customerRef,email:saved.customerEmail},saved.treasuryAddress);
+    if (!held && (!c || !saved || !validAdmission(c,{...saved,openedAt:new Date(opened).toISOString(),expiresAt:new Date(opened+invoiceLife).toISOString()}))) {
       await transition(app,row.id,'manual_admission_invalid',{where:owned,data:{
         paymentState:'review',paymentReviewReason:'address_unavailable',nextCheckAt:null,
       }});
@@ -432,7 +446,9 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
   }
   if (state === 'awaiting' && row.amlProvider === manualProvider) {
     const c = mandate();
-    if (!c || !validAdmission(c,row) || row.customerEmail !== buyer.email || row.amlStatus !== 'required')
+    const held = row.customerEmail===buyer.email && await heldOrder(app,row) &&
+      await heldCheckout(app,buyer,row.treasuryAddress);
+    if ((!held && (!c || !validAdmission(c,row))) || row.customerEmail !== buyer.email || row.amlStatus !== 'required')
       state = 'review';
   }
   const showAddress = state === 'awaiting' && hasManagedIntake(row.checkoutKind);

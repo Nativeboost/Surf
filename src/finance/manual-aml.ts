@@ -1,4 +1,4 @@
-import { buyerDigest, invoiceSummary, reservedInvoice } from './business-invoice';
+import { buyerDigest, digest, invoiceSummary, reservedInvoice } from './business-invoice';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { randomBytes } from 'node:crypto';
@@ -9,7 +9,7 @@ import { receivingConfig } from './receiving-wallet';
 import { mainnetTransfers } from './tron-mainnet';
 import { addressHex } from './nile';
 import { admissionFacts, authentic, belongs, mandate, manualCleared, manualProvider,
-  reviewDay, scopeOf, transferFacts, validAdmission, type Mandate, type Report } from './manual-aml-evidence';
+  pilotScope, reservedIntake, reviewDay, scopeOf, transferFacts, validAdmission, type Mandate, type Report } from './manual-aml-evidence';
 
 const uid = 'api::live-deposit.live-deposit';
 // Store the decision in an owner-specific, write-once slot. A hold survives
@@ -26,11 +26,24 @@ type Actor = { id:number; email:string };
 // replacement. Eligibility always verifies it against the Worker key.
 export async function recordPayerReport(app: Core.Strapi, c: Mandate, report: Report) {
   const wallet = await receivingConfig(app);
+  const row = await existingBusinessOrder(app,c);
   if (!wallet || !manualMode() || !await assignedReviewer(app,c) ||
       !authentic(c,admissionFacts(c,wallet.treasury),report) ||
       Date.now()-report.at > reviewDay ||
       (report.decision==='pass' && !eligible(c,wallet.treasury,report)) ||
-      await payerReview(app,c.subject) || await existingBusinessOrder(app,c)) throw invalid();
+      await payerReview(app,c.subject)) throw invalid();
+  if (row) {
+    if (c.pilot!==pilotScope || !await reviewableReceipt(app,row) ||
+        report.at < new Date(row.receivedAt).getTime()) throw invalid();
+    if (report.decision==='hold') {
+      const result=await transition(app,row.id,'manual_aml_hold',{
+        where:{id:row.id,reference:row.reference,txId:row.txId,transferIndex:row.transferIndex,
+          amlStatus:'pending',paymentState:'received',sweepState:'waiting',issuerState:'not_requested'},
+        data:{amlStatus:'review',paymentState:'review',sweepState:'review',nextCheckAt:null},
+      },{reviewer:'admin:'+c.reviewer,scope:report.scope,reviewedAt:report.at});
+      if (result.count!==1) throw invalid();
+    }
+  }
   await cases(app).set({key:slot(c.subject),value:report});
 }
 
@@ -46,7 +59,7 @@ export function supportReviewer(actor: Actor & {roles?: {code:string}[]}) {
     actor.roles?.length === 1 && actor.roles[0].code === 'surf-business-aml-reviewer-my6pqw25';
 }
 
-async function assignedReviewer(app: Core.Strapi, c: Mandate) {
+async function assignedReviewer(app: Core.Strapi, c: Pick<Mandate,'reviewer'|'email'|'subject'>) {
   const actor = await app.db.query('admin::user').findOne({
     where:{id:c.reviewer,isActive:true,blocked:false},select:['id','email'],
     populate:{roles:{select:['code']}},
@@ -71,6 +84,49 @@ async function reviewQueueReady(app: Core.Strapi) {
 export async function existingBusinessOrder(app: Core.Strapi, c: Pick<Buyer,'subject'>) {
   return app.db.query(uid).findOne({where:{$or:[{amlProvider:manualProvider},
     {customerRef:c.subject, checkoutKind:{$in:['paid_izipay','izipay_topup']}}]}});
+}
+
+// This only permits receiving the exact operator-reserved 5 USDT on hold.
+// No unbound or rejected decision can be retried through this path.
+export async function heldCheckout(app:Core.Strapi,buyer:Buyer,treasury:string) {
+  if (buyer.subject!=='surf-account-6' || app.db.dialect.client!=='postgres' ||
+      !businessKeyStatus().businessKeyBound || !paidKeyAllows('apple-google-pay',buyer.subject,buyer.email) ||
+      !manualMode() || process.env.SURF_BUSINESS_AML_MANDATE!==undefined) return false;
+  const invoice=await reservedInvoice(app);
+  return !!invoice && invoice.owner===buyerDigest(buyer) && invoice.treasuryHash===digest(treasury) &&
+    !await payerReview(app,buyer.subject) && !await cases(app).get({key:'pilot-enrollment-v1-'+buyer.subject}) &&
+    await assignedReviewer(app,{...buyer,reviewer:2});
+}
+
+type Order = NonNullable<Awaited<ReturnType<typeof existingBusinessOrder>>>;
+
+// Match the reserved address and the exact pinned identity again on disclosure
+// and review. A matching marker alone is never enough to release funds.
+export async function heldOrder(app:Core.Strapi,row:Order) {
+  if (row?.amlDetails?.manual?.intake!==reservedIntake || row.amlProvider!==manualProvider ||
+      row.checkoutKind!=='paid_izipay' || row.productSlug!=='apple-google-pay' || row.totalCents!==500 ||
+      row.issuerProvider!=='izipay' || row.customerRef!=='surf-account-6' || !row.customerEmail ||
+      row.issuerState!=='not_requested' || row.signedSweep || row.treasuryTxId || row.additionalPaymentReview ||
+      row.paymentReviewReason || !row.address || !row.treasuryAddress || row.address===row.treasuryAddress ||
+      !manualMode() || !businessKeyStatus().businessKeyBound ||
+      !paidKeyAllows(row.productSlug,row.customerRef,row.customerEmail)) return false;
+  const invoice=await reservedInvoice(app);
+  return !!invoice && invoice.reference===row.reference && invoice.addressIndex===row.addressIndex &&
+    invoice.owner===buyerDigest({subject:row.customerRef,email:row.customerEmail}) &&
+    invoice.destinationHash===digest(row.address) && invoice.treasuryHash===digest(row.treasuryAddress) &&
+    (await receivingConfig(app))?.treasury===row.treasuryAddress;
+}
+
+export async function reviewableReceipt(app:Core.Strapi,row:Order) {
+  if (!await heldOrder(app,row) || row.paymentState!=='received' || row.amlStatus!=='pending' ||
+      row.sweepState!=='waiting' || row.receivedUnits!=='5000000' || !row.txId ||
+      !Number.isSafeInteger(row.transferIndex) || row.transferIndex<0 || row.amlDetails.manual.admission ||
+      row.amlDetails.manual.transfer || row.amlDetails.manual.sender) return false;
+  const at=new Date(row.receivedAt).getTime();
+  return at>=new Date(row.openedAt).getTime() && at<=new Date(row.expiresAt).getTime() &&
+    at<=Date.now() && at+reviewDay>=Date.now() &&
+    !!await app.db.query(transferClaims).findOne({where:{orderReference:row.reference,
+      orderSlot:row.reference+':deposit',transferKey:transferKey(row.txId,row.transferIndex)}});
 }
 
 // A customer can queue one case. This slot is separate from both signed
@@ -140,7 +196,7 @@ export async function manualAdmission(app: Core.Strapi, buyer: Buyer, treasury: 
   return eligible(c,treasury,r) && await assignedReviewer(app,c) ? r : null;
 }
 
-function isReviewer(c: Mandate, actor: Actor) {
+function isReviewer(c: Pick<Mandate,'reviewer'|'email'>, actor: Actor) {
   return actor.id === c.reviewer && !!actor.email?.trim() && actor.email.trim().toLowerCase() !== c.email;
 }
 
@@ -151,11 +207,17 @@ function authorize(c: Mandate, actor: Actor) {
 async function inspect(app: Core.Strapi, c: Mandate) {
   const cfg = await receivingConfig(app);
   if (!cfg) return {state:'wallet_unavailable'} as const;
-  const row = await existingBusinessOrder(app,c);
+  let row = await existingBusinessOrder(app,c);
   const r = await payerReview(app,c.subject);
   if (!row) {
     if (!r) return {state:'payer', facts:admissionFacts(c,cfg.treasury)} as const;
     return {state:eligible(c,cfg.treasury,r) ? 'payer_verified' : 'hold'} as const;
+  }
+  if (row.amlDetails?.manual?.intake===reservedIntake && !row.amlDetails.manual.admission) {
+    if (c.pilot!==pilotScope || !await reviewableReceipt(app,row)) return {state:'hold'} as const;
+    if (!r) return {state:'payer',facts:admissionFacts(c,cfg.treasury)} as const;
+    // Keep the receipt pending until both genuine signatures can be committed together.
+    row={...row,amlDetails:{manual:{intake:reservedIntake,admission:r}}};
   }
   if (!belongs(c,row) || !validAdmission(c,row) || row.treasuryAddress !== cfg.treasury ||
       !r || row.amlDetails.manual.admission.signature !== r.signature) return {state:'hold'} as const;
