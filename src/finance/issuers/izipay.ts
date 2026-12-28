@@ -3,6 +3,7 @@ import { scorechainPolicy } from '../scorechain';
 import { paidKeySource } from './paid-key';
 import { izipayTestNotice } from './izipay-notice';
 import { createHmac } from 'node:crypto';
+import { setTimeout as wait } from 'node:timers/promises';
 import { issuerBalanceFreshMs, type IssuerCardBalance } from '../customer-ledger';
 import {
   cents,
@@ -120,6 +121,25 @@ function funding(
   };
 }
 
+// A price lookup and checkout can hit the same signed GET in one second,
+// even through different connection objects. Reserve a real clock second for
+// each read instead of reusing a stale quote or retrying an issuer write.
+// Only bounded list pages and balance are tracked. No secrets or card IDs.
+const lastReadSecond = new Map<string, number>();
+async function reserveReadSecond(source: string, resource: string) {
+  const slot = source + ':' + resource;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const now = Date.now();
+    const second = Math.floor(now / 1000);
+    if ((lastReadSecond.get(slot) ?? -1) < second) {
+      lastReadSecond.set(slot,second);
+      return String(second);
+    }
+    await wait(1001 - now % 1000);
+  }
+  throw new Error('Issuer read busy');
+}
+
 // Keys, not a base URL override, select the environment. Never forward a bearer
 // token to an alternative host or follow a provider redirect.
 function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'topup' | 'wallet', evidence?: ManualRow) {
@@ -173,7 +193,10 @@ function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'top
     if (raw) headers['Content-Type'] = 'application/json';
     if (key) headers['X-Idempotency-Key'] = key;
     if (secret) {
-      const ts = String(Math.floor(Date.now() / 1000));
+      const checkoutRead = raw === undefined &&
+        (source === 'IZIPAY_FLEX_PILOT' || source === 'IZIPAY_FLEX_ISSUE') &&
+        (resource === 'balance' || /^cards\?limit=100&page=(?:[1-9]|[1-4]\d|50)$/.test(resource));
+      const ts = checkoutRead ? await reserveReadSecond(source,resource) : String(Math.floor(Date.now() / 1000));
       headers['X-Timestamp'] = ts;
       headers['X-Signature'] = createHmac('sha256', secret)
         .update([ts, raw === undefined ? 'GET' : 'POST', path, raw ?? ''].join('\n'))
