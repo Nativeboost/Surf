@@ -854,8 +854,9 @@ def check(browser, width, height):
                                         canTopUp=business_offer == 'issued' or wallet_acknowledged,
                                         maxTopUpCents=20000)] if business_offer in ('issued', 'dedicated') else business_result,
                         liveOnly=business_offer != 'uninvited',
-                        businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'older', 'delisted', 'review', 'paused', 'resume') else None,
+                        businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'older', 'delisted', 'review', 'paused', 'preparing', 'resume') else None,
                         businessReview=(dict(state='paused',reference='SC-123456ABCD') if business_offer == 'paused' else
+                            dict(state='preparing') if business_offer == 'preparing' else
                             (review_requests[0] if review_requests else dict(state='available')) if business_offer == 'review' else None),
                         livePurchases=[dict(reference=business_ref,productSlug='apple-google-pay',purpose='issue',
                                             totalCents=500,state=business_state)] if business_offer == 'resume' else [],
@@ -1558,35 +1559,64 @@ def check(browser, width, height):
     expect(pay).to_have_count(0)
     methods.get_by_role('button',name='Request review').click()
     address = methods.get_by_role('button',name='Get payment address')
-    expect(address).to_be_enabled()
+    check_status = methods.get_by_role('button',name='Check status',exact=True)
+    support = methods.get_by_role('link',name='Contact support',exact=True)
+    status = methods.get_by_role('status')
+    expect(status).to_contain_text('Account verification is in progress. We’ll unlock payment when it’s complete.')
+    expect(check_status).to_be_enabled()
+    expect(address).to_have_count(0)
+    expect(pay).to_have_count(0)
     expect(methods).not_to_contain_text('SC-123456ABCD')
     business_offer = 'paused'
-    page.reload()
-    expect(address).to_be_enabled()
-    expect(methods).not_to_contain_text(re.compile('SC-123456ABCD|review is paused|Last checked'))
+    check_status.click()
+    expect(status).to_contain_text('Account verification is paused. Contact support to continue.')
+    expect(support).to_have_attribute('href','/dashboard/support')
+    expect(address).to_have_count(0)
+    expect(methods).not_to_contain_text('SC-123456ABCD')
     expect(page.get_by_text('03 Done',exact=True)).to_be_visible()
     expect(page.locator('[aria-current="step"]')).to_have_text('02 Payment')
     expect(methods.get_by_role('button',name='Request review')).to_have_count(0)
     expect(pay).to_have_count(0)
-    assert calls.count('live-tron') == before
-    address.click()
-    expect(methods.get_by_role('status')).to_contain_text('No invoice was created')
-    assert len(address_attempts) == 1
-    expect(methods.get_by_role('status')).to_contain_text('verification')
     expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    business_offer = 'preparing'
+    check_status.click()
+    expect(status).to_contain_text('Checking card availability. No payment is due yet.')
+    expect(support).to_have_count(0)
+    expect(address).to_have_count(0)
+    expect(pay).to_have_count(0)
+    business_offer = 'ready'
+    check_status.click()
+    expect(pay).to_be_enabled()
+    expect(check_status).to_have_count(0)
+    assert calls.count('live-tron') == before and len(review_requests) == 1
+
+    # A valid quote can be withdrawn between rendering Pay and submitting.
+    # Resume only after refreshing, preserving the nonce across a 422 retry.
+    business_offer = 'paused'
+    pay.click()
+    expect(status).to_contain_text('Account verification is paused.')
+    expect(address).to_have_count(0)
+    expect(pay).to_have_count(0)
+    expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+    assert len(address_attempts) == 1
+    business_offer = 'ready'
+    check_status.click()
+    expect(pay).to_be_enabled()
+    assert len(address_attempts) == 1
     business_offer = 'resume'
-    expect(address).to_be_enabled()
-    address.click()
+    pay.click()
     expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
     assert len(address_attempts) == 2 and address_attempts[0] == address_attempts[1]
     business_offer = 'paused'
     page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
-    expect(address).to_be_enabled()
-    assert calls.count('live-tron') == before + 2 and len(review_requests) == 1
+    expect(check_status).to_be_enabled()
     business_offer = 'ready'
+    check_status.click()
+    expect(pay).to_be_enabled()
+    assert calls.count('live-tron') == before + 2 and len(review_requests) == 1
     start = len(calls)
-    address.click()
+    pay.click()
     expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
     assert calls[start] == 'live-tron' and len(address_attempts) == 3
     assert address_attempts[2] != address_attempts[1]
