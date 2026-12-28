@@ -1517,8 +1517,8 @@ def check(browser, width, height):
             expect(page.get_by_role('heading',name='Pay with crypto')).to_be_visible()
             expect(page.get_by_text('02 Payment',exact=True)).to_be_visible()
             expect(page.get_by_text('$5.00',exact=True).filter(visible=True)).to_be_visible()
-            expect(methods.get_by_role('button',name='Check payment status')).to_be_enabled()
-            expect(methods.get_by_role('status')).to_contain_text('No payment is due')
+            expect(methods.get_by_role('button',name='Get payment address')).to_be_enabled()
+            expect(page.get_by_text('03 Done',exact=True)).to_be_visible()
             expect(methods.get_by_role('button',name='Pay 5.00 USDT')).to_have_count(0)
             expect(page.get_by_role('button',name='Retry checkout')).to_have_count(0)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
@@ -1551,21 +1551,30 @@ def check(browser, width, height):
     expect(rail).to_be_checked()
     expect(pay).to_have_count(0)
     methods.get_by_role('button',name='Request review').click()
-    expect(methods.get_by_role('status')).to_contain_text('SC-123456ABCD')
+    address = methods.get_by_role('button',name='Get payment address')
+    expect(address).to_be_enabled()
+    expect(methods).not_to_contain_text('SC-123456ABCD')
     business_offer = 'paused'
     page.reload()
-    expect(methods.get_by_role('status')).to_contain_text('SC-123456ABCD')
-    expect(methods.get_by_role('status')).to_contain_text('review is paused')
+    expect(address).to_be_enabled()
+    expect(methods).not_to_contain_text(re.compile('SC-123456ABCD|review is paused|Last checked'))
+    expect(page.get_by_text('03 Done',exact=True)).to_be_visible()
+    expect(page.locator('[aria-current="step"]')).to_have_text('02 Payment')
     expect(methods.get_by_role('button',name='Request review')).to_have_count(0)
     expect(pay).to_have_count(0)
+    address.click()
+    expect(methods.get_by_role('status')).to_contain_text('No invoice was created')
     expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
-    business_offer = 'ready'
-    methods.get_by_role('button',name='Check payment status').click()
-    expect(pay).to_be_enabled()
-    expect(methods.get_by_text('Request SC-123456ABCD')).to_have_count(0)
+    business_offer = 'resume'
+    address.click()
+    expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
+    business_offer = 'paused'
+    page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
+    expect(address).to_be_enabled()
     assert calls.count('live-tron') == before and len(review_requests) == 1
-    pay.click()
+    business_offer = 'ready'
+    address.click()
     expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
     if width < 768:
         assert page.get_by_alt_text('Invoice QR').bounding_box()['width'] >= 144

@@ -229,6 +229,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   const [invoice, setInvoice] = React.useState(null);
   const refreshInvoice = React.useRef(null);
   const [actionError, setError] = React.useState('');
+  const [addressUnavailable, setAddressUnavailable] = React.useState(false);
   const error = actionError || (portfolio?.isError && (account ? 'Could not refresh. Showing the last known balance.' : 'Could not load your account.'));
   const [busy, setBusy] = React.useState(false);
   const [amount, setAmount] = React.useState('');
@@ -239,6 +240,9 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   const settled = React.useRef(null);
   const invoiceId = query.get('invoice');
   const buy = query.get('buy');
+  React.useEffect(() => {
+    setAddressUnavailable(false);
+  }, [loc.search, user.id, account?.paidBusinessPriceUsd]);
   const funding = page === 'add-money' || query.has('fund') || query.has('live-fund') || query.get('step') === 'network';
   const currency = cents => (cents / 100).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
   const cardKey = card => card.saleReference + '/' + card.cardNumber;
@@ -811,14 +815,17 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       header('Card unavailable'),link('Back to cards',shop,C.backBtn));
     const displayCents = pending ? Math.round(preview*100) : liveCents;
     const mainnet = {id:'live-tron',asset:'USDT',network:'TRON mainnet · TRC-20',badge:currency(invoice?.totalCents ?? displayCents)+' USDT',color:'#26a17b',symbol:'₮'};
-    const receive = async mode => {
-      if (pending || (mode === 'live-tron' && !paid)) return;
-      const d=await submitOnce(mode,{slug:buy,quantity,...(mode==='live-tron'?{quotedCents:liveCents}:{})});
+    const createInvoice = async (mode, quotedCents) => {
+      const d=await submitOnce(mode,{slug:buy,quantity,...(mode==='live-tron'?{quotedCents}:{})});
       if (mode === 'live-tron') {
         if (!/^live-[0-9a-f]{32}$/.test(d?.reference)) throw new Error('Could not verify your invoice. Check your orders in Cards.');
         onAccountChanged?.();
       }
       go(shop+'?invoice='+encodeURIComponent(d.reference));
+    };
+    const receive = mode => {
+      if (pending || (mode === 'live-tron' && !paid)) return;
+      return createInvoice(mode,liveCents);
     };
     const simulation = {id:'simulation', asset:'USDT',network:'Simulation · No transfer',color:'#26a17b',symbol:'₮'};
     const methods = Networks.map(method => method.id==='usdt-trc20' ? {...method, network:'TRC-20 · TRON Nile testnet',badge:'Testnet'} :
@@ -844,12 +851,30 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const active = issued?.status === 'active';
     let body;
     if (businessPayment) {
-      // An invitation is display-only. Neither a status refresh nor a review
-      // submission can create an invoice, even if the quote becomes available.
+      // Only an explicit payment action may use a fresh quote. Background
+      // refreshes and review submissions never reserve a payment address.
       const checking = !!portfolio?.isFetching;
       const review = pending && displayCents === 500 && account.businessReview;
       const canRequest = review?.state === 'available' && !portfolio?.isError;
       const [existing] = openBusinessOrders(account,displayCents);
+      const continuePayment = async () => {
+        setAddressUnavailable(false);
+        const route = location.href;
+        const snapshot = managed ? await checkPrices() : {data:await api('portfolio')};
+        if (!mounted.current || location.href !== route) return;
+        if (snapshot.isError || !snapshot.data) throw new Error('Could not load payment details. Try again.');
+        const fresh = snapshot.data;
+        if (!managed) setAccount(fresh);
+        const matches = openBusinessOrders(fresh,displayCents);
+        if (matches.length === 1) return go(shop+'?invoice='+matches[0].reference);
+        if (matches.length > 1) throw new Error('Open your existing payment in Cards.');
+        if (fresh.liveOnly !== true || fresh.paidBusinessPriceUsd !== displayCents / 100 ||
+            !fresh.catalog?.some(p=>p.slug === buy)) {
+          setAddressUnavailable(true);
+          return;
+        }
+        return createInvoice(mainnet.id,displayCents);
+      };
       const requestReview = async () => {
         const result = await api('business-review',{slug:buy,quantity:1,quotedCents:displayCents});
         if (!mounted.current) return;
@@ -857,19 +882,14 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         else retry();
         if (!['paused','requested'].includes(result?.state)) throw new Error('Could not confirm your request.');
       };
-      const status = {
-        available:'Request an account review before payment.',
-        requested:'Your request is saved. Payment opens after approval.',
-        paused:'Account review is paused. Surf Card must resume it before you can pay.',
-        preparing:'Review complete. Your payment address is not ready yet.',
-        support:'Contact support about your order before sending funds.',
-      }[review?.state] ?? 'Surf Card has not confirmed this order yet. No payment is due.';
+      const status = review?.state === 'support' ? 'Contact support before sending funds.' :
+        addressUnavailable ? 'Payment is unavailable. No invoice was created.' : null;
       const action = existing
         ? link(existing.state === 'awaiting' ? 'Resume payment' : 'View order',shop+'?invoice='+existing.reference,C.payAction)
         : pending || portfolio?.isError
           ? review?.state === 'support' ? link('Contact support','/dashboard/support',C.payAction)
-            : act(checking ? 'Checking…' : canRequest ? (busy ? 'Submitting…' : 'Request review') : 'Check payment status',
-              canRequest ? requestReview : retry,C.payAction,checking)
+            : canRequest ? act(busy ? 'Submitting…' : 'Request review',requestReview,C.payAction,checking)
+            : act(checking || busy ? 'Checking…' : 'Get payment address',continuePayment,C.payAction,checking)
           : act(busy?'Creating invoice…':'Pay '+mainnet.badge,()=>receive(mainnet.id),C.payAction,checking);
       body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
         h('h2',{className:C.methodCard__title},'Choose payment method'),
@@ -880,11 +900,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
               h('span',{className:C.networkBtn__net},mainnet.network))),
           h('input',{type:'radio',name:'paymentMethod',value:mainnet.id,checked:true,readOnly:true})),
         existing ? h('p',{className:C.paymentNote,role:'status'},invoiceStatus(existing.state)) :
-          (pending || portfolio?.isError) && h('div',{className:C.paymentNote,role:'status'},
-            review?.reference && h('strong',null,'Request '+review.reference),
-            portfolio?.isError ? 'Could not refresh your order. Please try again.' : status,
-            !portfolio?.isError && portfolio?.fulfilledTimeStamp && h('small',null,
-              'Last checked '+new Date(portfolio.fulfilledTimeStamp).toLocaleTimeString())),
+          pending && status && h('p',{className:C.paymentNote,role:'status'},status),
         action);
     } else if (!invoice) body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
       h('h2',{className:C.methodCard__title},'Choose payment method'),
