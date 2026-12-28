@@ -46,6 +46,12 @@ export const portfolioApi = createApi({
         const review = invitation?.priceUsd === 5 && data.businessReview
         const reference = typeof review?.reference === 'string' && /^SC-[A-F0-9]{10}$/.test(review.reference)
           ? review.reference : null
+        // A reservation identifies the order. Only the invoice endpoint
+        // can supply a payment address, QR or expiry.
+        const reservation = review?.state === 'reserved' && review.amountCents === 500 &&
+          review.network === 'TRON' && review.asset === 'USDT' &&
+          typeof review.reference === 'string' && /^live-[a-f0-9]{32}$/.test(review.reference)
+          ? {state:'reserved', reference:review.reference} : null
         return { data: {
           cards: cards.map(({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps}) =>
             ({saleReference, cardNumber, nickname, productName, slug, activeSince, status, balanceCents, retailBps})),
@@ -56,7 +62,8 @@ export const portfolioApi = createApi({
           pendingFlexPriceUsd: data.liveOnly === true && data.paidFlexPriceUsd == null &&
             Number.isFinite(data.pendingFlexPriceUsd) && data.pendingFlexPriceUsd > 0 ? data.pendingFlexPriceUsd : null,
           businessInvitation: invitation,
-          businessReview: ['available','paused','preparing','support'].includes(review?.state) ||
+          businessReview: review?.state === 'reserved' ? reservation ?? {state:'preparing'} :
+            ['available','paused','preparing','support'].includes(review?.state) ||
             (review?.state === 'requested' && reference)
             ? {state:review.state, reference:['paused','requested'].includes(review.state) ? reference : null} : null,
           paidBusinessPriceUsd: data.liveOnly === true ? data.paidBusinessPriceUsd ?? null : null,
