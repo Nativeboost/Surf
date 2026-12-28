@@ -854,8 +854,10 @@ def check(browser, width, height):
                                         canTopUp=business_offer == 'issued' or wallet_acknowledged,
                                         maxTopUpCents=20000)] if business_offer in ('issued', 'dedicated') else business_result,
                         liveOnly=business_offer != 'uninvited',
-                        businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'older', 'delisted', 'review', 'paused', 'preparing', 'resume') else None,
+                        businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'older', 'delisted', 'review', 'paused', 'preparing', 'reserved', 'mismatch', 'resume') else None,
                         businessReview=(dict(state='paused',reference='SC-123456ABCD') if business_offer == 'paused' else
+                            dict(state='reserved', reference=business_ref, asset='USDT', network='TRON',
+                                 amountCents=500 if business_offer == 'reserved' else 501) if business_offer in ('reserved','mismatch') else
                             dict(state='preparing') if business_offer == 'preparing' else
                             (review_requests[0] if review_requests else dict(state='available')) if business_offer == 'review' else None),
                         livePurchases=[dict(reference=business_ref,productSlug='apple-google-pay',purpose='issue',
@@ -1585,6 +1587,21 @@ def check(browser, width, height):
     expect(support).to_have_count(0)
     expect(address).to_have_count(0)
     expect(pay).to_have_count(0)
+    business_offer = 'reserved'
+    check_status.click()
+    expect(status).to_contain_text('Invoice reserved. Payment opens after account verification.')
+    expect(status).to_contain_text(business_ref)
+    expect(page.locator('[aria-current="step"]')).to_have_text('02 Payment')
+    expect(pay).to_have_count(0)
+    expect(address).to_have_count(0)
+    expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    business_offer = 'mismatch'
+    check_status.click()
+    expect(status).not_to_contain_text(business_ref)
+    expect(check_status).to_be_enabled()
+    expect(address).to_have_count(0)
+    expect(pay).to_have_count(0)
     business_offer = 'ready'
     check_status.click()
     expect(pay).to_be_enabled()
@@ -1618,6 +1635,7 @@ def check(browser, width, height):
     start = len(calls)
     pay.click()
     expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
+    expect(page).to_have_url(origin + '/dashboard/cards?invoice=' + business_ref)
     assert calls[start] == 'live-tron' and len(address_attempts) == 3
     assert address_attempts[2] != address_attempts[1]
     if width < 768:
