@@ -39,7 +39,7 @@ export async function verifyProof(owner:string,spki:string,proof:string) {
       !await crypto.subtle.verify(algorithm,pub,decode(proof),statement(owner,spki))) throw Error();
 }
 
-export async function proveVault(file:File,password:string,owner:string) {
+export async function openVault(file:File,password:string,owner:string) {
   if (!file || file.size>4096) throw Error();
   const vault=JSON.parse(await file.text());
   if (vault.version!==1 || typeof vault.spki!=='string') throw Error();
@@ -51,5 +51,16 @@ export async function proveVault(file:File,password:string,owner:string) {
     {name:'AES-GCM',iv,additionalData:bytes(spki)},curve,false,['sign']);
   const proof=base64(await crypto.subtle.sign(algorithm,key,statement(owner,spki)));
   await verifyProof(owner,spki,proof);
+  return {spki,proof,sign:async (payload:string)=>{
+    const data=bytes(payload);
+    const signature=await crypto.subtle.sign(algorithm,key,data);
+    const pub=await crypto.subtle.importKey('spki',decode(spki),curve,false,['verify']);
+    if (!await crypto.subtle.verify(algorithm,pub,signature,data)) throw Error();
+    return base64(signature);
+  }};
+}
+
+export async function proveVault(file:File,password:string,owner:string) {
+  const {spki,proof}=await openVault(file,password,owner);
   return {spki,proof};
 }
