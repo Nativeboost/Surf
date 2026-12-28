@@ -879,12 +879,17 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         const result = await api('business-review',{slug:buy,quantity:1,quotedCents:displayCents});
         if (!mounted.current) return;
         await refreshOffer();
-        if (!['paused','requested'].includes(result?.state)) throw new Error('Could not confirm your request.');
+        if (!['paused','requested','reserved'].includes(result?.state)) throw new Error('Could not confirm your request.');
       };
       // A paused queue, an open review or a missing quote cannot be
       // advanced by posting another invoice. Refresh the offer instead.
       const paused = review?.state === 'paused';
-      const status = paused ? 'Account verification is paused. Contact support to continue.' :
+      const reserved = review?.state === 'reserved' &&
+        account.businessInvitation?.accountRef === 'surf-account-'+user.id && /^live-[a-f0-9]{32}$/.test(review.reference);
+      const status = reserved ? h(React.Fragment,null,
+          'Invoice reserved. Payment opens after account verification.', h('br'),
+          h('span',{style:{overflowWrap:'anywhere'}},review.reference)) :
+        paused ? 'Account verification is paused. Contact support to continue.' :
         review?.state === 'requested' ? 'Account verification is in progress. We’ll unlock payment when it’s complete.' :
         review?.state === 'preparing' ? 'Checking card availability. No payment is due yet.' :
         review?.state === 'support' ? 'Contact support before sending funds.' :

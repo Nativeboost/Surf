@@ -79,9 +79,9 @@ function ReviewStage(props:Props & {text:string}) {
     ? <p role="alert">Не удалось сверить данные с сервером. Обновите статус перед подписью.</p>
     : <p role="status">Сверяем данные с сервером…</p>;
 
-  const effect=decision==='hold' ? (transfer ? 'Остановить обработку перевода и выпуск карты' : 'Заблокировать создание счёта') :
+  const effect=decision==='hold' ? (transfer ? 'Остановить обработку перевода и выпуск карты' : 'Заблокировать оплату') :
     transfer ? 'Разрешить расчёты и выпуск карты после остальных проверок' :
-      'Разрешить создание одного счёта. Перевод потребуется проверить отдельно';
+      'Разрешить оплату одного счёта. Перевод потребуется проверить отдельно';
   async function sign() {
     if (busy || !verified || !decision) return;
     const a=sanctions.current?.files?.[0], b=source.current?.files?.[0], c=assessment.current?.files?.[0];

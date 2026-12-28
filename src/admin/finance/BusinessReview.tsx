@@ -8,7 +8,7 @@ const labels = {
   unassigned:'Сервер пока не подтвердил мандат проверяющего.',
   wallet_unavailable:'Сервер не подтвердил кошелёк для приёма USDT.',
   payer:'Проверьте личность плательщика, санкционные риски и происхождение средств.',
-  payer_verified:'Заключение по плательщику принято. Счёт создаёт покупатель при доступной оплате.',
+  payer_verified:'Заключение по плательщику принято. Покупатель сможет открыть оплату после подтверждения котировки.',
   awaiting_transfer:'Ожидаем подтверждение перевода в TRON.',
   transfer:'Проверьте отправителя, его связь с плательщиком, происхождение средств и риск перевода.',
   transfer_verified:'Заключение по переводу принято. Статус выпуска смотрите в Live Sales.',
@@ -32,9 +32,17 @@ type Setup = {
   signer?:string; enrollmentOwner?:string;
   proposal?:{pilot:string;owner:string;reviewer:number;spki:string;proof:string};
   conflict?:boolean; awaitingBinding?:boolean;
+  canReserve?:boolean;
+  invoice?:{reference:string;amountCents:500;network:'TRON';asset:'USDT'};
+  issuerTopUpBps?:number;
   intake?:{facts:Record<string,unknown>;scope:string};
   device?:{owner:string;spki:string};
 };
+
+function reserved(invoice:Setup['invoice']) {
+  return invoice?.amountCents===500 && invoice.network==='TRON' && invoice.asset==='USDT' &&
+    typeof invoice.reference==='string' && /^live-[a-f0-9]{32}$/.test(invoice.reference);
+}
 
 function saveSigner(source:string) {
   const link = document.createElement('a');
@@ -51,9 +59,12 @@ export function BusinessReview() {
   const [busy,wait] = useState(false);
   const [error,fail] = useState(false);
   const [copyMessage,setCopyMessage] = useState('');
-  async function read(file?:File) {
-    if (busy) return;
+  const [unconfirmed,setUnconfirmed] = useState(false);
+  const canReserve = setup?.canReserve===true && !setup.invoice && !setup.conflict;
+  async function read(file?:File, reserve=false) {
+    if (busy || (reserve && (!canReserve || file))) return;
     wait(true); fail(false);
+    setUnconfirmed(false);
     setCopyMessage('');
     try {
       if (file) {
@@ -63,12 +74,17 @@ export function BusinessReview() {
         if (!['pass','hold'].includes(report.decision) ||
             !['payer','transfer'].includes(data.state)) throw Error();
         const action = report.decision === 'hold' ? 'Приостановить проверку' :
-          data.state === 'payer' ? 'Разрешить создание счёта' : 'Разрешить обработку перевода и выпуск карты';
+          data.state === 'payer' ? 'Разрешить оплату' : 'Разрешить обработку перевода и выпуск карты';
         if (!window.confirm(action + ' для ' + data.subject + ' · Business · 5 USDT?')) return;
         await post(path,report);
       }
+      if (reserve) {
+        // A lost response can still mean the reservation committed. Read it back before showing a result.
+        await post('/surf-finance/business-invoice',{slug:'apple-google-pay',quantity:1,quotedCents:500}).catch(()=>null);
+      }
       const current = await get<Setup>(path+'-setup').catch(()=>null);
       setSetup(current?.data?.checks ? current.data : undefined);
+      if (reserve) setUnconfirmed(!current?.data?.checks || !reserved(current.data.invoice));
       const response = await get<Review>(path);
       if (!Object.hasOwn(labels,response.data.state)) throw Error();
       set(response.data);
@@ -85,6 +101,23 @@ export function BusinessReview() {
     <h2>Business · 5 USDT · Ручная проверка</h2>
     <p>Один выпуск на основной сети TRON. Пополнения проверяются отдельно.</p>
     {data?.request && <strong>Заявка {data.request.reference} · {new Date(data.request.requestedAt).toLocaleString('ru-RU')}</strong>}
+    {canReserve && <>
+      <p>Покупатель surf-account-6 · USDT TRC-20. Для оплаты потребуется допуск плательщика.</p>
+      <button type="button" disabled={busy} onClick={()=>read(undefined,true)}
+        style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
+        Выставить счёт Business · 5 USDT
+      </button>
+    </>}
+    {setup?.invoice && reserved(setup.invoice) && <div role="status">
+      <strong>Счёт Business · 5 USDT · TRON</strong>
+      <p>{setup.invoice.reference}</p>
+      {typeof setup.issuerTopUpBps==='number' && Number.isSafeInteger(setup.issuerTopUpBps) &&
+        setup.issuerTopUpBps>=0 && setup.issuerTopUpBps<=10000 &&
+        <p>Комиссия эмитента за пополнение · {(setup.issuerTopUpBps/100).toLocaleString('ru-RU')}%</p>}
+      {(!setup.checks?.enrolled || data?.state==='payer') &&
+        <p>Оплата закрыта. Адрес и QR появятся в кабинете покупателя после допуска плательщика и проверки котировки.</p>}
+    </div>}
+    {unconfirmed && <p role="alert">Сервер не подтвердил выставление счёта. Обновите статус Business.</p>}
     <button type="button"  disabled={busy} onClick={()=>read()}
       style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
       {busy ? 'Проверяем…' : 'Проверить статус'}
@@ -142,7 +175,7 @@ export function BusinessReview() {
     <div role="status">{error ? (setup?.checks?.enrolled && !setup.signer ? 'Данные проверки доступны назначенному проверяющему.' :
       'Не удалось подтвердить статус. Проверьте права и обновите данные.') :
       data && data.state==='unassigned' && (setup?.enrollmentOwner || setup?.proposal) ? null : data && labels[data.state]}</div>
-    {(intake || data?.state==='payer') && <p>Решение действует до 24 часов. До истечения допуска при открытии счёта должно оставаться более 30 минут.</p>}
+    {(intake || data?.state==='payer') && <p>Решение действует до 24 часов. При открытии оплаты до истечения допуска должно оставаться более 30 минут.</p>}
     {data?.facts && data.scope && <details open={!currentCase}>
       <summary>Импортировать заключение, подписанное автономно</summary>
       <strong>{data.subject}</strong>

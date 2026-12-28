@@ -1,3 +1,5 @@
+import { invoiceSummary, reservedInvoice } from './business-invoice';
+import { reserveBusinessInvoice } from './live-deposit';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -33,6 +35,25 @@ async function unused(app:Core.Strapi) {
   return process.env.SURF_BUSINESS_AML_MANDATE===undefined &&
     !await payerReview(app,subject) && !await existingBusinessOrder(app,{subject}) &&
     !await app.db.query('api::flex-pilot-card.flex-pilot-card').count({where:{ownerSubject:subject}});
+}
+
+// The operator can reserve only the fixed invitation. Owner identity for
+// payment still comes from the independent authenticated customer service.
+export async function issueBusinessInvoice(app:Core.Strapi, actor:Actor, input:unknown) {
+  if (!actor?.roles?.some(role=>role.code==='strapi-super-admin') ||
+      !Number.isSafeInteger(actor.id) || actor.id===reviewer || app.db.dialect.client!=='postgres')
+    throw new errors.ForbiddenError();
+  const body = input as Record<string,unknown>;
+  if (!body || Object.keys(body).sort().join(',')!=='quantity,quotedCents,slug' ||
+      body.slug!=='apple-google-pay' || body.quantity!==1 || body.quotedCents!==500)
+    throw new errors.ValidationError('Invalid Business invoice terms.');
+  const buyer = {subject,email:process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase() ?? ''};
+  return reserveBusinessInvoice(app,buyer,actor.id,async()=>{
+    const state = await enrollment(app);
+    const proposal = await cases(app).get({key:slot}) as PilotGrant|null;
+    return state.assigned && state.pinned && manualMode() && await unused(app) &&
+      (!proposal || readMandate(proposal)?.pilot===pilotScope);
+  });
 }
 
 // A public enrollment is a proposal for the operator, never an authorization.
@@ -87,12 +108,20 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
     (proposal && config && (config.pilot!==pilotScope ||
       config.key.export({type:'spki',format:'der'}).toString('base64')!==proposal.spki));
   if (invalid) return {checks,conflict:true};
-  if (proposal && !config && await payerReview(app,subject)) return {checks,proposal,awaitingBinding:true};
-  if (operator) return proposal ? {checks,proposal} : {checks};
+  const reserved = await reservedInvoice(app);
+  if (reserved && reserved.owner!==owner) return {checks,conflict:true};
+  const invoice = reserved && !await existingBusinessOrder(app,{subject})
+    ? {invoice:invoiceSummary(reserved),...(operator ? {issuerTopUpBps:reserved.issuerTopUpBps} : {})}
+    : {};
+  if (proposal && !config && await payerReview(app,subject)) return {checks,proposal,awaitingBinding:true,...invoice};
+  if (operator) {
+    const canReserve = !reserved && checks.receiving && checks.issue && checks.hook && checks.limits && await unused(app);
+    return {checks,...invoice,...(proposal ? {proposal} : {}),...(canReserve ? {canReserve:true} : {})};
+  }
   if (!config) {
     if (!await unused(app)) return {checks,conflict:true};
     const facts = wallet?.treasury ? admissionFacts({owner,reviewer,pilot:pilotScope},wallet.treasury) : undefined;
-    return {checks,proposal,enrollmentOwner:owner,
+    return {checks,proposal,...invoice,enrollmentOwner:owner,
       ...(facts ? {intake:{facts,scope:scopeOf(facts)}} : {})};
   }
   const template = await readFile(join(process.cwd(),'tools','business-review.html'),'utf8');
@@ -100,7 +129,7 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
     .replace('__ENROLLMENT_MODE__',config.pilot ?? 'document')
     .replace('__REVIEWER_SPKI__',config.key.export({type:'spki',format:'der'}).toString('base64'));
   if (!signer.includes(owner)) throw new Error('Invalid reviewer template');
-  return {checks,proposal,signer,...(config.pilot===pilotScope ? {device:{
+  return {checks,proposal,...invoice,signer,...(config.pilot===pilotScope ? {device:{
     owner,spki:config.key.export({type:'spki',format:'der'}).toString('base64')
   }} : {})};
 }
