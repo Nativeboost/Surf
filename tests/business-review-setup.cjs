@@ -22,14 +22,15 @@ const reviewer={id:2,email:'support@surf.cards',roles:[{code:'surf-business-aml-
 const admin={id:1,email:'operator@example.invalid',roles:[{code:'strapi-super-admin'}]};
 const utils={errors:{ForbiddenError:Error,ValidationError:Error}};
 const binding={businessKeyStatus:()=>({businessKeyBound:true}),paidKeyAllows:()=>true};
-const manual=load('manual-aml',{'@strapi/utils':utils});
 const evidence=load('manual-aml-evidence',{'./issuers/paid-key':binding,'./custody':{mainnets:{TRON:{tokens:{USDT:'test-contract'}}}}});
+const receiving={'./receiving-wallet':{receivingConfig:async()=>({treasury:'fixture-treasury'})}};
+const manual=load('manual-aml',{'@strapi/utils':utils,'./manual-aml-evidence':evidence,...receiving});
 const {reviewSetup,createBusinessMandate}=load('business-review-setup',{
   '@strapi/utils':utils,
   './manual-aml':manual,
   './manual-aml-evidence':evidence,
   './issuers/paid-key':binding,
-  './receiving-wallet':{receivingConfig:async()=>({})},
+  ...receiving,
   './paid-card-policy':{issuanceConfig:()=>null,paidWebhookSecret:()=>true,topUpLimits:()=>true},
 });
 function app(row,order=false) {
@@ -46,13 +47,72 @@ function app(row,order=false) {
   }}};
 }
 const owner=createHash('sha256').update('surf-account-6\npilot@example.invalid').digest('hex');
-function prove() {
-  const {privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+function prove({privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})) {
   const spki=publicKey.export({type:'spki',format:'der'}).toString('base64');
   const proof=sign('sha256',Buffer.from(JSON.stringify([evidence.pilotScope,owner,2,spki])),
     {key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64');
   return {spki,proof};
 }
+test('a single signed review enrolls the device but cannot unlock payment without an independent matching pin',async()=>{
+  const buyer={subject:env.SURF_BUSINESS_PILOT_SUBJECT,email:env.SURF_BUSINESS_PILOT_EMAIL};
+  const wallet='fixture-treasury';
+  for (const decision of ['hold','pass']) {
+    const actor={...reviewer};
+    const db=app(actor);
+    const key=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+    const grant=prove(key);
+    const {intake}=await reviewSetup(db,actor);
+    assert.equal(intake.facts.treasury,wallet);
+    assert.equal(intake.facts.owner,owner);
+    assert.equal(intake.facts.stage,'payer');
+    assert.equal(intake.facts.units,'5000000');
+    assert.equal(intake.scope,evidence.scopeOf(intake.facts));
+    assert.equal((await reviewSetup(db,admin)).intake,undefined);
+    const signed=(at=Date.now(),scope=intake.scope)=>{
+      const fields={scope,at,decision,sanctions:'b'.repeat(64),source:'c'.repeat(64),assessment:'d'.repeat(64)};
+      const signature=sign('sha256',Buffer.from(JSON.stringify([evidence.manualProvider,...Object.values(fields)])),
+        {key:key.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64');
+      return {...fields,signature};
+    };
+    const report=signed();
+    const payload={...grant,report};
+    const admit=(to=wallet)=>manual.manualAdmission(db,buyer,to);
+    await assert.rejects(createBusinessMandate(db,admin,payload));
+    await assert.rejects(createBusinessMandate(app(reviewer,true),actor,payload));
+    for (const bad of [
+      {...payload,privateKey:'forbidden'}, {...prove(),report},
+      {...grant,report:signed(Date.now()+3600000)}, {...grant,report:signed(Date.now()-86400001)},
+      {...grant,report:signed(Date.now(),'f'.repeat(64))},
+      {...grant,report:{...report,assessment:report.source}},
+      {...grant,report:{...report,decision:decision==='pass'?'hold':'pass'}},
+    ]) await assert.rejects(createBusinessMandate(db,actor,bad));
+    assert.equal((await reviewSetup(db,admin)).proposal,undefined);
+    assert.equal(await manual.payerReview(db,buyer.subject),undefined);
+    const proposal=await createBusinessMandate(db,actor,payload);
+    assert.deepEqual(proposal,{pilot:evidence.pilotScope,reviewer:2,owner,...grant});
+    const staged=await reviewSetup(db,admin);
+    assert.equal(staged.awaitingBinding,true);
+    assert.equal(staged.checks.enrolled,false);
+    assert.ok(!JSON.stringify(staged).includes(report.signature));
+    assert.equal((await reviewSetup(db,actor)).intake,undefined);
+    await assert.rejects(createBusinessMandate(db,actor,payload));
+    assert.equal(await admit(),null);
+    env.SURF_BUSINESS_AML_MANDATE=JSON.stringify({...proposal,...prove()});
+    assert.equal((await reviewSetup(db,actor)).conflict,true);
+    assert.equal(await admit(),null);
+    env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(proposal);
+    assert.equal((await reviewSetup(db,actor)).device.spki,grant.spki);
+    assert.equal((await reviewSetup(db,admin)).device,undefined);
+    assert.equal(await admit('other-treasury'),null);
+    assert.equal(await manual.manualAdmission(db,{...buyer,subject:'surf-account-1'},wallet),null);
+    assert.deepEqual(await admit(),decision==='pass'?report:null);
+    actor.roles=[];
+    assert.equal(await admit(),null);
+    delete env.SURF_BUSINESS_AML_MANDATE;
+    assert.equal(await admit(),null);
+    assert.deepEqual(await manual.payerReview(db,buyer.subject),report);
+  }
+});
 test('only the dedicated reviewer can propose a key. Registration is not payment approval',async()=>{
   const db=app(reviewer);
   const key=prove();
