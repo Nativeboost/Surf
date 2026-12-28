@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 """Exercise the production bundle at the public origin with an isolated account API."""
 import base64
 import hashlib
@@ -675,7 +675,12 @@ def check(browser, width, height):
     paid_checkout = False
     business_offer = None
     business_ref = 'live-' + 'd' * 32
-    business_expiry = invoice['expiresAt']
+    business_expiry = (datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()
+    # Isolated layout fixture with an invalid checksum and no usable destination.
+    business_address = 'T123456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+    business_qr = 'data:image/svg+xml;base64,' + base64.b64encode(
+        b'<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192"><text x="24" y="96">UI test</text></svg>').decode()
+    business_asset = 'USDT'
     business_state = 'awaiting'
     business_result = []
     address_attempts = []
@@ -770,7 +775,8 @@ def check(browser, width, height):
             if action == 'view' and data.get('reference') == business_ref:
                 return reply(dict(invoice,reference=business_ref,mode='tron_mainnet',productName='Business',
                                   productSlug='apple-google-pay',totalCents=500,state=business_state,
-                                  expiresAt=business_expiry,address='TEST-INVOICE-ONLY'))
+                                  expiresAt=business_expiry,address=business_address,qr=business_qr,
+                                  network='TRON',asset=business_asset))
             if business_offer == 'issued':
                 if action == 'card-code':
                     assert data == dict(reference=live_ref, prepareWallet=True)
@@ -1540,6 +1546,7 @@ def check(browser, width, height):
             proceed_business.click()
             expect(methods.get_by_role('button')).to_have_count(1)
             expect(methods.get_by_role('button')).to_have_text('Pay 5.00 USDT')
+            expect(methods).to_contain_text('Surf holds your transfer until review is complete. Refunds are not automatic.')
             expect(methods.get_by_role('radio',name=re.compile('USDT.*TRON mainnet'))).to_be_enabled()
             page.goto(origin + '/dashboard/cards?buy=virtual-card&quantity=1')
             expect(methods.get_by_role('button')).to_have_count(1)
@@ -1589,7 +1596,7 @@ def check(browser, width, height):
     expect(pay).to_have_count(0)
     business_offer = 'reserved'
     check_status.click()
-    expect(status).to_contain_text('Invoice reserved. Payment opens after account verification.')
+    expect(status).to_contain_text('Invoice reserved. Checking payment availability.')
     expect(status).to_contain_text(business_ref)
     expect(page.locator('[aria-current="step"]')).to_have_text('02 Payment')
     expect(pay).to_have_count(0)
@@ -1638,28 +1645,46 @@ def check(browser, width, height):
     expect(page).to_have_url(origin + '/dashboard/cards?invoice=' + business_ref)
     assert calls[start] == 'live-tron' and len(address_attempts) == 3
     assert address_attempts[2] != address_attempts[1]
-    if width < 768:
-        assert page.get_by_alt_text('Invoice QR').bounding_box()['width'] >= 144
-    expect(page.get_by_text('TEST-INVOICE-ONLY',exact=True)).to_be_visible()
-    expect(page.get_by_role('button',name='Copy',exact=True)).to_be_enabled()
+    assert page.get_by_alt_text('Invoice QR').bounding_box()['width'] >= 176
+    expect(page.get_by_text(business_address,exact=True)).to_be_visible()
+    expect(page.get_by_role('timer')).to_have_text(re.compile(r'\d\d:\d\d'))
+    expect(page.get_by_text('Surf holds your transfer until review is complete. Refunds are not automatic.')).to_be_visible()
+    copy_address = page.get_by_role('button',name='Copy',exact=True)
+    expect(copy_address).to_be_enabled()
+    assert copy_address.bounding_box()['height'] >= 44
+    page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
+      configurable:true, value:{writeText:async value => {window.copiedAddress = value}}
+    })""")
+    copy_address.click()
+    expect(page.get_by_role('button',name='Copied',exact=True)).to_be_visible()
+    assert page.evaluate('window.copiedAddress') == business_address
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
     business_offer = 'resume'
     page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
     expect(pay).to_have_count(0)
     methods.get_by_role('link',name='Resume payment').click()
     expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
     page.reload()
-    expect(page.get_by_text('TEST-INVOICE-ONLY',exact=True)).to_be_visible()
+    expect(page.get_by_text(business_address,exact=True)).to_be_visible()
+    business_asset = 'USDC'
+    page.get_by_role('button',name='Check payment',exact=True).click()
+    expect(page.get_by_text('Check payment details before sending funds.',exact=True)).to_be_visible()
+    expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+    expect(page.get_by_text(business_address,exact=True)).to_have_count(0)
+    business_asset = 'USDT'
     business_expiry = '2000-01-01T00:00:00Z'
     page.reload()
     expect(page.get_by_text('Checking final blocks',exact=True)).to_be_visible()
     expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
-    expect(page.get_by_text('TEST-INVOICE-ONLY',exact=True)).to_have_count(0)
+    expect(page.get_by_text(business_address,exact=True)).to_have_count(0)
     for business_state in ['aml_pending', 'issuer_pending', 'issued']:
         page.get_by_role('button',name='Check payment',exact=True).click()
         expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
         if business_state != 'issued':
             expect(page.locator('[aria-current="step"]')).to_have_text('02 Payment')
             expect(page.get_by_role('status')).to_contain_text('Verifying payment' if business_state == 'aml_pending' else 'Waiting for card issuance')
+        if business_state == 'aml_pending':
+            expect(page.get_by_text('Your transfer is on hold for review. Do not send another payment.')).to_be_visible()
     expect(page.locator('[aria-current="step"]')).to_have_text('03 Done')
     ready_card = page.get_by_role('heading',name='Your Business card is ready')
     setup = page.get_by_role('button',name='Set up Apple Pay')
