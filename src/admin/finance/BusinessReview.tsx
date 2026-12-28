@@ -27,6 +27,11 @@ export function BusinessReview() {
         if (!data?.scope || file.size>4096) throw Error();
         const report = JSON.parse(await file.text());
         if (report.scope!==data.scope) throw Error();
+        if (!['pass','hold'].includes(report.decision) ||
+            !['payer','transfer'].includes(data.state)) throw Error();
+        const action = report.decision === 'hold' ? 'Приостановить проверку' :
+          data.state === 'payer' ? 'Разрешить создание счёта' : 'Разрешить обработку перевода и выпуск карты';
+        if (!window.confirm(action + ' для ' + data.subject + ' · Business · 5 USDT?')) return;
         await post(path,report);
       }
       const response = await get<Review>(path);
