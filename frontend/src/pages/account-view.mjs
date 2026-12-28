@@ -15,6 +15,13 @@ function invoiceStatus(state) {
   return messages[state] ?? 'Checking order status';
 }
 
+function openBusinessOrders(account, cents) {
+  return account?.livePurchases?.filter(p => p.productSlug === 'apple-google-pay' && p.purpose === 'issue' &&
+    p.totalCents === cents && /^live-[0-9a-f]{32}$/.test(p.reference) &&
+    ['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending',
+      'issuing','issuer_review','issuer_failed','review'].includes(p.state)) ?? [];
+}
+
 const mobileQuery = () => window.matchMedia('(max-width: 767px)');
 function subscribeMobile(listener) {
   const query = mobileQuery();
@@ -156,8 +163,8 @@ function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLi
     fundingLink,
     walletUntil > 0 && !card.walletAcknowledged && h('p',{role:'status'},'Open Apple Wallet → + → Debit or Credit Card. Enter the card manually by ',
       new Date(walletUntil).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}),
-      '. Enter the issuer’s verification code only in Wallet.'),
-    card.canPrepareWallet && !card.walletAcknowledged && !challenge && h('div',{className:styles.walletSetup},
+      '. Check your cardholder email for the issuer’s code. Enter it only in Wallet.'),
+    card.status === 'active' && card.canPrepareWallet && !card.walletAcknowledged && !challenge && h('div',{className:styles.walletSetup},
       !walletUntil && h('p',null,prepared || card.walletPrepared
         ? 'Confirm once your card appears in Apple Wallet.'
         : card.walletRequiredForTopUp && !card.canTopUp
@@ -342,10 +349,20 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         await portfolio.refetch();
         throw new Error('Review the current amount and fee before confirming again.');
       }
-      if (action !== 'fund' || !managed || (e.status && e.status < 500) || !mounted.current) throw e;
-      const status = await api('portfolio',{view:'fund-status',nonce});
-      if (!status.receipt) throw e;
-      result = status.receipt;
+      if (!managed || (e.status && e.status < 500) || !mounted.current) throw e;
+      if (action === 'live-tron' && body.slug === 'apple-google-pay' && body.quantity === 1) {
+        // A mobile disconnect can lose the response after the server reserved
+        // an address. Recover only the reference and always read the invoice
+        // through the authenticated view endpoint before showing its QR.
+        const snapshot = await portfolio.refetch();
+        const matches = openBusinessOrders(snapshot.data,body.quotedCents);
+        if (snapshot.isError || matches.length !== 1) throw e;
+        result = {reference:matches[0].reference};
+      } else if (action === 'fund') {
+        const status = await api('portfolio',{view:'fund-status',nonce});
+        if (!status.receipt) throw e;
+        result = status.receipt;
+      } else throw e;
     }
     sessionStorage.removeItem(key);
     return result;
@@ -540,11 +557,16 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         h('h2',{id:'selected-card-history'},'Active'),
         FundingHistory ? h(FundingHistory,{key:currentKey,card:current,currency,renderRows:activityRows,timeline:true}) : activityRows(transactions(current),null)));
   }
+  function issuedCard(card) {
+    return h(IssuedCard,{key:user.id+'/'+card.reference+'/'+card.status,React,card,
+      title:hasWallet(card) && account.liveOnly ? 'Business · Virtual' : cardLabel(card),api,styles:C,hidden:hiddenAmounts,
+      refresh:()=>{ if (managed) onAccountChanged?.(); else retry(); },
+      fundingLink:card.canTopUp && card.status === 'active' && link('Add money',liveFundLink(card),C.changeMethodBtn),
+      artwork:CardArtwork && cardArt(card,C.issuedArt,{issued:true})});
+  }
   function liveCards() {
     return account?.liveCards?.length ? h('section',{className:H.cardsPanel,'aria-label':'My cards'},h('h2',{className:H.cardsPanel__title},'My cards'),
-      account.liveCards.map(card=>h(IssuedCard,{key:user.id+'/'+card.reference,React,card,title:cardLabel(card),api,styles:C,hidden:hiddenAmounts,
-        refresh:()=>{ if (managed) onAccountChanged?.(); else retry(); },
-        fundingLink:card.canTopUp && link('Add money',liveFundLink(card),C.changeMethodBtn),artwork:CardArtwork && cardArt(card,C.issuedArt,{issued:true})}))) : null;
+      account.liveCards.map(issuedCard)) : null;
   }
   function pendingOrderFunds() {
     const funds = account.orderFunds;
@@ -814,6 +836,12 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const businessPayment = !invoice && buy === 'apple-google-pay' && (paid || pending);
     const businessInvoice = live && !topupInvoice && hasWallet(invoice);
     const issuedBusiness = businessInvoice && invoice.state === 'issued';
+    // Issuance and card availability are independent. An issued card can be
+    // frozen, or the portfolio may not yet include this invoice's card.
+    const issued = issuedBusiness && account.liveOnly && !portfolio?.isError &&
+      account.liveCards?.find(card => card.reference === invoiceId && /^live-[0-9a-f]{32}$/.test(card.reference) &&
+        hasWallet(card) && card.network === 'mastercard' && cardSuffix(card,null) && !card.providerMode);
+    const active = issued?.status === 'active';
     let body;
     if (businessPayment) {
       // An invitation is display-only. Neither a status refresh nor a review
@@ -821,10 +849,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       const checking = !!portfolio?.isFetching;
       const review = pending && displayCents === 500 && account.businessReview;
       const canRequest = review?.state === 'available' && !portfolio?.isError;
-      const existing = account.livePurchases?.find(p => p.productSlug === buy && p.purpose === 'issue' &&
-        p.totalCents === displayCents && /^live-[0-9a-f]{32}$/.test(p.reference) &&
-        ['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending',
-          'issuing','issuer_review','issuer_failed','review'].includes(p.state));
+      const [existing] = openBusinessOrders(account,displayCents);
       const requestReview = async () => {
         const result = await api('business-review',{slug:buy,quantity:1,quotedCents:displayCents});
         if (!mounted.current) return;
@@ -888,18 +913,22 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference+'paid';onAccountChanged?.();setReload(x=>x+1);},clsBtn),
         businessInvoice && ['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending','issuing'].includes(state) &&
           act(busy ? 'Checking…' : 'Check payment',()=>refreshInvoice.current?.(),C.payAction),
-        ['issued','simulated_active'].includes(state) && link(issuedBusiness && account.liveOnly ? 'Set up Apple Pay in Cards' : 'View issued cards',shop,issuedBusiness ? C.payAction : C.backBtn),
+        issuedBusiness && !issued && act(portfolio?.isFetching ? 'Checking card…' : 'Refresh card',retry,C.payAction,portfolio?.isFetching),
+        ['issued','simulated_active'].includes(state) && link('View issued cards',shop,C.backBtn),
         state==='topup_credited' && link('View card balance','/dashboard',C.backBtn),
         state==='paid' && link('Go to Home','/dashboard',C.backBtn));
       body=h('div',{className:C.invoiceCol},!businessInvoice && selector,details);
     }
     const complete = live ? ['issued','topup_credited'].includes(invoice.state) : Boolean(invoice);
     const step=(label,active)=>h('span',{className:active?C['steps--active']:undefined,'aria-current':active?'step':undefined},label);
-    return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},issuedBusiness ? 'Your Business card is ready' : invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
+    const businessTitle = active ? 'Your Business card is ready' :
+      issued?.status === 'frozen' ? 'Your Business card is frozen' : 'Business card issued';
+    return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},issuedBusiness ? businessTitle : invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
       h('p',{className:C.subtitle},issuedBusiness ? 'Payment confirmed · 1 card issued' : invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : businessPayment ? 'Business · 1 card' : 'Choose the asset and network you’ll pay with.'),
       h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!complete),' — ',step('03 Done',complete))),
+      issuedBusiness ? h('div',{className:C.grid,'data-payment':true},body,issued && issuedCard(issued)) :
       h('div',{className:C.grid,'data-payment':businessInvoice || !invoice && (paid || pending) || undefined},mobile && body,summary(invoice ?? product,topupInvoice ? 'Card top-up' : units+(units===1?' card':' cards'),topupInvoice ? 'Payment amount' : live || (!invoice && (paid || pending)) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && (paid || pending) ? displayCents : total),
-        pending || issuedBusiness ? null : topupInvoice ? 'The issuer credits your card after Surf verifies and receives the payment.' : live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
+        pending ? null : topupInvoice ? 'The issuer credits your card after Surf verifies and receives the payment.' : live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
   }
   const fundingNotice = query.has('funded') && account?.lastFundingReference===query.get('funded') &&
     h('div',{className:H.receiptNotice,role:'status'},
