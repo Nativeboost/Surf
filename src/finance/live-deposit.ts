@@ -1,3 +1,4 @@
+import { buyerDigest, digest, invoiceSummary, reservedInvoice, saveInvoice } from './business-invoice';
 import { manualAdmission, payerReview } from './manual-aml';
 import { manualProvider, mandate, validAdmission } from './manual-aml-evidence';
 import { cardMailReady } from '../customer/pilot-mail';
@@ -75,10 +76,16 @@ async function businessCheckout(app: Core.Strapi, buyer: Buyer) {
 }
 
 async function businessIssueOffer(app: Core.Strapi, buyer: Buyer) {
+  return businessTerms(app,buyer,await businessCheckout(app,buyer));
+}
+
+// A read-only issuer quote is independent of permission to take payment.
+// Only businessIssueOffer can supply a quote to the payment endpoints.
+async function businessTerms(app: Core.Strapi, buyer: Buyer, config: ReturnType<typeof issuanceConfig>) {
+  if (!config) return null;
   const subsidyLimit = businessSubsidyLimit(app, buyer);
   if (subsidyLimit === null ||
       !await cardMailReady(buyer.email)) return null;
-  const config = await businessCheckout(app,buyer);
   // Only the pinned Business invitation can stage issuance before opening
   // funding. Keep the approved limits and tariff mandatory even in this case.
   const fundingReady = businessKeyStatus().businessKeyBound
@@ -91,6 +98,59 @@ async function businessIssueOffer(app: Core.Strapi, buyer: Buyer) {
   if (!tariff || tariff.retailBps !== businessRetailBps || !await issuePrice(app, 0, businessProduct)) return null;
   return izipayPaidCard(businessProduct)
     .businessOffer(buyer.email, Math.min(pilotIssueCents + subsidyLimit, config.maxFeeCents)).catch(() => null);
+}
+
+async function lastIndex(app:Core.Strapi) {
+  const row = await app.db.query(deposits).findOne({orderBy:{addressIndex:'desc'},select:['addressIndex']});
+  return row?.addressIndex ?? 0;
+}
+
+async function dedicatedAddress(app:Core.Strapi, xpub:string, index:number) {
+  const {address} = await deriveTronAddress(xpub,index);
+  if (await app.db.query(treasury).count({where:{publicAddress:address}}) ||
+      await app.db.query('api::nile-receiver.nile-receiver').count({where:{address}}))
+    throw new errors.ValidationError('Use a dedicated mainnet receiving account.');
+  return address;
+}
+
+// Super-admin only. Recheck the owner, reviewer and absence of prior
+// obligations under the allocation lock after the remote read-only calls.
+export async function reserveBusinessInvoice(app:Core.Strapi,buyer:Buyer,operator:number,
+  ready:()=>Promise<boolean>) {
+  const unavailable = () => new errors.ValidationError('Business invoice unavailable.');
+  if (app.db.dialect.client!=='postgres' || buyer.subject!=='surf-account-6' ||
+      !businessKeyStatus().businessKeyBound || !paidWebhookSecret() || !await ready()) throw unavailable();
+  const owner = buyerDigest(buyer);
+  const previous = await reservedInvoice(app);
+  if (previous) {
+    if (previous.owner!==owner) throw unavailable();
+    return invoiceSummary(previous);
+  }
+  const wallet = await receivingConfig(app);
+  const terms = await businessTerms(app,buyer,issuanceConfig());
+  if (!wallet || !terms) throw unavailable();
+  await checkMainnetReader();
+  const index = await lastIndex(app)+1;
+  const address = await dedicatedAddress(app,wallet.xpub,index);
+  if ((await deriveTronAddress(wallet.xpub,0)).address===wallet.treasury) throw unavailable();
+  const history = await transferHistory(address,0);
+  if (history.overflow || history.ids.size || !invoiceQr(address)) throw unavailable();
+  return app.db.transaction(async ({trx})=>{
+    await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
+    if (!await ready()) throw unavailable();
+    const existing = await reservedInvoice(app);
+    if (existing) {
+      if (existing.owner!==owner) throw unavailable();
+      return invoiceSummary(existing);
+    }
+    const current = await receivingConfig(app);
+    if (!current || current.treasury!==wallet.treasury || current.xpub!==wallet.xpub ||
+        await lastIndex(app)+1!==index || !await issuePrice(app,pilotIssueCents,businessProduct) ||
+        await app.db.query(deposits).findOne({where:{ $or:[{address},{addressIndex:index},
+          {customerRef:buyer.subject},{customerEmail:buyer.email}]},select:['id']})) throw unavailable();
+    return saveInvoice(app,{owner,operator,addressIndex:index,destinationHash:digest(address),
+      treasuryHash:digest(wallet.treasury),issuerFeeLimitCents:terms.issueCents,issuerTopUpBps:terms.bps});
+  });
 }
 
 export async function businessPilotPrice(app: Core.Strapi, buyer: Buyer) {
@@ -172,16 +232,21 @@ export async function createLiveDeposit(
     const pool = await app.db.query(treasury).findOne({where:{
       active:true,asset:'USDT',network:'TRON',addressSource:'trust_wallet',publicAddress:destination}});
     if (!pool || first.address===destination) throw new errors.ValidationError('Mainnet receiving account is not configured.');
-    const latest = await store.findOne({orderBy:{addressIndex:'desc'},select:['addressIndex']});
-    const index = (latest?.addressIndex ?? 0) + 1;
-    const { address } = await deriveTronAddress(config.xpub,index);
-    if (await app.db.query(treasury).count({where:{publicAddress:address}}) ||
-        await app.db.query('api::nile-receiver.nile-receiver').count({where:{address}}))
-      throw new errors.ValidationError('Use a dedicated mainnet receiving account.');
+    const reserved = await reservedInvoice(app);
+    const activate = business && !topup && buyer.subject==='surf-account-6' ? reserved : null;
+    const index = activate?.addressIndex ?? Math.max(await lastIndex(app),reserved?.addressIndex ?? 0)+1;
+    const address = await dedicatedAddress(app,config.xpub,index);
+    if (activate && (!businessKeyStatus().businessKeyBound || activate.owner!==buyerDigest(buyer) ||
+        activate.destinationHash!==digest(address) || activate.treasuryHash!==digest(destination) ||
+        feeLimit>activate.issuerFeeLimitCents || await store.findOne({where:{$or:[
+          {address},{reference:activate.reference},{addressIndex:index}]},select:['id']})))
+      throw new errors.ValidationError('Business invoice changed.');
+    const invoiceReference = activate?.reference ?? reference;
     const now = Date.now();
     // Freeze the obligation on both paid order types, independently of provider responses.
     const policy = scorechainPolicy();
     const manual = business && !topup && process.env.SURF_BUSINESS_AML_MANDATE !== undefined;
+    if (activate && !manual) throw new errors.ValidationError('Business admission required.');
     const admission = manual ? await manualAdmission(app,buyer,destination) : null;
     if (business && !topup && !manual && app.db.dialect.client === 'postgres' &&
         await payerReview(app,buyer.subject)) throw new errors.ValidationError('Business under review.');
@@ -191,7 +256,7 @@ export async function createLiveDeposit(
       ...(admission ? {amlProvider:manualProvider,amlDetails:{manual:{admission}}} :
         {amlProvider:'scorechain',scorechainMinimum:policy.minimum}),
       ...(business ? { surfSubsidyCents: Math.max(0, load ? load.issuerCents - load.customerCents : feeLimit - pilotIssueCents) } : {}),
-      documentId:randomUUID().replaceAll('-',''), reference,address,addressIndex:index,
+      documentId:randomUUID().replaceAll('-',''), reference:invoiceReference,address,addressIndex:index,
       receivingAccount:first.address,treasuryAddress:destination,customerRef:buyer.subject,customerEmail:buyer.email,
       checkoutKind:kind,openOrderKey:buyer.subject,issuerProvider:'izipay',productSlug:product,productName,
       ...(load ? { topupCardReference: load.cardReference, topupGrossCents: load.issuerCents, topupCreditCents: load.creditCents }
@@ -200,7 +265,7 @@ export async function createLiveDeposit(
       nextCheckAt:new Date(now),amlStatus:'required',paymentState:'allocating',issuerState:'not_requested',
     }});
     await recordEvent(app,created.id,'address_reserved');
-    return {reference, prepare:business && !topup ? created : null};
+    return {reference:invoiceReference, prepare:business && !topup ? created : null};
   });
   // Only the creator of a new Business invoice starts a history check. Run
   // outside the allocation lock, using the scheduler's ordinary lease. If
