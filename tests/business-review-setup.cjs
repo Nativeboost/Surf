@@ -165,41 +165,84 @@ test('policy and pilot scopes are explicit, distinct, and reject mixed data',()=
   for(const bad of [{...pilot,policy},{...pilot,owner:policy},{...pilot,reviewer:1},{...pilot,proof:prove().proof},
     {...pilot,pilot:'other'},{...pilot,spki:prove().spki},{owner,reviewer:2,spki}])assert.equal(evidence.readMandate(bad),null);
 });
-test('one operator invoice reserves a checked address without authorizing payment or consuming the reviewer slot',async()=>{
+function checkoutFixture() {
   const buyer={subject:'surf-account-6',email:'pilot@example.invalid'};
   const terms={slug:'apple-google-pay',quantity:1,quotedCents:500};
   const cfg={maxFeeCents:1000};
   const policy={issuanceConfig:()=>cfg,paidWebhookSecret:()=>true,topUpLimits:()=>true,
     businessProduct:terms.slug,paidCheckout:'paid_izipay',paidTopUp:'izipay_topup',
-    pilotProduct:()=>terms.slug,paidCheckoutConfig:()=>null,pilotIssueCents:500,
+    pilotProduct:()=>terms.slug,paidCheckoutConfig:()=>null,pilotIssueCents:500,hasManagedIntake:k=>k==='paid_izipay',
     businessSubsidyLimit:()=>500,businessRetailBps:350,liveOrders:'api::live-deposit.live-deposit'};
   const clock={xpub:'fixture',treasury:'fixture-treasury'};
-  let history=[],quote={issueCents:900,bps:200},opened,checks=0;
-  const modules={'@strapi/utils':utils,'./business-invoice':invoices,'./manual-aml':manual,
+  const offer={issueCents:900,bps:200};
+  const state={history:[],quote:offer,checks:0,claim:null,allowLease:true,senderChecks:0};
+  const transferKey=(id,index)=>'tron-mainnet:'+id+':'+index;
+  const actor={...reviewer};
+  const modules={'@strapi/utils':utils,'./business-invoice':invoices,
     './issuers/paid-key':binding,'./manual-aml-evidence':evidence,'./paid-card-policy':policy,
     './receiving-wallet':{receivingConfig:async()=>clock},
     './customer-ledger':{assertLedgerReady:async()=>true},
     '../customer/pilot-mail':{cardMailReady:async()=>true},
     './top-up-settings':{listTopUpTariffs:async()=>[{purpose:'apple_google_top_up_v1',retailBps:350}]},
-    './issuers/izipay':{izipayPaidCard:()=>({businessOffer:async()=>quote})},
+    './issuers/izipay':{izipayPaidCard:()=>({businessOffer:async()=>state.quote})},
+    './nile':{addressHex:address=>(address===clock.treasury?'2':'3').repeat(40)},
     './tron-mainnet':{checkMainnetReader:async()=>{},transferHistory:async(address,at)=>{
-      checks++;assert.equal(address,'fixture-10');assert.equal(at,0);return {overflow:false,ids:new Set(history)};
+      state.checks++;assert.equal(address,'fixture-10');assert.equal(at,0);
+      return {overflow:false,ids:new Set(state.history)};
+    },mainnetTransfers:async address=>{
+      assert.equal(address,'fixture-10');
+      return {overflow:false,transfers:[state.transfer]};
+    },checkTatumSender:async from=>{
+      assert.equal(from,state.transfer.from);state.senderChecks++;
+      return state.senderStatus ?? 'not_listed';
     }},
     './tron-public-address':{deriveTronAddress:async(key,i)=>({address:key+'-'+i})},
     './customer-invoice':{invoiceQr:addr=>'testQR-'+addr},
-    './payment-events':{recordEvent:async()=>{}},
+    './payment-events':{recordEvent:async()=>{},transferClaims:'claims',transferKey,
+      transition:async(app,id,event,{where,data},details,claim)=>{
+        assert.equal(id,state.row.id);
+        assert.equal(state.row.paymentState,where.paymentState);
+        if(claim) {
+          assert.equal(state.claim,null);
+          state.claim={orderReference:claim.reference,orderSlot:claim.reference+':'+claim.kind,
+            transferKey:transferKey(claim.id,claim.index)};
+        }
+        Object.assign(state.row,data);
+        return {count:1};
+      }},
     './scorechain':{scorechainPolicy:()=>({state:'off'})}};
+  const review=modules['./manual-aml']=load('manual-aml',modules);
   const deposit=load('live-deposit',modules);
   const setup=load('business-review-setup',{...modules,'./live-deposit':deposit});
-  const db=app(reviewer);
+  const db=app(actor);
   const query=db.db.query;
   db.config={get:()=>['isolated-fixture']};
   db.db.query=name=>{
     if(name===policy.liveOrders)return {
-      findOne:async({orderBy,where})=>orderBy ? {addressIndex:9} : where?.openOrderKey ? opened : null,
-      create:async({data})=>{assert.equal(opened,undefined);opened={...data,id:91};return opened;},
-      updateMany:async()=>({count:0}),
+      findOne:async({orderBy,where})=>{
+        if(orderBy)return {addressIndex:9};
+        if(!state.row || (where.reference && where.reference!==state.row.reference) ||
+          (where.customerRef && where.customerRef!==state.row.customerRef) ||
+          (where.issuerState && where.issuerState!==state.row.issuerState)) return null;
+        return {...state.row};
+      },
+      create:async({data})=>{
+        assert.equal(state.row,undefined);
+        assert.equal(data.paymentState,'allocating');
+        assert.equal(data.amlStatus,'required');
+        state.row={...data,id:91};
+        return {...state.row};
+      },
+      updateMany:async({data})=>{
+        if(!state.allowLease)return {count:0};
+        Object.assign(state.row,data);
+        return {count:1};
+      },
     };
+    if(name==='claims')return {findOne:async({where})=>{
+      if(state.claim)assert.deepEqual(where,state.claim);
+      return state.claim;
+    }};
     if(name==='api::card-product.card-product')return {findOne:async()=>({name:'Business',priceUsd:99})};
     if(name==='api::flex-pilot-card.flex-pilot-card')return {count:async()=>0,findOne:async()=>null};
     if(name==='api::nile-receiver.nile-receiver'||name==='api::treasury-wallet.treasury-wallet')
@@ -207,70 +250,260 @@ test('one operator invoice reserves a checked address without authorizing paymen
     return query(name);
   };
   const make=(actor=admin,input=terms)=>setup.issueBusinessInvoice(db,actor,input);
-  const pay=()=>deposit.createLiveDeposit(db,buyer,{...terms,nonce:'b'.repeat(32)});
-  env.SURF_IZIPAY_BUSINESS_KEY_PIN='v1:fixture:'+owner;
-  try {
-    assert.equal((await setup.reviewSetup(db,admin)).canReserve,true);
-    assert.equal((await setup.reviewSetup(db,reviewer)).canReserve,undefined);
-    await assert.rejects(make(reviewer));
-    for(const change of [{quantity:2},{quotedCents:1},{slug:'virtual-card'},{subject:buyer.subject},{address:'fake'}])
-      await assert.rejects(make(admin,{...terms,...change}));
-    const offer=quote;
-    quote=null;
-    await assert.rejects(make());
-    quote=offer;
-    history=['used'];
-    await assert.rejects(make());
-    assert.equal(await invoices.reservedInvoice(db),null);
-    history=[];
-    const summary=await make();
-    assert.match(summary.reference,/^live-[0-9a-f]{32}$/);
-    assert.deepEqual(summary,{reference:summary.reference,network:'TRON',asset:'USDT',amountCents:500});
-    assert.deepEqual(await make(),summary);
-    assert.equal(checks,2);
-    const stored=await invoices.reservedInvoice(db);
-    assert.equal(stored.owner,owner);
-    assert.equal(stored.addressIndex,10);
-    assert.equal(stored.destinationHash,invoices.digest('fixture-10'));
-    assert.ok(!JSON.stringify(stored).includes('fixture-10'));
-    assert.equal((await setup.reviewSetup(db,admin)).issuerTopUpBps,200);
-    const view=await setup.reviewSetup(db,reviewer);
-    assert.deepEqual(view.invoice,summary);
-    assert.equal(view.issuerTopUpBps,undefined);
-    assert.equal(view.intake.facts.stage,'payer');
-    assert.deepEqual(await manual.customerReview(db,buyer),{state:'reserved',...summary});
-    assert.equal((await manual.customerReview(db,{...buyer,email:'other@example.invalid'}))?.reference,undefined);
-    assert.equal(await deposit.businessPilotPrice(db,buyer),null);
-    await assert.rejects(pay());
-    assert.equal(opened,undefined);
-    const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
-    const fields={scope:view.intake.scope,at:Date.now(),decision:'pass',sanctions:'b'.repeat(64),
-      source:'c'.repeat(64),assessment:'d'.repeat(64)};
-    const signature=sign('sha256',Buffer.from(JSON.stringify([evidence.manualProvider,...Object.values(fields)])),
-      {key:pair.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64');
-    const grant=await setup.createBusinessMandate(db,reviewer,{...prove(pair),report:{...fields,signature}});
-    await assert.rejects(pay());
-    env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
-    clock.xpub='changed';
-    await assert.rejects(pay());
-    clock.xpub='fixture';
-    quote={...offer,issueCents:901};
-    await assert.rejects(pay());
-    assert.equal(opened,undefined);
-    quote=offer;
-    assert.equal(await deposit.businessPilotPrice(db,buyer),5);
-    assert.deepEqual(await pay(),{reference:summary.reference});
-    assert.deepEqual(await pay(),{reference:summary.reference});
-    assert.equal(opened.address,'fixture-10');
-    assert.equal(opened.paymentState,'allocating');
-    assert.equal(opened.amlStatus,'required');
-    assert.equal(opened.issuerState,'not_requested');
-    assert.equal(opened.expiresAt-opened.openedAt,1800000);
-    assert.equal(opened.surfSubsidyCents,400);
-  } finally {
-    delete env.SURF_BUSINESS_AML_MANDATE;
-    delete env.SURF_IZIPAY_BUSINESS_KEY_PIN;
+  const pay=(user=buyer,params=terms)=>deposit.createLiveDeposit(db,user,{...params,nonce:'b'.repeat(32)});
+  const view=user=>deposit.liveInvoice(db,user??buyer,state.row.reference);
+  const observe=async()=>{
+    state.transfer={id:'a'.repeat(64),index:3,units:5000000n,from:'1'.repeat(40),at:Date.now()};
+    await deposit.checkLiveDeposit(db,{...state.row});
+  };
+  return {db,actor,review,buyer,deposit,setup,terms,clock,offer,state,make,pay,view,observe};
+}
+
+function withPilot(title,run){
+  test(title,async()=>{
+    env.SURF_IZIPAY_BUSINESS_KEY_PIN='v1:fixture:'+owner;
+    env.TATUM_API_KEY='isolated-fixture';
+    try {await run(checkoutFixture());}
+    finally {
+      delete env.SURF_BUSINESS_AML_MANDATE;
+      delete env.SURF_IZIPAY_BUSINESS_KEY_PIN;
+      delete env.TATUM_API_KEY;
+    }
+  });
+}
+
+function signedReport(pair,scope,decision='pass',assessment='d',at=Date.now()){
+  const fields={scope,at,decision,sanctions:'b'.repeat(64),source:'c'.repeat(64),assessment:assessment.repeat(64)};
+  const signature=sign('sha256',Buffer.from(JSON.stringify([evidence.manualProvider,...Object.values(fields)])),
+    {key:pair.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64');
+  return {...fields,signature};
+}
+
+withPilot('only the exact staffed reservation and fresh issuer terms allow the customer to open payment',
+  async({db,actor,review,buyer,deposit,setup,terms,clock,offer,state,make,pay,view})=>{
+  assert.equal((await setup.reviewSetup(db,admin)).canReserve,true);
+  assert.equal((await setup.reviewSetup(db,reviewer)).canReserve,undefined);
+  await assert.rejects(make(reviewer));
+  for(const change of [{quantity:2},{quotedCents:1},{slug:'virtual-card'},{subject:buyer.subject},{address:'fake'}])
+    await assert.rejects(make(admin,{...terms,...change}));
+  await assert.rejects(pay());
+  state.quote=null;
+  await assert.rejects(make());
+  state.quote=offer;
+  state.history=['used'];
+  await assert.rejects(make());
+  assert.equal(await invoices.reservedInvoice(db),null);
+  state.history=[];
+  const summary=await make();
+  assert.match(summary.reference,/^live-[0-9a-f]{32}$/);
+  assert.deepEqual(summary,{reference:summary.reference,network:'TRON',asset:'USDT',amountCents:500});
+  assert.deepEqual(await make(),summary);
+  assert.equal(state.checks,2);
+  const stored=await invoices.reservedInvoice(db);
+  assert.equal(stored.owner,owner);
+  assert.equal(stored.addressIndex,10);
+  assert.equal(stored.destinationHash,invoices.digest('fixture-10'));
+  assert.ok(!JSON.stringify(stored).includes('fixture-10'));
+  const operator=await setup.reviewSetup(db,admin);
+  assert.equal(operator.issuerTopUpBps,200);
+  assert.equal(operator.canOpen,true);
+  const otherAdmin={...admin,id:3};
+  assert.equal((await setup.reviewSetup(db,otherAdmin)).canOpen,undefined);
+  await assert.rejects(make(otherAdmin,{...terms,reference:summary.reference}));
+  await assert.rejects(setup.reviewSetup(db,buyer));
+  await assert.rejects(make(buyer,{...terms,reference:summary.reference}));
+  const pending=await setup.reviewSetup(db,reviewer);
+  assert.equal(pending.canOpen,undefined);
+  assert.deepEqual(pending.invoice,summary);
+  assert.equal(pending.issuerTopUpBps,undefined);
+  assert.equal((await review.customerReview(db,{...buyer,email:'other@example.invalid'}))?.reference,undefined);
+  await assert.rejects(pay({...buyer,email:'other@example.invalid'}));
+  await assert.rejects(pay({...buyer,subject:'surf-account-7'}));
+  await assert.rejects(pay(buyer,{...terms,quotedCents:499}));
+  await assert.rejects(make(admin,{...terms,reference:'live-'+'0'.repeat(32)}));
+  await assert.rejects(make(reviewer,{...terms,reference:summary.reference}));
+  actor.roles=[];
+  assert.equal((await setup.reviewSetup(db,admin)).canOpen,undefined);
+  await assert.rejects(pay());
+  actor.roles=reviewer.roles;
+  clock.xpub='changed';
+  await assert.rejects(pay());
+  clock.xpub='fixture';
+  state.quote={...offer,issueCents:901};
+  await assert.rejects(pay());
+  state.quote=null;
+  await assert.rejects(pay());
+  state.quote=offer;
+  env.SURF_BUSINESS_AML_MANDATE='{';
+  await assert.rejects(pay());
+  delete env.SURF_BUSINESS_AML_MANDATE;
+  assert.equal(state.row,undefined);
+  assert.equal(await deposit.businessPilotPrice(db,buyer),5);
+  state.allowLease=false;
+  assert.deepEqual(await pay(),{reference:summary.reference});
+  assert.deepEqual(await pay(),{reference:summary.reference});
+  assert.equal(state.row.address,'fixture-10');
+  assert.equal(state.row.paymentState,'allocating');
+  assert.equal(state.row.amlProvider,evidence.manualProvider);
+  assert.equal(state.row.amlStatus,'required');
+  assert.deepEqual(state.row.amlDetails,{manual:{intake:'reserved_tron_5_v1'}});
+  assert.equal(state.row.issuerState,'not_requested');
+  assert.equal(state.row.expiresAt-state.row.openedAt,1800000);
+  assert.equal(state.row.surfSubsidyCents,400);
+  assert.equal((await view()).address,null);
+  state.allowLease=true;
+  await deposit.checkLiveDeposit(db,{...state.row});
+  const ready=await view();
+  assert.equal(ready.state,'awaiting');
+  assert.equal(ready.address,'fixture-10');
+  assert.equal(ready.qr,'testQR-fixture-10');
+  assert.equal(await view({...buyer,subject:'surf-account-7'}),null);
+  assert.ok(!(await view({...buyer,email:'other@example.invalid'}))?.qr);
+  const row=state.row;
+  for(const change of [{address:'changed'},{addressIndex:11},{totalCents:501},{treasuryAddress:'other'},
+    {paymentReviewReason:'receipt_conflict'},{amlDetails:{manual:{}}},{expiresAt:new Date(Date.now()-1)}]){
+    state.row={...row,...change};
+    const hidden=await view();
+    assert.equal(hidden.address,null);
+    assert.equal(hidden.qr,undefined);
   }
+  state.row=row;
+  actor.roles=[];
+  assert.equal((await view()).address,null);
+  assert.equal(evidence.manualCleared(row),false);
+});
+
+withPilot('a previous enrollment, hold, or missing Worker binding cannot silently switch to unsigned intake',
+  async({make,db,setup,pay,state})=>{
+  await make();
+  const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const proof=prove(pair);
+  const grant=await setup.createBusinessMandate(db,reviewer,proof);
+  assert.equal((await setup.reviewSetup(db,admin)).canOpen,undefined);
+  await assert.rejects(pay());
+  const scope=evidence.scopeOf(evidence.admissionFacts(evidence.readMandate(grant),'fixture-treasury'));
+  const report=signedReport(pair,scope,'hold');
+  await setup.createBusinessMandate(db,reviewer,{...proof,report});
+  await assert.rejects(pay());
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
+  await assert.rejects(pay());
+  assert.equal(state.row,undefined);
+});
+
+withPilot('a flagged sender cannot enter the normal review or settlement queue',
+  async({make,pay,state,observe,view,db,setup})=>{
+  await make();
+  await pay();
+  state.senderStatus='flagged';
+  await observe();
+  assert.equal(state.senderChecks,1);
+  assert.equal(state.row.amlStatus,'review');
+  assert.equal(state.row.paymentState,'review');
+  assert.equal(state.row.sweepState,'review');
+  assert.equal(state.row.issuerState,'not_requested');
+  assert.equal((await view()).address,null);
+  assert.equal((await setup.reviewSetup(db,reviewer)).intake,undefined);
+  assert.equal(evidence.manualCleared(state.row),false);
+});
+
+withPilot('a signed hold after receipt is final even after binding the reviewer key',
+  async({make,pay,observe,review,db,setup,state})=>{
+  await make();
+  await pay();
+  await observe();
+  const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const proof=prove(pair);
+  const {intake}=await setup.reviewSetup(db,reviewer);
+  const send=decision=>setup.createBusinessMandate(db,reviewer,{...proof,report:signedReport(pair,intake.scope,decision)});
+  const grant=await send('hold');
+  await assert.rejects(send('pass'));
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
+  assert.equal((await review.businessReview(db,reviewer)).state,'hold');
+  assert.equal(state.row.amlStatus,'review');
+  assert.equal(state.row.paymentState,'review');
+  assert.equal(state.row.sweepState,'review');
+  assert.equal(state.row.issuerState,'not_requested');
+  assert.equal(evidence.manualCleared(state.row),false);
+});
+
+withPilot('the confirmed held deposit needs a signed payer decision, pinned key and separate signed transfer',
+  async({make,db,review,setup,terms,state,view,observe})=>{
+  const {reference}=await make();
+  const open=()=>make(admin,{...terms,reference});
+  assert.deepEqual(await open(),{reference});
+  assert.deepEqual(await open(),{reference});
+  assert.equal(state.row.reference,reference);
+  assert.equal((await view()).state,'awaiting');
+  const operator=await setup.reviewSetup(db,admin);
+  assert.equal(operator.canOpen,undefined);
+  assert.equal(operator.payment.qrReady,true);
+  assert.equal(operator.payment.state,'awaiting');
+  assert.doesNotMatch(JSON.stringify(operator),/fixture-10|testQR/);
+  const waiting=await setup.reviewSetup(db,reviewer);
+  assert.equal(waiting.canOpen,undefined);
+  assert.equal(waiting.intake,undefined);
+  assert.equal(waiting.waitingForReceipt,true);
+  await observe();
+  const row=state.row;
+  assert.equal(state.senderChecks,1);
+  assert.equal(row.paymentState,'received');
+  assert.equal(row.amlStatus,'pending');
+  assert.equal(row.sweepState,'waiting');
+  assert.equal(row.nextCheckAt,null);
+  assert.equal(row.issuerState,'not_requested');
+  assert.equal(state.claim.orderSlot,reference+':deposit');
+  assert.equal((await view()).state,'aml_pending');
+  assert.equal((await setup.reviewSetup(db,admin)).payment.qrReady,false);
+  assert.equal((await view()).address,null);
+  assert.equal(evidence.manualCleared(row),false);
+  const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const proof=prove(pair);
+  const {intake}=await setup.reviewSetup(db,reviewer);
+  assert.equal(intake.facts.stage,'payer');
+  assert.equal((await setup.reviewSetup(db,admin)).intake,undefined);
+  const submitPayer=report=>setup.createBusinessMandate(db,reviewer,{...proof,report});
+  const payer=signedReport(pair,intake.scope);
+  await assert.rejects(submitPayer(signedReport(pair,intake.scope,'pass','d',state.transfer.at-1)));
+  const originalClaim=state.claim;
+  state.claim=null;
+  assert.equal((await setup.reviewSetup(db,reviewer)).intake,undefined);
+  await assert.rejects(submitPayer(payer));
+  state.claim=originalClaim;
+  await assert.rejects(submitPayer({...payer,decision:'hold'}));
+  const grant=await submitPayer(payer);
+  await assert.rejects(submitPayer(payer));
+  assert.equal((await setup.reviewSetup(db,admin)).awaitingBinding,true);
+  const inspect=()=>review.businessReview(db,reviewer);
+  const submit=report=>review.submitBusinessReview(db,reviewer,report);
+  assert.equal((await inspect()).state,'unassigned');
+  assert.equal(evidence.manualCleared(row),false);
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
+  const stage=await inspect();
+  assert.equal(stage.state,'transfer');
+  assert.equal(stage.facts.reference,reference);
+  assert.equal(stage.facts.txId,row.txId);
+  assert.equal(stage.facts.index,row.transferIndex);
+  assert.equal(stage.facts.sender,'41'+state.transfer.from);
+  assert.equal(stage.facts.prior,invoices.digest(payer.signature));
+  assert.equal(evidence.manualCleared(row),false);
+  await assert.rejects(submit(payer));
+  await assert.rejects(submit(signedReport(pair,stage.scope)));
+  const final=signedReport(pair,stage.scope,'pass','e');
+  state.transfer.index++;
+  await assert.rejects(submit(final));
+  state.transfer.index--;
+  await assert.rejects(submit({...final,assessment:'a'.repeat(64)}));
+  assert.equal(row.amlStatus,'pending');
+  assert.equal((await submit(final)).state,'transfer_verified');
+  assert.equal(row.amlStatus,'clear');
+  assert.equal(evidence.manualCleared(row),true);
+  assert.equal(row.issuerState,'not_requested');
+  await assert.rejects(submit(final));
+  for(const change of [{txId:'0'.repeat(64)},{customerRef:'surf-account-7'},{additionalPaymentReview:true},
+    {amlDetails:{manual:{...row.amlDetails.manual,admission:undefined}}}])
+    assert.equal(evidence.manualCleared({...row,...change}),false);
+  delete env.SURF_BUSINESS_AML_MANDATE;
+  assert.equal(evidence.manualCleared(row),false);
 });
 
 test('only the active, dedicated reviewer receives a personalized signer',async()=>{
