@@ -81,9 +81,40 @@ async function reviewQueueReady(app: Core.Strapi) {
 
 // Never downgrade an existing obligation, retry a denied invoice via a second
 // provider, or accept a second order under the same mandate.
-export async function existingBusinessOrder(app: Core.Strapi, c: Pick<Buyer,'subject'>) {
+async function firstOrder(app: Core.Strapi, subject:string) {
   return app.db.query(uid).findOne({where:{$or:[{amlProvider:manualProvider},
-    {customerRef:c.subject, checkoutKind:{$in:['paid_izipay','izipay_topup']}}]}});
+    {customerRef:subject, checkoutKind:{$in:['paid_izipay','izipay_topup']}}]}});
+}
+type Order = NonNullable<Awaited<ReturnType<typeof firstOrder>>>;
+
+export function unpaidReservation(row:Order, archived=false) {
+  const marker=row.amlDetails?.manual;
+  return row.customerRef==='surf-account-6' && row.checkoutKind==='paid_izipay' &&
+    row.productSlug==='apple-google-pay' && row.totalCents===500 && row.issuerProvider==='izipay' &&
+    row.amlProvider===manualProvider && row.amlStatus==='required' && marker?.intake===reservedIntake &&
+    Object.keys(row.amlDetails).length===1 && (archived ?
+      Object.keys(marker).length===2 && /^live-[a-f0-9]{32}$/.test(marker.supersededBy) &&
+        marker.supersededBy!==row.reference : Object.keys(marker).length===1) &&
+    row.paymentState==='expired' && row.openOrderKey==null && !!row.nextCheckAt &&
+    row.issuerState==='not_requested' && !row.additionalPaymentReview &&
+    [row.paymentReviewReason,row.txId,row.transferIndex,row.receivedAt,row.receivedUnits,row.paidAt,
+      row.sweepState,row.signedSweep,row.sweepTxId,row.treasuryTxId,row.treasuryTransferIndex,
+      row.issuerAttemptAt,row.issuerCardId,row.refundTxId,row.refundedAt].every(value=>value==null);
+}
+
+export async function reservedOrders(app:Core.Strapi,subject:string) {
+  const email=process.env.SURF_BUSINESS_PILOT_EMAIL?.trim().toLowerCase();
+  return app.db.query(uid).findMany({where:{$or:[{amlProvider:manualProvider},
+    {customerRef:subject},...(email ? [{customerEmail:email}] : [])]},orderBy:{id:'desc'}});
+}
+
+export async function existingBusinessOrder(app: Core.Strapi, c: Pick<Buyer,'subject'>) {
+  const invoice=c.subject==='surf-account-6' && await reservedInvoice(app);
+  if (!invoice) return firstOrder(app,c.subject);
+  const rows=await reservedOrders(app,c.subject);
+  // A late receipt on a superseded address is a blocking case again.
+  return rows.find(row=>row.reference!==invoice.reference && !unpaidReservation(row,true)) ??
+    rows.find(row=>row.reference===invoice.reference) ?? null;
 }
 
 // This only permits receiving the exact operator-reserved 5 USDT on hold.
@@ -97,8 +128,6 @@ export async function heldCheckout(app:Core.Strapi,buyer:Buyer,treasury:string) 
     !await payerReview(app,buyer.subject) && !await cases(app).get({key:'pilot-enrollment-v1-'+buyer.subject}) &&
     await assignedReviewer(app,{...buyer,reviewer:2});
 }
-
-type Order = NonNullable<Awaited<ReturnType<typeof existingBusinessOrder>>>;
 
 // Match the reserved address and the exact pinned identity again on disclosure
 // and review. A matching marker alone is never enough to release funds.
@@ -114,7 +143,8 @@ export async function heldOrder(app:Core.Strapi,row:Order) {
   return !!invoice && invoice.reference===row.reference && invoice.addressIndex===row.addressIndex &&
     invoice.owner===buyerDigest({subject:row.customerRef,email:row.customerEmail}) &&
     invoice.destinationHash===digest(row.address) && invoice.treasuryHash===digest(row.treasuryAddress) &&
-    (await receivingConfig(app))?.treasury===row.treasuryAddress;
+    (await receivingConfig(app))?.treasury===row.treasuryAddress &&
+    (await existingBusinessOrder(app,{subject:row.customerRef}))?.id===row.id;
 }
 
 export async function reviewableReceipt(app:Core.Strapi,row:Order) {
