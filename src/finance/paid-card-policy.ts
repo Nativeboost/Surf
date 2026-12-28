@@ -199,7 +199,9 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
     const evidence = 'surf_paid_izipay_evidence_v3';
     const topup = 'surf_izipay_topup_evidence_v2';
     const subsidy = 'surf_business_subsidy_v1';
-    const screening = 'surf_izipay_aml_v2';
+    const screening = 'surf_izipay_aml_v2_held';
+    // Only the reserved pilot may wait for both signatures after receipt.
+    // Its unsigned record is an exact marker and cannot move funds or issue.
     // A NULL provider belongs to the pre-cutover path. Never backfill it from today's policy.
     if (!await hasConstraint(table, screening)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
       (aml_provider IS NULL AND (aml_details->'manual') IS NULL) OR (
@@ -210,8 +212,37 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
         AND customer_ref IS NOT NULL AND customer_email IS NOT NULL
         AND aml_status IS NOT NULL AND aml_status IN ('required','pending','clear','review')
         AND aml_details->'scorechain' IS NULL AND aml_details->'uid' IS NULL
-        AND aml_details->'manual'->'admission'->>'decision' IS NOT DISTINCT FROM 'pass'
-        AND aml_details->'manual'->'admission'->>'signature' IS NOT NULL
+        AND ((
+          aml_details->'manual'->'admission'->>'decision' IS NOT DISTINCT FROM 'pass'
+          AND aml_details->'manual'->'admission'->>'signature' IS NOT NULL
+          AND (aml_details->'manual'->'intake' IS NULL OR aml_status = 'clear' OR (
+            aml_status = 'review' AND aml_details->'manual'->>'sender' IS NOT NULL
+            AND aml_details->'manual'->'transfer'->>'decision' IS NOT DISTINCT FROM 'hold'
+            AND aml_details->'manual'->'transfer'->>'signature' IS NOT NULL
+          ))
+        ) OR (
+          aml_status <> 'clear' AND aml_details::jsonb IS NOT DISTINCT FROM
+            '{"manual":{"intake":"reserved_tron_5_v1"}}'::jsonb
+        ))
+        AND (aml_details->'manual'->'intake' IS NULL OR coalesce(
+          customer_ref = 'surf-account-6' AND aml_details->'manual'->>'intake' = 'reserved_tron_5_v1'
+          AND (aml_status = 'clear' OR (
+            issuer_state = 'not_requested' AND issuer_attempt_at IS NULL AND issuer_card_id IS NULL
+            AND paid_at IS NULL AND treasury_tx_id IS NULL AND treasury_transfer_index IS NULL
+            AND signed_sweep IS NULL AND sweep_tx_id IS NULL
+            AND ((
+              aml_status = 'required' AND payment_state IN ('allocating','awaiting','expired')
+              AND sweep_state IS NULL AND tx_id IS NULL AND transfer_index IS NULL
+              AND received_units IS NULL AND received_at IS NULL
+            ) OR (
+              aml_status = 'pending' AND payment_state = 'received' AND sweep_state = 'waiting'
+              AND received_units = '5000000' AND tx_id IS NOT NULL AND transfer_index >= 0
+              AND received_at IS NOT NULL AND payment_review_reason IS NULL
+            ) OR (
+              aml_status IN ('required','review') AND payment_state = 'review'
+              AND (sweep_state IS NULL OR sweep_state = 'review')
+            ))
+          )), false))
         AND (aml_status <> 'clear' OR (
           received_units IS NOT DISTINCT FROM '5000000' AND tx_id IS NOT NULL
           AND transfer_index IS NOT NULL AND transfer_index >= 0 AND received_at IS NOT NULL
@@ -297,7 +328,7 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
       )
     )`, [table, topup]);
     // Only retire old checks after validating all replacements in this transaction.
-    for (const old of ['surf_izipay_scorechain_v1', previous, revised, 'surf_business_pilot_load_amount', 'surf_izipay_topup_evidence_check']) {
+    for (const old of ['surf_izipay_aml_v2', 'surf_izipay_scorechain_v1', previous, revised, 'surf_business_pilot_load_amount', 'surf_izipay_topup_evidence_check']) {
       if (await hasConstraint(table, old)) await trx.raw('ALTER TABLE ?? DROP CONSTRAINT ??', [table, old]);
     }
     const owner = 'surf_live_transfer_claim_owned';
