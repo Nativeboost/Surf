@@ -32,7 +32,8 @@ type Setup = {
   signer?:string; enrollmentOwner?:string;
   proposal?:{pilot:string;owner:string;reviewer:number;spki:string;proof:string};
   conflict?:boolean; awaitingBinding?:boolean;
-  canReserve?:boolean;
+  canReserve?:boolean; canOpen?:boolean; waitingForReceipt?:boolean;
+  payment?:{state:string;expiresAt:string;qrReady:boolean};
   invoice?:{reference:string;amountCents:500;network:'TRON';asset:'USDT'};
   issuerTopUpBps?:number;
   intake?:{facts:Record<string,unknown>;scope:string};
@@ -61,8 +62,10 @@ export function BusinessReview() {
   const [copyMessage,setCopyMessage] = useState('');
   const [unconfirmed,setUnconfirmed] = useState(false);
   const canReserve = setup?.canReserve===true && !setup.invoice && !setup.conflict;
-  async function read(file?:File, reserve=false) {
-    if (busy || (reserve && (!canReserve || file))) return;
+  async function read(file?:File, reserve=false, open=false) {
+    if (busy || (reserve && (!canReserve || file)) ||
+        (open && (!setup?.canOpen || !reserved(setup.invoice) || file || reserve))) return;
+    if (open && !window.confirm('Открыть оплату 5 USDT для surf-account-6 на 30 минут? Списание и выпуск не выполняются.')) return;
     wait(true); fail(false);
     setUnconfirmed(false);
     setCopyMessage('');
@@ -74,16 +77,18 @@ export function BusinessReview() {
         if (!['pass','hold'].includes(report.decision) ||
             !['payer','transfer'].includes(data.state)) throw Error();
         const action = report.decision === 'hold' ? 'Приостановить проверку' :
-          data.state === 'payer' ? 'Разрешить оплату' : 'Разрешить обработку перевода и выпуск карты';
+          data.state === 'payer' ? 'Подтвердить плательщика' : 'Разрешить обработку перевода и выпуск карты';
         if (!window.confirm(action + ' для ' + data.subject + ' · Business · 5 USDT?')) return;
         await post(path,report);
       }
-      if (reserve) {
+      if (reserve || open) {
         // A lost response can still mean the reservation committed. Read it back before showing a result.
-        await post('/surf-finance/business-invoice',{slug:'apple-google-pay',quantity:1,quotedCents:500}).catch(()=>null);
+        await post('/surf-finance/business-invoice',{slug:'apple-google-pay',quantity:1,quotedCents:500,
+          ...(open ? {reference:setup?.invoice?.reference} : {})}).catch(()=>null);
       }
       const current = await get<Setup>(path+'-setup').catch(()=>null);
       setSetup(current?.data?.checks ? current.data : undefined);
+      if (open) setUnconfirmed(!current?.data?.payment);
       if (reserve) setUnconfirmed(!current?.data?.checks || !reserved(current.data.invoice));
       const response = await get<Review>(path);
       if (!Object.hasOwn(labels,response.data.state)) throw Error();
@@ -102,7 +107,7 @@ export function BusinessReview() {
     <p>Один выпуск на основной сети TRON. Пополнения проверяются отдельно.</p>
     {data?.request && <strong>Заявка {data.request.reference} · {new Date(data.request.requestedAt).toLocaleString('ru-RU')}</strong>}
     {canReserve && <>
-      <p>Покупатель surf-account-6 · USDT TRC-20. Для оплаты потребуется допуск плательщика.</p>
+      <p>Покупатель surf-account-6 · USDT TRC-20. До проверки средства остаются на адресе счёта.</p>
       <button type="button" disabled={busy} onClick={()=>read(undefined,true)}
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
         Выставить счёт Business · 5 USDT
@@ -114,8 +119,15 @@ export function BusinessReview() {
       {typeof setup.issuerTopUpBps==='number' && Number.isSafeInteger(setup.issuerTopUpBps) &&
         setup.issuerTopUpBps>=0 && setup.issuerTopUpBps<=10000 &&
         <p>Комиссия эмитента за пополнение · {(setup.issuerTopUpBps/100).toLocaleString('ru-RU')}%</p>}
-      {(!setup.checks?.enrolled || data?.state==='payer') &&
-        <p>Оплата закрыта. Адрес и QR появятся в кабинете покупателя после допуска плательщика и проверки котировки.</p>}
+      {setup.canOpen && <button type="button" disabled={busy} onClick={()=>read(undefined,false,true)}
+        style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
+        Открыть оплату на 30 минут
+      </button>}
+      {setup.payment && <p>Статус счёта · {setup.payment.state}</p>}
+      {setup.payment?.qrReady && <p>Адрес и QR проверены. Оплата до {new Date(setup.payment.expiresAt).toISOString()} ·{' '}
+        <a href={'https://surf.cards/dashboard/cards?invoice='+setup.invoice.reference} target="_blank" rel="noreferrer">Страница оплаты</a></p>}
+      {setup.waitingForReceipt && <p>Нет подтверждённого поступления, доступного для проверки.</p>}
+      <p>Расчёты и выпуск требуют проверки плательщика и поступившего перевода.</p>
     </div>}
     {unconfirmed && <p role="alert">Сервер не подтвердил выставление счёта. Обновите статус Business.</p>}
     <button type="button"  disabled={busy} onClick={()=>read()}
@@ -145,7 +157,7 @@ export function BusinessReview() {
         } else await post(path,report);
         await read();
       }}/>}
-    {setup?.awaitingBinding && <p role="status">Подпись по плательщику сохранена. Оператору нужно привязать публичный мандат к серверу. До привязки оплата закрыта.</p>}
+    {setup?.awaitingBinding && <p role="status">Подпись по плательщику сохранена. Оператору нужно привязать публичный мандат к серверу. До привязки выпуск закрыт.</p>}
     {setup?.enrollmentOwner && !setup.proposal && <details>
       <summary>Зарегистрировать ключ отдельно для автономной подписи</summary>
       <ReviewerEnrollment owner={setup.enrollmentOwner} onEnrolled={()=>{void read();}} />
@@ -171,11 +183,11 @@ export function BusinessReview() {
       <p>Откройте файл локально на устройстве проверяющего.
       Закрытый ключ, пароль и материалы проверки должны остаться у вас.</p>
     </details>}
-    {setup?.checks?.assigned && !setup.signer && !setup.conflict && !setup.enrollmentOwner && !setup.proposal && <p>Проверяющий может сразу подписать заключение по плательщику в Business. Мандат создаётся при первой подписи.</p>}
+    {setup?.checks?.assigned && !setup.signer && !setup.conflict && !setup.enrollmentOwner && !setup.proposal && !setup.waitingForReceipt && !setup.payment && <p>Проверяющий может подписать заключение по плательщику в Business. Мандат создаётся при первой подписи.</p>}
     <div role="status">{error ? (setup?.checks?.enrolled && !setup.signer ? 'Данные проверки доступны назначенному проверяющему.' :
       'Не удалось подтвердить статус. Проверьте права и обновите данные.') :
       data && data.state==='unassigned' && (setup?.enrollmentOwner || setup?.proposal) ? null : data && labels[data.state]}</div>
-    {(intake || data?.state==='payer') && <p>Решение действует до 24 часов. При открытии оплаты до истечения допуска должно оставаться более 30 минут.</p>}
+    {(intake || data?.state==='payer') && <p>Решение действует до 24 часов. Подпишите проверку перевода в течение 24 часов после его получения.</p>}
     {data?.facts && data.scope && <details open={!currentCase}>
       <summary>Импортировать заключение, подписанное автономно</summary>
       <strong>{data.subject}</strong>
