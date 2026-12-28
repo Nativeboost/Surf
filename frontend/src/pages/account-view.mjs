@@ -22,6 +22,44 @@ function openBusinessOrders(account, cents) {
       'issuing','issuer_review','issuer_failed','review'].includes(p.state)) ?? [];
 }
 
+const transferNotice = 'Surf holds your transfer until review is complete. Refunds are not automatic.';
+
+function BusinessTransfer({React, C, invoice, seconds}) {
+  const h = React.createElement;
+  const [copy, setCopy] = React.useState('');
+  React.useEffect(() => {
+    if (copy !== 'Copied') return;
+    const timer = setTimeout(() => setCopy(''),2500);
+    return () => clearTimeout(timer);
+  }, [copy]);
+  const copyAddress = async () => {
+    if (Date.parse(invoice.expiresAt) <= Date.now()) return;
+    try {
+      await navigator.clipboard.writeText(invoice.address);
+      setCopy('Copied');
+    } catch {
+      setCopy('Select the address to copy it manually.');
+    }
+  };
+  const time = [Math.floor(seconds / 60),seconds % 60].map(n=>String(n).padStart(2,'0')).join(':');
+  return h('div',{className:C.invoiceBody,style:{display:'flex',flexWrap:'wrap',justifyContent:'center'}},
+    h('div',{className:C.qrPreview,style:{background:'white',height:'auto',padding:0}},
+      h('img',{src:invoice.qr,width:192,height:192,style:{width:192},alt:'Invoice QR'})),
+    h('div',{style:{minWidth:0,flex:'1 1 248px'}},
+      h('div',{className:C.invoiceMeta},
+        h('strong',null,'TRC-20 address'),
+        h('span',null,'Expires in ',h('strong',{role:'timer',style:{fontVariantNumeric:'tabular-nums',color:'#5238b4'}},time))),
+      h('div',{className:C.addressBox,style:{padding:'6px 6px 6px 12px',gap:8}},
+        h('code',{dir:'ltr',style:{minWidth:0,overflowWrap:'anywhere',lineHeight:1.45,userSelect:'all'}},
+          invoice.address.slice(0,17),h('wbr'),invoice.address.slice(17)),
+        h('button',{type:'button',onClick:copyAddress,'aria-live':'polite',
+          style:{minHeight:44,minWidth:72,borderRadius:8,color:'#5238b4',background:'#f3f1ff'}},
+          copy === 'Copied' ? copy : 'Copy')),
+      copy && copy !== 'Copied' && h('p',{role:'alert',className:C.paymentNote},copy),
+      h('p',{className:C.transferNote},'Send exactly 5.00 USDT. Pay the network fee separately.'),
+      h('p',{className:C.paymentNote,style:{fontSize:13,marginTop:6}},transferNotice)));
+}
+
 const mobileQuery = () => window.matchMedia('(max-width: 767px)');
 function subscribeMobile(listener) {
   const query = mobileQuery();
@@ -227,6 +265,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   const mounted = React.useRef(false);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [invoice, setInvoice] = React.useState(null);
+  const [invoiceCheckedAt, setInvoiceCheckedAt] = React.useState(0);
   const refreshInvoice = React.useRef(null);
   const [actionError, setError] = React.useState('');
   const [addressUnavailable, setAddressUnavailable] = React.useState(false);
@@ -289,7 +328,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       try {
         const data = await api('view', {reference:invoiceId}, ac.signal);
         if (ac.signal.aborted) return;
-        setClock(Date.now()); setInvoice(data); setError('');
+        const now = Date.now();
+        setClock(now); setInvoiceCheckedAt(now); setInvoice(data); setError('');
         terminal = !['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending','issuing','issuer_review','issuer_failed','review','topup_pending','topup_review'].includes(data.state);
         if (['received','aml_pending','treasury_pending','issuer_pending','issuing','issuer_review','issuer_failed','review','topup_pending','topup_review'].includes(data.state)) delay = 30000;
         const changed = data.state === 'paid' || (previousState !== undefined && data.state !== previousState &&
@@ -300,7 +340,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           onAccountChanged?.();
         }
       } catch(e) {
-        if (!ac.signal.aborted) setError(e.message);
+        if (!ac.signal.aborted) { setInvoiceCheckedAt(0); setError(e.message); }
         delay = 15000;
       } finally {
         reading = false;
@@ -309,7 +349,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     }
     function visibility() {
       clearTimeout(poll);
-      if (!document.hidden) update();
+      if (document.hidden) setInvoiceCheckedAt(0);
+      else update();
     }
     refreshInvoice.current = update;
     update();
@@ -887,7 +928,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       const reserved = review?.state === 'reserved' &&
         account.businessInvitation?.accountRef === 'surf-account-'+user.id && /^live-[a-f0-9]{32}$/.test(review.reference);
       const status = reserved ? h(React.Fragment,null,
-          'Invoice reserved. Payment opens after account verification.', h('br'),
+          'Invoice reserved. Checking payment availability.', h('br'),
           h('span',{style:{overflowWrap:'anywhere'}},review.reference)) :
         paused ? 'Account verification is paused. Contact support to continue.' :
         review?.state === 'requested' ? 'Account verification is in progress. We’ll unlock payment when it’s complete.' :
@@ -913,6 +954,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           h('input',{type:'radio',name:'paymentMethod',value:mainnet.id,checked:true,readOnly:true})),
         existing ? h('p',{className:C.paymentNote,role:'status'},invoiceStatus(existing.state)) :
           pending && status && h('p',{className:C.paymentNote,role:'status'},status),
+        !existing && paid && h('p',{className:C.paymentNote},transferNotice),
         action,
         !orders.length && paused && link('Contact support','/dashboard/support',C.backBtn));
     } else if (!invoice) body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
@@ -924,21 +966,31 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     else {
       // Hide the QR locally at expiry, even if the next TRON poll is delayed.
       const state = live && invoice.state==='awaiting' && !(seconds > 0) ? 'checking' : invoice.state;
-      const awaiting = state==='awaiting' && Boolean(invoice.address);
+      // A failed poll or a suspended tab must not leave stale payment details on screen.
+      const currentBusiness = businessInvoice && account.liveOnly && invoice.productSlug==='apple-google-pay' &&
+        /^live-[0-9a-f]{32}$/.test(invoice.reference) && invoice.totalCents===500 && invoice.quantity===1 &&
+        invoice.asset==='USDT' && invoice.network==='TRON' && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(invoice.address) &&
+        /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/.test(invoice.qr) &&
+        seconds <= 1800 && !document.hidden && Date.now()-invoiceCheckedAt < 30000;
+      const awaiting = state==='awaiting' && (businessInvoice ? currentBusiness : Boolean(invoice.address));
       const invoiceSlug = planFor(invoice).slug ?? account.catalog.find(p => p.name === invoice.productName)?.slug;
       const selector=area('Payment method',h('p',{className:C.methodCard__sub},'The asset and network for this invoice.'),methodTile(method,true),
         awaiting && !topupInvoice && link('← Change payment method',shop+'?'+new URLSearchParams({buy:invoiceSlug ?? '',quantity:String(units)}),C.changeMethodBtn));
       const details=h('section',{className:C.methodCard},issuedBusiness && h('div',{className:C.successMark,'aria-hidden':true},'✓'),
         h('p',{className:C.invoiceAmount},currency(total)+' USDT'),
         h('p',{className:C.invoiceNet},method.network),
-        awaiting && h('div',{className:C.invoiceBody},h('div',{className:C.qrPreview},h('img',{src:invoice.qr,width:112,height:112,alt:'Invoice QR'})),
+        awaiting && businessInvoice && h(BusinessTransfer,{key:invoice.address,React,C,invoice,seconds}),
+        awaiting && !businessInvoice && h('div',{className:C.invoiceBody},h('div',{className:C.qrPreview},h('img',{src:invoice.qr,width:112,height:112,alt:'Invoice QR'})),
           h('div',null,h('p',{className:C.addressLabel},sim?'Simulation reference':'Send to this address'),
             h('div',{className:C.addressBox},h('code',null,invoice.address),act('Copy',()=>navigator.clipboard.writeText(invoice.address),'')),
-            !businessInvoice && row('Exact amount',currency(total)+' USDT'),topupInvoice && row('Credit to card','$'+currency(invoice.creditCents)),row('Invoice expires in',Math.floor(seconds/3600)+'h '+Math.floor(seconds/60)%60+'m '+seconds%60+'s'))),
-        awaiting && businessInvoice && h('p',{className:C.transferNote},'Send exactly '+currency(total)+' USDT via TRC-20 before expiry.'),
+            row('Exact amount',currency(total)+' USDT'),topupInvoice && row('Credit to card','$'+currency(invoice.creditCents)),row('Invoice expires in',Math.floor(seconds/3600)+'h '+Math.floor(seconds/60)%60+'m '+seconds%60+'s'))),
         awaiting && !businessInvoice && h('div',{className:C.warningBox},h('strong',null,live?'USDT on TRON mainnet':sim?'Simulated payment':'TRON Nile testnet only'),
           h('span',null,live?'Send the exact amount to this invoice address before it expires.':sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
-        h('div',{className:C.waitingBar,role:'status'},state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state)),
+        h('div',{className:C.waitingBar,role:'status'},
+          businessInvoice && state==='awaiting' && !awaiting ? 'Check payment details before sending funds.' :
+          state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state)),
+        businessInvoice && ['received','aml_pending','review'].includes(state) &&
+          h('p',{className:C.paymentNote},'Your transfer is on hold for review. Do not send another payment.'),
         awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference+'paid';onAccountChanged?.();setReload(x=>x+1);},clsBtn),
         businessInvoice && ['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending','issuing'].includes(state) &&
           act(busy ? 'Checking…' : 'Check payment',()=>refreshInvoice.current?.(),C.payAction),
@@ -953,7 +1005,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const businessTitle = active ? 'Your Business card is ready' :
       issued?.status === 'frozen' ? 'Your Business card is frozen' : 'Business card issued';
     return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},issuedBusiness ? businessTitle : invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
-      h('p',{className:C.subtitle},issuedBusiness ? 'Payment confirmed · 1 card issued' : invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : businessPayment ? 'Business · 1 card' : 'Choose the asset and network you’ll pay with.'),
+      h('p',{className:C.subtitle},issuedBusiness ? 'Payment confirmed · 1 card issued' : businessInvoice || businessPayment ? 'Business · 1 card' : invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : 'Choose the asset and network you’ll pay with.'),
       h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!complete),' — ',step('03 Done',complete))),
       issuedBusiness ? h('div',{className:C.grid,'data-payment':true},body,issued && issuedCard(issued)) :
       h('div',{className:C.grid,'data-payment':businessInvoice || !invoice && (paid || pending) || undefined},mobile && body,summary(invoice ?? product,topupInvoice ? 'Card top-up' : units+(units===1?' card':' cards'),topupInvoice ? 'Payment amount' : live || (!invoice && (paid || pending)) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && (paid || pending) ? displayCents : total),
