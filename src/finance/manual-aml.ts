@@ -25,17 +25,31 @@ function manualMode() {
     !process.env.SCORECHAIN_MIN_SCORE;
 }
 
+// Strapi-generated role code, pinned to the invited support account. The
+// mandate still independently binds the reviewer ID and verification key.
+export function supportReviewer(actor: Actor & {roles?: {code:string}[]}) {
+  return actor?.id === 2 && actor.email?.trim().toLowerCase() === 'support@surf.cards' &&
+    actor.roles?.length === 1 && actor.roles[0].code === 'surf-business-aml-reviewer-my6pqw25';
+}
+
+async function assignedReviewer(app: Core.Strapi, c: Mandate) {
+  const actor = await app.db.query('admin::user').findOne({
+    where:{id:c.reviewer,isActive:true,blocked:false},select:['id','email'],
+    populate:{roles:{select:['code']}},
+  });
+  if (!actor || !isReviewer(c,actor)) return false;
+  return c.subject === 'surf-account-6' || actor.email.trim().toLowerCase() === 'support@surf.cards'
+    ? supportReviewer(actor)
+    : !!actor.roles?.some((r:{code:string}) => r.code === 'strapi-super-admin');
+}
+
 // A ticket is not evidence that someone can process it. Match the admin
 // route's role and actor checks without exposing staff data to checkout.
 async function reviewQueueReady(app: Core.Strapi) {
   if (!manualMode()) return false;
   const c = mandate();
   if (!c) return false;
-  const actor = await app.db.query('admin::user').findOne({
-    where:{id:c.reviewer,isActive:true,blocked:false,roles:{code:'strapi-super-admin'}},
-    select:['id','email'],
-  });
-  return !!actor && isReviewer(c,actor) && !!await receivingConfig(app);
+  return await assignedReviewer(app,c) && !!await receivingConfig(app);
 }
 
 // Never downgrade an existing obligation, retry a denied invoice via a second
@@ -105,7 +119,7 @@ export async function manualAdmission(app: Core.Strapi, buyer: Buyer, treasury: 
   if (!c || app.db.dialect.client !== 'postgres' || buyer.subject !== c.subject ||
       buyer.email !== c.email || await existing(app,c)) return null;
   const r = await payerReview(app,c.subject);
-  return eligible(c,treasury,r) ? r : null;
+  return eligible(c,treasury,r) && await assignedReviewer(app,c) ? r : null;
 }
 
 function isReviewer(c: Mandate, actor: Actor) {
@@ -153,6 +167,7 @@ export async function businessReview(app: Core.Strapi, actor: Actor) {
   const request = await ticket(app);
   if (!c) return {state:'unassigned',request};
   authorize(c,actor);
+  if (!await assignedReviewer(app,c)) throw new errors.ForbiddenError();
   const result = await inspect(app,c);
   if (!result.facts) return {state:result.state,request};
   return {state:result.state,request,subject:c.subject,facts:result.facts,scope:scopeOf(result.facts)};
@@ -162,6 +177,7 @@ export async function submitBusinessReview(app: Core.Strapi, actor: Actor, body:
   const c = mandate();
   if (app.db.dialect.client !== 'postgres' || !c) throw invalid();
   authorize(c,actor);
+  if (!await assignedReviewer(app,c)) throw new errors.ForbiddenError();
   const result = await inspect(app,c);
   const report = body as Report;
   if (!result.facts || !authentic(c,result.facts,report) || Date.now()-report.at > reviewDay) throw invalid();

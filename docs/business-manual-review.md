@@ -6,7 +6,7 @@ This is a single-use workflow for one previously pinned invitation, one Business
 
 The Business payment screen preselects USDT on TRON mainnet. It shows the signed-in customer's review status and reference when available. Only an explicit request submits a case to a staffed queue. The Pay button requires a live quote. Status refreshes cannot create an invoice or submit a request. An open order links back to its original invoice.
 
-Existing request references remain in the Strapi case store for **Risk & Compliance → Business**. The manual policy, mandate, receiving configuration and assigned reviewer's finance access must be valid to submit a request. A paused request retains its reference. No request or status update can approve an account, allocate an address or issue a card.
+Existing request references remain in the Strapi case store for **Risk & Compliance → Business**. The manual policy, mandate, receiving configuration and assigned reviewer's role must be valid to submit a request. A paused request retains its reference. No request or status update can approve an account, allocate an address or issue a card.
 
 ## Deposit address and Tatum
 
@@ -22,7 +22,7 @@ A negative match means the address was absent from Tatum's lists. The [coverage 
 
 * Compliance must first authorize the procedure, jurisdiction, data sources, evidence retention, handling of suspicious or unmatched funds and escalation owner. Keep records in an access-controlled case system. Never put identity documents, issuer credentials or private keys into Strapi.
 * The independent authority controls the signing key outside Surf. The Cloudflare binding `SURF_BUSINESS_AML_MANDATE` is a JSON record with the approved `policy` SHA-256 digest, `owner` matching the existing invitation digest, numeric `reviewer` Strapi admin ID and `spki` (standard base64 of the P-256 public key in DER). Use separate production and test authorities. A customer cannot be the reviewer. Limit permission to change the mandate separately from admin access.
-* The assigned super-admin uses **Risk & Compliance → Business → Проверить статус**. Only this admin sees the case facts and can import a signed result for the current stage. The browser provides no payment destination, payer address, amount or reviewer identity.
+* For surf-account-6, activate the invited support@surf.cards account (admin ID 2) with only the Surf Business AML Reviewer role. The server checks the generated role code, account activity and signed mandate assignment. Recreating the role requires a code update. The reviewer uses **Risk & Compliance → Business → Проверить статус**. Only this admin sees the case facts and can import a signed result for the current stage. The browser provides no payment destination, payer address, amount or reviewer identity.
 * Keep the mandate available through reconciliation. New manual admissions require explicit manual enrollment and cannot coexist with an active or partially configured commercial screening policy. A provider failure never selects manual review. Existing orders retain their screening policy. Flex+, reloads and general checkout still require Scorechain.
 
 ## Two signed records

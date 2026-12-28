@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useFetchClient } from '@strapi/strapi/admin';
+import { useAuth, useFetchClient } from '@strapi/strapi/admin';
 import { SurfPage } from '../theme';
 import { BusinessReview } from './BusinessReview';
 import './finance.css';
@@ -66,6 +66,13 @@ export default function RiskSandbox() {
         || data.sweepState !== 'review' || data.paymentState !== 'review') throw Error();
       set(data);
     } catch { fail(true); } finally { setBusy(false); }
+  }
+  const roles = useAuth('SurfRisk', state => state.user?.roles);
+  if (!roles?.some(r => r.code === 'strapi-super-admin')) {
+    return <SurfPage className="sf-page">
+      {roles?.some(r => r.code === 'surf-business-aml-reviewer-my6pqw25')
+        ? <BusinessReview /> : <p>Нет доступа к проверке Business.</p>}
+    </SurfPage>;
   }
   return <SurfPage className="sf-page">
     <h1>Risk &amp; Compliance</h1>

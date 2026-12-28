@@ -1,7 +1,7 @@
 // Disposable compliance authority, only in the isolated Postgres fixture.
 const assert = require('node:assert/strict');
 const {generateKeyPairSync,sign,createHash,randomBytes} = require('node:crypto');
-const {businessReview,submitBusinessReview} = require('../dist/src/finance/manual-aml');
+const {supportReviewer,businessReview,submitBusinessReview} = require('../dist/src/finance/manual-aml');
 const {manualProvider} = require('../dist/src/finance/manual-aml-evidence');
 const {amlCleared} = require('../dist/src/finance/amlbot');
 const {accountInvoices} = require('../dist/src/customer/invoice');
@@ -9,6 +9,12 @@ const {reconcileLiveDeposits} = require('../dist/src/finance/live-deposit');
 const {addressHex} = require('../dist/src/finance/nile');
 
 module.exports = async function start(app,owner,other,input) {
+  const reviewer = {id:2,email:'support@surf.cards',roles:[{code:'surf-business-aml-reviewer-my6pqw25'}]};
+  assert.equal(supportReviewer(reviewer),true);
+  for (const mismatch of [{id:3},{email:owner.email},{roles:[]},{roles:[{code:'strapi-author'}]},
+      {roles:[...reviewer.roles,{code:'strapi-super-admin'}]}]) {
+    assert.equal(supportReviewer({...reviewer,...mismatch}),false);
+  }
   const admins = app.db.query('admin::user');
   const role = await app.db.query('admin::role').findOne({where:{code:'strapi-super-admin'}});
   const actor = await admins.create({data:{firstname:'Test',lastname:'Reviewer',
