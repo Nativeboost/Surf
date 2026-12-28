@@ -14,6 +14,12 @@ const topic='ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 const nonce=()=>randomUUID().replaceAll('-','');
 
 module.exports=async function testIntake(app) {
+  const {withinBusinessLimits} = require('../dist/src/finance/live-card-topup');
+  for (const [gross,used,expected] of [
+    [499,0,false],[500,0,true],[50000,150000,true],[50001,0,false],
+    [50000,150001,false],[2500,197500,true],[2500,197501,false],
+    [500,-1,false],[500,NaN,false],[500.1,0,false],
+  ]) assert.equal(withinBusinessLimits(gross,used),expected);
   const owner={subject:'surf-account-164',email:'pilot@example.test'};
   const hasLedger = app.db.dialect.client === 'postgres';
   const business = process.argv.includes('--business-pilot');
