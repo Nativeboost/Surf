@@ -15,11 +15,15 @@ function invoiceStatus(state) {
   return messages[state] ?? 'Checking order status';
 }
 
-function openBusinessOrders(account, cents) {
+function businessOrders(account, cents) {
   return account?.livePurchases?.filter(p => p.productSlug === 'apple-google-pay' && p.purpose === 'issue' &&
-    p.totalCents === cents && /^live-[0-9a-f]{32}$/.test(p.reference) &&
+    p.totalCents === cents && /^live-[0-9a-f]{32}$/.test(p.reference)) ?? [];
+}
+
+function openBusinessOrders(account, cents) {
+  return businessOrders(account,cents).filter(p =>
     ['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending',
-      'issuing','issuer_review','issuer_failed','review'].includes(p.state)) ?? [];
+      'issuing','issuer_review','issuer_failed','review','payment_received','issued'].includes(p.state));
 }
 
 const transferNotice = 'Surf holds your transfer until review is complete. Refunds are not automatic.';
@@ -380,10 +384,12 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     try { await work(); } catch(e) { setError(e.message); }
     finally {lock.current = false; setBusy(false);}
   }
-  async function submitOnce(action, body) {
+  async function submitOnce(action, body, previousReference) {
     // Retain the same nonce across a lost response or reload. Different users
-    // and operations cannot share a pending attempt.
-    const key = 'surf.pending.' + user.id + '.' + action + '.' + JSON.stringify(body);
+    // and operations cannot share a pending attempt. A confirmed expiry
+    // starts a new attempt, even if the previous response was lost.
+    const key = 'surf.pending.' + user.id + '.' + action + '.' + JSON.stringify(body) +
+      (previousReference ? '.' + previousReference : '');
     const nonce = sessionStorage.getItem(key) || crypto.randomUUID().replaceAll('-','');
     sessionStorage.setItem(key,nonce);
     let result;
@@ -815,22 +821,25 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const price = Number(product.priceUsd);
     return listed && Number.isFinite(price) && price > 0 ? price : null;
   }
+  const expiredBusiness = Boolean(invoiceId && invoice?.reference === invoiceId && invoice.mode === 'tron_mainnet' &&
+    invoice.state === 'expired' && invoice.productSlug === 'apple-google-pay' && invoice.purpose !== 'topup' &&
+    invoice.quantity === 1 && invoice.totalCents === 500 && invoice.network === 'TRON' && invoice.asset === 'USDT');
   const checkPrices = portfolio?.refetch;
   React.useEffect(() => {
-    if (!checkPrices || !buy || invoiceId || !account?.liveOnly || page !== 'cards') return;
+    if (!checkPrices || !(invoiceId ? expiredBusiness : buy) || !account?.liveOnly || page !== 'cards') return;
     const refresh = () => { if (!document.hidden) checkPrices(); };
     refresh();
     document.addEventListener('visibilitychange',refresh);
     return () => document.removeEventListener('visibilitychange',refresh);
-  }, [buy, invoiceId, page, account?.liveOnly, checkPrices]);
+  }, [buy, invoiceId, expiredBusiness, page, account?.liveOnly, checkPrices]);
   const waitingForQuote = account?.liveOnly && account.businessInvitation?.priceUsd > 0 &&
     account.paidBusinessPriceUsd == null;
   React.useEffect(() => {
-    if (!checkPrices || page !== 'cards' || invoiceId || buy !== 'apple-google-pay' ||
+    if (!checkPrices || page !== 'cards' || !(invoiceId ? expiredBusiness : buy === 'apple-google-pay') ||
         !waitingForQuote) return;
     const timer = setInterval(() => { if (!document.hidden) checkPrices(); }, 60000);
     return () => clearInterval(timer);
-  }, [checkPrices,page,buy,invoiceId,waitingForQuote]);
+  }, [checkPrices,page,buy,invoiceId,expiredBusiness,waitingForQuote]);
   function checkout() {
     if (invoiceId && (!invoice || (invoice.mode === 'tron_mainnet' && invoice.reference !== invoiceId)))
       return h('p',{role:'status'},'Loading invoice…');
@@ -866,9 +875,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       header('Card unavailable'),link('Back to cards',shop,C.backBtn));
     const displayCents = pending ? Math.round(preview*100) : liveCents;
     const mainnet = {id:'live-tron',asset:'USDT',network:'TRON mainnet · TRC-20',badge:currency(invoice?.totalCents ?? displayCents)+' USDT',color:'#26a17b',symbol:'₮'};
-    const createInvoice = async (mode, quotedCents) => {
+    const createInvoice = async (mode, quotedCents, previousReference) => {
       const route = location.href;
-      const d=await submitOnce(mode,{slug:buy,quantity,...(mode==='live-tron'?{quotedCents}:{})});
+      const order = previousReference ? {slug:'apple-google-pay',quantity:1} : {slug:buy,quantity};
+      const d=await submitOnce(mode,{...order,...(mode==='live-tron'?{quotedCents}:{})},previousReference);
       if (!mounted.current || location.href !== route || (mode === 'live-tron' && d === null)) return;
       if (mode === 'live-tron') onAccountChanged?.();
       go(shop+'?invoice='+encodeURIComponent(d.reference));
@@ -899,16 +909,28 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       account.liveCards?.find(card => card.reference === invoiceId && /^live-[0-9a-f]{32}$/.test(card.reference) &&
         hasWallet(card) && card.network === 'mastercard' && cardSuffix(card,null) && !card.providerMode);
     const active = issued?.status === 'active';
+    // Only a server-confirmed expiry is renewable. A timer hitting zero
+    // means the server still needs to check for an incoming transfer.
+    const checking = !!portfolio?.isFetching;
+    const refreshOffer = () => managed ? checkPrices() : retry();
+    const orders = openBusinessOrders(account,expiredBusiness ? 500 : displayCents)
+      .filter(order => order.reference !== invoiceId);
+    const existing = orders.length === 1 && orders[0];
+    const resume = orders.length > 1 ? link('View orders in Cards',shop,C.payAction) : existing &&
+      link(existing.state === 'awaiting' ? 'Resume payment' : 'View order',shop+'?invoice='+existing.reference,C.payAction);
+    const latest = businessOrders(account,500)[0];
+    const expired = account.liveOnly && (expiredBusiness || (businessPayment && displayCents === 500 && latest?.state === 'expired'));
+    const checkStatus = () => act(checking || busy ? 'Checking…' : 'Check status',refreshOffer,C.payAction,checking);
+    const renew = expired && !resume && latest?.state === 'expired' && account.paidBusinessPriceUsd === 5 &&
+      !portfolio?.isError && account.catalog.some(p=>p.slug === 'apple-google-pay') &&
+      act(busy ? 'Creating invoice…' : 'New invoice · 5.00 USDT',()=>createInvoice(mainnet.id,500,latest.reference),C.payAction,checking);
+    const expiryNote = 'Your previous invoice expired. Do not send funds to the old address.';
     let body;
     if (businessPayment) {
       // Only a click requests an invoice. The server validates eligibility
       // and the exact displayed price atomically with the reservation.
-      const checking = !!portfolio?.isFetching;
       const review = pending && displayCents === 500 && account.businessReview;
       const canRequest = review?.state === 'available' && !portfolio?.isError;
-      const refreshOffer = () => managed ? checkPrices() : retry();
-      const orders = openBusinessOrders(account,displayCents);
-      const existing = orders.length === 1 && orders[0];
       const continuePayment = () => {
         setAddressUnavailable(false);
         if (!account.liveOnly || quantity !== 1 || !Number.isSafeInteger(displayCents) || displayCents <= 0 ||
@@ -934,16 +956,14 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         review?.state === 'requested' ? 'Account verification is in progress. We’ll unlock payment when it’s complete.' :
         review?.state === 'preparing' ? 'Checking card availability. No payment is due yet.' :
         review?.state === 'support' ? 'Contact support before sending funds.' :
-        addressUnavailable && !canRequest ? 'Payment is unavailable. No invoice was created.' : null;
-      const action = orders.length > 1 ? link('View orders in Cards',shop,C.payAction) : existing
-        ? link(existing.state === 'awaiting' ? 'Resume payment' : 'View order',shop+'?invoice='+existing.reference,C.payAction)
-        : pending || portfolio?.isError
+        addressUnavailable && !canRequest && !expired ? 'Payment is unavailable. No invoice was created.' : null;
+      const action = resume || renew || (pending || portfolio?.isError || expired
           ? review?.state === 'support' ? link('Contact support','/dashboard/support',C.payAction)
             : canRequest ? act(busy ? 'Submitting…' : 'Request review',requestReview,C.payAction,checking)
-            : review || portfolio?.isError || addressUnavailable
-              ? act(checking || busy ? 'Checking…' : 'Check status',refreshOffer,C.payAction,checking)
+            : review || portfolio?.isError || addressUnavailable || expired
+              ? checkStatus()
             : act(busy ? 'Requesting address…' : checking ? 'Checking…' : 'Get payment address',continuePayment,C.payAction,checking)
-          : act(busy?'Creating invoice…':'Pay '+mainnet.badge,()=>receive(mainnet.id),C.payAction,checking);
+          : act(busy?'Creating invoice…':'Pay '+mainnet.badge,()=>receive(mainnet.id),C.payAction,checking));
       body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
         h('h2',{className:C.methodCard__title},'Choose payment method'),
         h('label',{className:C.networkBtn+' '+C.paymentOption+' '+C['networkBtn--selected']},
@@ -952,6 +972,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
             h('span',null,h('span',{className:C.networkBtn__asset},mainnet.badge),
               h('span',{className:C.networkBtn__net},mainnet.network))),
           h('input',{type:'radio',name:'paymentMethod',value:mainnet.id,checked:true,readOnly:true})),
+        expired && !resume && h('p',{className:C.paymentNote,role:'status'},expiryNote),
         existing ? h('p',{className:C.paymentNote,role:'status'},invoiceStatus(existing.state)) :
           pending && status && h('p',{className:C.paymentNote,role:'status'},status),
         !existing && paid && h('p',{className:C.paymentNote},transferNotice),
@@ -987,6 +1008,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         awaiting && !businessInvoice && h('div',{className:C.warningBox},h('strong',null,live?'USDT on TRON mainnet':sim?'Simulated payment':'TRON Nile testnet only'),
           h('span',null,live?'Send the exact amount to this invoice address before it expires.':sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
         h('div',{className:C.waitingBar,role:'status'},
+          expired ? expiryNote :
           businessInvoice && state==='awaiting' && !awaiting ? 'Check payment details before sending funds.' :
           state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state)),
         businessInvoice && ['received','aml_pending','review'].includes(state) &&
@@ -994,6 +1016,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference+'paid';onAccountChanged?.();setReload(x=>x+1);},clsBtn),
         businessInvoice && ['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending','issuing'].includes(state) &&
           act(busy ? 'Checking…' : 'Check payment',()=>refreshInvoice.current?.(),C.payAction),
+        expired && (resume || renew || checkStatus()),
         issuedBusiness && !issued && act(portfolio?.isFetching ? 'Checking card…' : 'Refresh card',retry,C.payAction,portfolio?.isFetching),
         ['issued','simulated_active'].includes(state) && link('View issued cards',shop,C.backBtn),
         state==='topup_credited' && link('View card balance','/dashboard',C.backBtn),
