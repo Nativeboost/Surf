@@ -3,6 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Surf · Подпись Business</title>
 <style>
+[hidden]{display:none!important}
 body{background:#f1f3fa;color:#151d30;font:16px/1.5 system-ui;margin:5vh auto;padding:0 16px;max-width:700px}
 section{background:white;border-radius:18px;padding:22px;margin:16px 0}h2{font-size:20px;margin:0}
 label,input,textarea,button,select{display:block;margin:10px 0;max-width:100%;font:inherit}
@@ -12,16 +13,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}output{position:sticky;bottom:0;
 </style>
 <h1>Surf · Business / 5 USDT</h1>
 <p>Аккаунт surf-account-6. Проверяющий — support@surf.cards · Strapi ID 2. Откройте сохранённый файл на доверенном устройстве. Данные обрабатываются локально. Документы и ключи храните вне репозитория.</p>
-<section><h2>1. Регламент и ключ</h2>
-<label>Утверждённый регламент AML<input id="policy" type="file"></label>
+<section><h2>1. Ключ проверяющего</h2>
+<label id="document" hidden>Утверждённый регламент AML<input id="policy" type="file"></label>
 <label>Пароль ключа, минимум 16 символов<input type="password" id="password" autocomplete="off"></label>
-<details><summary>Первичная настройка</summary>
-<label>Повторите пароль<input type="password" id="repeat" autocomplete="off"></label>
-<button id="create">Создать зашифрованный ключ</button>
-<p>Не передавайте файл reviewer-private.json и пароль. Сохраните резервную копию. Для обоих этапов нужен один и тот же ключ.</p></details>
-<p>После создания ключа выберите сохранённый файл и повторно введите пароль. Передайте оператору только публичный mandate.json.</p>
+<p>Выберите ключ, которым подписали мандат в Strapi. Не передавайте файл и пароль.</p>
 <label>Сохранённый reviewer-private.json<input id="keyfile" type="file"></label>
-<button id="enroll">Проверить ключ и скачать публичный mandate.json</button>
+
 </section>
 <section><h2>2. Сверка решения</h2>
 <label>JSON из Strapi → Business → Данные для сверки<textarea id="facts" rows="5"></textarea></label>
@@ -36,7 +33,11 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}output{position:sticky;bottom:0;
 <script>
 'use strict';
 const ownerDigest='__VERIFIED_OWNER__';
-const bound=/^[a-f0-9]{64}$/.test(ownerDigest);
+const mode='__ENROLLMENT_MODE__',expectedSpki='__REVIEWER_SPKI__';
+const pilot=mode==='surf-business-pilot-tron-5-v1';
+const bound=/^[a-f0-9]{64}$/.test(ownerDigest)&&
+ (pilot || mode==='document') && /^[A-Za-z0-9+/]{122}==$/.test(expectedSpki);
+document.getElementById('document').hidden=mode!=='document';
 const el=id=>document.getElementById(id), subtle=crypto.subtle, enc=new TextEncoder();
 const bytes=s=>enc.encode(s), b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
 const decode=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
@@ -52,7 +53,7 @@ async function fingerprint(id){return hash(await (await file(id)).arrayBuffer())
 async function wrapping(password,salt){
  requireOK(password.length>=16,'Проверьте длину пароля.');
  const k=await subtle.importKey('raw',bytes(password),'PBKDF2',false,['deriveKey']);
- return subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},k,{name:'AES-GCM',length:256},false,['wrapKey','unwrapKey']);
+ return subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt},k,{name:'AES-GCM',length:256},false,['unwrapKey']);
 }
 function save(name,value){
  const a=document.createElement('a');a.download=name;
@@ -60,32 +61,21 @@ function save(name,value){
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
  el('status').textContent='Проверьте загрузку файла '+name;
 }
-async function create(){
- const password=el('password').value;
- requireOK(!el('keyfile').files.length,'Уже выбран ключ. Используйте его для обоих этапов.');
- requireOK(password===el('repeat').value,'Пароли не совпадают.');
- const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
- const wrap=await wrapping(password,salt);
- const pair=await subtle.generateKey(curve,true,['sign','verify']);
- const spki=b64(await subtle.exportKey('spki',pair.publicKey));
- const sealed=await subtle.wrapKey('pkcs8',pair.privateKey,wrap,{name:'AES-GCM',iv,additionalData:bytes(spki)});
- save('reviewer-private.json',{version:1,salt:b64(salt),iv:b64(iv),spki,sealed:b64(sealed)});
-}
 async function unlock(){
  const k=JSON.parse(await (await file('keyfile')).text());
- requireOK(k.version===1,'Неверная версия ключа.');
+ requireOK(k.version===1 && k.spki===expectedSpki,'Ключ не соответствует действующему мандату.');
  const wrap=await wrapping(el('password').value,decode(k.salt));
  const key=await subtle.unwrapKey('pkcs8',decode(k.sealed),wrap,{name:'AES-GCM',iv:decode(k.iv),additionalData:bytes(k.spki)},curve,false,['sign']);
  const pub=await subtle.importKey('spki',decode(k.spki),curve,false,['verify']);
  const challenge=crypto.getRandomValues(new Uint8Array(32));
  requireOK(await subtle.verify(algorithm,pub,await subtle.sign(algorithm,key,challenge),challenge),'Ошибка проверки ключа.');
- const mandate={owner:ownerDigest,policy:await fingerprint('policy'),reviewer:2,spki:k.spki};
+ const mandate=pilot?{pilot:mode}:{policy:await fingerprint('policy')};
  return {key,pub,mandate};
 }
 async function sign(){
  const {key,pub,mandate:m}=await unlock();
  const {facts:f,scope}=JSON.parse(el('facts').value);
- const expected={provider:'manual_business_v1',stage:f.stage,owner:m.owner,policy:m.policy,reviewer:2,
+ const expected={provider:'manual_business_v1',stage:f.stage,owner:ownerDigest,...m,reviewer:2,
  product:'apple-google-pay',quantity:1,network:'TRON-mainnet',contract,units:'5000000',treasury:f.treasury};
  const addr=x=>/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(x);
  const digest=x=>/^[a-f0-9]{64}$/.test(x);
@@ -96,11 +86,11 @@ async function sign(){
   for(const name of ['prior','reference','sender','address','txId','index','receivedAt'])expected[name]=f[name];
  }
  requireOK(['payer','transfer'].includes(f.stage)&&addr(f.treasury)&&JSON.stringify(f)===JSON.stringify(expected)&&
-   await hash(bytes(JSON.stringify(f)))===scope,'Данные не соответствуют регламенту, счёту или этапу.');
+   await hash(bytes(JSON.stringify(f)))===scope,'Данные не соответствуют мандату, счёту или этапу.');
  const decision=el('decision').value;
  requireOK(['pass','hold'].includes(decision),'Укажите решение.');
  const hashes=await Promise.all(['sanctions','source','assessment'].map(fingerprint));
- requireOK(new Set([...hashes,m.policy]).size===4,'Нужны три разных отчёта и отдельный регламент.');
+ requireOK(new Set(hashes).size===3 && (pilot || !hashes.includes(m.policy)),'Нужны три разных отчёта по текущему этапу.');
  const summary=JSON.stringify({facts:f,scope,decision,hashes},null,2);
  el('view').textContent=summary;
  if(!confirm('Проверьте данные и решение перед подписью.\n'+summary)){el('status').textContent='Подписание отменено';return;}
@@ -109,17 +99,15 @@ async function sign(){
  requireOK(await subtle.verify(algorithm,pub,signature,payload),'Подпись не прошла проверку.');
  save(f.stage+'-report.json',{scope,at,decision,sanctions:hashes[0],source:hashes[1],assessment:hashes[2],signature:b64(signature)});
 }
-for(const [id,fn] of Object.entries({create,enroll:async()=>save('mandate.json',(await unlock()).mandate),sign})){
- el(id).onclick=async()=>{
+el('sign').onclick=async()=>{
   try{
    requireOK(bound,'Скачайте персональный инструмент из Strapi.');
    requireOK(location.protocol==='file:'&&subtle,'Сохраните HTML и откройте локально в Chrome.');
-   el(id).disabled=true;el('status').textContent='Проверка…';
-   await fn();
+   el('sign').disabled=true;el('status').textContent='Проверка…';
+   await sign();
   }catch(e){el('status').textContent=e instanceof DOMException?'Проверьте пароль и ключ.':e.message}
-  finally{el(id).disabled=false;el('password').value='';el('repeat').value=''}
- };
-}
+  finally{el('sign').disabled=false;el('password').value=''}
+};
 if(!bound){
  el('status').textContent='Это шаблон. Получите персональную копию в Strapi → Risk & Compliance → Business.';
  document.querySelectorAll('button,input,select,textarea').forEach(field=>field.disabled=true);

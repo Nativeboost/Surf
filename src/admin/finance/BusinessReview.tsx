@@ -1,3 +1,4 @@
+import {ReviewerEnrollment,saveMandate} from './ReviewerEnrollment';
 import {useEffect,useState} from 'react';
 import {useFetchClient} from '@strapi/strapi/admin';
 
@@ -24,7 +25,7 @@ const checkLabels = {
   limits:'Лимиты пополнений заданы',
   enrolled:'Мандат привязан к проверяющему и аккаунту',
 };
-type Setup = {checks:Record<keyof typeof checkLabels,boolean>|null;signer?:string};
+type Setup = {checks:Record<keyof typeof checkLabels,boolean>|null;signer?:string; enrollmentOwner?:string; proposal?:{pilot:string;owner:string;reviewer:number;spki:string;proof:string}; conflict?:boolean};
 
 function saveSigner(source:string) {
   const link = document.createElement('a');
@@ -40,10 +41,11 @@ export function BusinessReview() {
   const [data,set] = useState<Review>();
   const [busy,wait] = useState(false);
   const [error,fail] = useState(false);
+  const [copyMessage,setCopyMessage] = useState('');
   async function read(file?:File) {
     if (busy) return;
     wait(true); fail(false);
-    setSetup(undefined);
+    setCopyMessage('');
     try {
       if (file) {
         if (!data?.scope || file.size>4096) throw Error();
@@ -57,7 +59,7 @@ export function BusinessReview() {
         await post(path,report);
       }
       const current = await get<Setup>(path+'-setup').catch(()=>null);
-      if (current?.data?.checks) setSetup(current.data);
+      setSetup(current?.data?.checks ? current.data : undefined);
       const response = await get<Review>(path);
       if (!Object.hasOwn(labels,response.data.state)) throw Error();
       set(response.data);
@@ -83,18 +85,32 @@ export function BusinessReview() {
       </ul>
       <small>Галочки показывают настройки. Котировка, проверка плательщика и решение по переводу выполняются отдельно.</small>
     </details>}
+    {setup?.conflict && <p role="alert">Настройки расходятся или уже есть заказ. Новый мандат не создаётся. Сверьте действующую привязку.</p>}
+    {setup?.enrollmentOwner && <ReviewerEnrollment owner={setup.enrollmentOwner} onEnrolled={()=>{void read();}} />}
+    {setup?.proposal && <div style={{display:'grid',gap:10}}>
+      <strong>{setup.checks?.enrolled ? 'Мандат проверен сервером' : 'Мандат создан. Ожидается привязка к серверу.'}</strong>
+      <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
+        <button type="button" onClick={()=>saveMandate(setup.proposal)}>Скачать mandate.json</button>
+        <button type="button" onClick={async()=>{
+          try { await navigator.clipboard.writeText(JSON.stringify(setup.proposal));setCopyMessage('Публичный мандат скопирован.'); }
+          catch {setCopyMessage('Не удалось скопировать. Скачайте файл.');}
+        }}>Скопировать mandate.json</button>
+      </div>
+      <small role="status">{copyMessage}</small>
+      <small>Один выпуск Business на 5 USDT в TRON. Решения по плательщику и по переводу подписываются отдельно.</small>
+    </div>}
     {setup?.signer && <div>
       <button type="button" disabled={busy} onClick={()=>saveSigner(setup.signer!)}
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
         Скачать инструмент подписи
       </button>
-      <p>Откройте файл локально на устройстве проверяющего. Для настройки передайте оператору только mandate.json.
+      <p>Откройте файл локально на устройстве проверяющего.
       Закрытый ключ, пароль и материалы проверки должны остаться у вас.</p>
     </div>}
-    {setup?.checks?.assigned && !setup.signer && <p>Инструмент подписи доступен в учётной записи проверяющего при активном ручном режиме и привязке Business.</p>}
+    {setup?.checks?.assigned && !setup.signer && !setup.conflict && !setup.enrollmentOwner && !setup.proposal && <p>Создание мандата доступно в учётной записи проверяющего при активном ручном режиме и привязке Business.</p>}
     <div role="status">{error ? (setup?.checks?.enrolled && !setup.signer ? 'Данные проверки доступны назначенному проверяющему.' :
       'Не удалось подтвердить статус. Проверьте права и обновите данные.') :
-      data && labels[data.state]}</div>
+      data && data.state==='unassigned' && (setup?.enrollmentOwner || setup?.proposal) ? null : data && labels[data.state]}</div>
     {data?.facts && data.scope && <>
       <strong>{data.subject}</strong>
       {data.state==='payer' && <p>Положительное решение действует до 24 часов. Счёт нужно открыть, пока до истечения решения остаётся более 30 минут. Решение одноразовое.</p>}
