@@ -2351,114 +2351,116 @@
     {
       "slug": "how-to-add-a-card-to-apple-wallet",
       "title": "How to add a card to Apple Wallet",
-      "standfirst": "",
+      "standfirst": "Add your Business card to Apple Wallet on your iPhone, then return to Surf Card to confirm and top up.",
       "byline": "Surf Card Editorial  ·  3 min read",
       "label": "WALLET GUIDES",
       "category": "Payments",
       "cover": "/images/journal/28.webp",
+      "notice": "You need an active Business card with Apple Pay enabled. Flex+ and test cards aren’t eligible. The screenshots below use sample data.",
       "sections": [
         {
+          "type": "section",
+          "title": "1. Start in Surf Card",
+          "blocks": [
+            {
+              "type": "paragraph",
+              "text": "On your iPhone, sign in to your Apple Account and turn on Face ID, Touch ID or a passcode. Keep your email handy. You can set up Apple Pay before your first top-up."
+            },
+            {
+              "type": "screenshots",
+              "images": [
+                {
+                  "src": "/images/journal/apple-surf-start.png",
+                  "alt": "Active Business card with the Set up Apple Pay button above Show card details",
+                  "width": 716,
+                  "height": 568,
+                  "caption": "In Cards, find your Business card and tap Set up Apple Pay."
+                },
+                {
+                  "src": "/images/journal/apple-surf-verify.png",
+                  "alt": "Empty Surf Card email verification field above Verify and start setup",
+                  "width": 716,
+                  "height": 640,
+                  "caption": "Enter the email code in Surf Card and tap Verify and start setup. You have 10 minutes to add the card."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "2. Add the card in Apple Wallet",
+          "blocks": [
+            {
+              "type": "ol",
+              "items": [
+                "Open Wallet on your iPhone, tap + and choose Debit or Credit Card.",
+                "Tap Continue and choose the option to enter card details manually. Use the card number, expiry date and security code shown in Surf Card.",
+                "If prompted, select your iPhone. Follow the instructions and enter the issuer’s verification code only in Wallet. Wait for Card Added."
+              ]
+            }
+          ]
+        },
+        {
           "type": "walkthrough",
-          "title": "Follow the setup on your phone",
+          "title": "What you’ll see in Wallet",
           "steps": [
-            "Confirm Apple Pay",
-            "Choose device",
-            "Card Added"
+            "Tap Continue",
+            "Choose your device",
+            "Look for Card Added"
           ],
           "family": "apple"
         },
         {
           "type": "section",
-          "title": "Before you add your card",
+          "title": "3. Confirm in Surf Card",
           "blocks": [
             {
               "type": "paragraph",
-              "text": "Adding a Surf Card to Apple Wallet takes about a minute. Before you tap, make sure these four things are ready:"
+              "text": "Once your card appears in Wallet and verification is complete, return to Cards in Surf Card."
             },
+            {
+              "type": "screenshots",
+              "images": [
+                {
+                  "src": "/images/journal/apple-surf-confirm.png",
+                  "alt": "Business card with the Apple Wallet confirmation button above Restart Apple Pay setup",
+                  "width": 716,
+                  "height": 640,
+                  "caption": "Tap I’ve added this card to Apple Wallet. This tells Surf Card you finished setup."
+                },
+                {
+                  "src": "/images/journal/apple-surf-fund.png",
+                  "alt": "Add money link below the active Business card",
+                  "width": 716,
+                  "height": 396,
+                  "caption": "When Add money appears, tap it to choose your first top-up amount. Review the fee and the amount your card will receive before paying."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "section",
+          "title": "If setup pauses",
+          "blocks": [
             {
               "type": "ul",
               "items": [
-                "You have a Business card. Flex+ does not support Apple Pay.",
-                "Your iPhone has Face ID, Touch ID, or a passcode enabled.",
-                "You are signed in to your Apple Account on the device you want to use.",
-                "Your Surf Card balance is topped up so you can test a live checkout right away."
+                "Missing a code? Check the email address you use for Surf Card and your spam folder. The Surf Card email code starts setup. Wallet may ask for a separate code from the issuer.",
+                "If the 10-minute window closes before you add the card, return to Cards and tap Restart Apple Pay setup.",
+                "If Add money is missing, check that you confirmed the card in Surf Card. If you still need help, open Support. Never share a verification code or card details in chat."
               ]
             }
           ]
         },
         {
           "type": "section",
-          "title": "How provisioning works in three steps",
+          "title": "Where you can pay",
           "blocks": [
             {
               "type": "paragraph",
-              "text": "You can start directly from your Surf Card dashboard or inside the Apple Wallet app:"
-            },
-            {
-              "type": "ol",
-              "items": [
-                "Tap Add to Apple Wallet in your card details (or open Wallet, tap +, and pick Debit or Credit Card).",
-                "Confirm the Apple Pay prompt, review your card details, and select iPhone or Apple Watch.",
-                "Enter the one-time verification code sent to your email or phone to activate contactless payments."
-              ]
-            },
-            {
-              "type": "quote",
-              "text": "“Seeing the card artwork in Wallet is step one — completing the one-time verification is what turns on tap-to-pay.”",
-              "source": "Apple Pay setup tip"
-            }
-          ]
-        },
-        {
-          "type": "section",
-          "title": "Quick fixes if something stalls",
-          "blocks": [
-            {
-              "type": "paragraph",
-              "text": "Most setup hiccups come down to card tier, region settings, or an expired verification code:"
-            },
-            {
-              "type": "table",
-              "rows": [
-                [
-                  "Issue",
-                  "Why it happens",
-                  "How to fix it"
-                ],
-                [
-                  "Card not eligible",
-                  "Flex+ card",
-                  "Use a Business card"
-                ],
-                [
-                  "No verification code",
-                  "Delay or spam filter",
-                  "Request a new code in Wallet after 60s"
-                ],
-                [
-                  "Declined at terminal",
-                  "Card frozen or low balance",
-                  "Check status & balance in Surf Card"
-                ]
-              ]
-            }
-          ]
-        },
-        {
-          "type": "section",
-          "title": "Where you can pay right away",
-          "blocks": [
-            {
-              "type": "paragraph",
-              "text": "Once Wallet shows Card Added, your Surf Card works anywhere Apple Pay is accepted:"
-            },
-            {
-              "type": "ul",
-              "items": [
-                "In stores & cafes: double-click the side button, confirm with Face ID, and hold near the reader.",
-                "In iOS apps & Safari: choose Apple Pay at checkout without typing your card number.",
-                "Across devices: repeat step 2 to add the same card to your Apple Watch or Mac."
-              ]
+              "text": "Once funds are available, use Apple Pay in stores, in apps and on websites that accept it. On an iPhone with Face ID, double-click the side button, authenticate and hold the top of your iPhone near the contactless reader."
             }
           ]
         }
