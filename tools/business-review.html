@@ -11,7 +11,7 @@ button{background:#5035cc;color:white;border:none;border-radius:10px;padding:12p
 pre{white-space:pre-wrap;overflow-wrap:anywhere}output{position:sticky;bottom:0;display:block;background:#171e32;color:white;padding:12px}
 </style>
 <h1>Surf · Business / 5 USDT</h1>
-<p>Проверяющий — support@surf.cards · Strapi ID 2. Откройте сохранённый файл на доверенном устройстве. Данные обрабатываются локально. Документы и ключи храните вне репозитория.</p>
+<p>Аккаунт surf-account-6. Проверяющий — support@surf.cards · Strapi ID 2. Откройте сохранённый файл на доверенном устройстве. Данные обрабатываются локально. Документы и ключи храните вне репозитория.</p>
 <section><h2>1. Регламент и ключ</h2>
 <label>Утверждённый регламент AML<input id="policy" type="file"></label>
 <label>Пароль ключа, минимум 16 символов<input type="password" id="password" autocomplete="off"></label>
@@ -19,6 +19,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}output{position:sticky;bottom:0;
 <label>Повторите пароль<input type="password" id="repeat" autocomplete="off"></label>
 <button id="create">Создать зашифрованный ключ</button>
 <p>Не передавайте файл reviewer-private.json и пароль. Сохраните резервную копию. Для обоих этапов нужен один и тот же ключ.</p></details>
+<p>После создания ключа выберите сохранённый файл и повторно введите пароль. Передайте оператору только публичный mandate.json.</p>
 <label>Сохранённый reviewer-private.json<input id="keyfile" type="file"></label>
 <button id="enroll">Проверить ключ и скачать публичный mandate.json</button>
 </section>
@@ -34,6 +35,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere}output{position:sticky;bottom:0;
 <output id="status">Ожидание действий проверяющего</output>
 <script>
 'use strict';
+const ownerDigest='__VERIFIED_OWNER__';
+const bound=/^[a-f0-9]{64}$/.test(ownerDigest);
 const el=id=>document.getElementById(id), subtle=crypto.subtle, enc=new TextEncoder();
 const bytes=s=>enc.encode(s), b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
 const decode=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
@@ -59,6 +62,7 @@ function save(name,value){
 }
 async function create(){
  const password=el('password').value;
+ requireOK(!el('keyfile').files.length,'Уже выбран ключ. Используйте его для обоих этапов.');
  requireOK(password===el('repeat').value,'Пароли не совпадают.');
  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
  const wrap=await wrapping(password,salt);
@@ -75,7 +79,7 @@ async function unlock(){
  const pub=await subtle.importKey('spki',decode(k.spki),curve,false,['verify']);
  const challenge=crypto.getRandomValues(new Uint8Array(32));
  requireOK(await subtle.verify(algorithm,pub,await subtle.sign(algorithm,key,challenge),challenge),'Ошибка проверки ключа.');
- const mandate={owner:'174814912d310cc1848f5d580ab2b0b67bf053d18b2ba2960efc18e33e13e6db',policy:await fingerprint('policy'),reviewer:2,spki:k.spki};
+ const mandate={owner:ownerDigest,policy:await fingerprint('policy'),reviewer:2,spki:k.spki};
  return {key,pub,mandate};
 }
 async function sign(){
@@ -99,7 +103,7 @@ async function sign(){
  requireOK(new Set([...hashes,m.policy]).size===4,'Нужны три разных отчёта и отдельный регламент.');
  const summary=JSON.stringify({facts:f,scope,decision,hashes},null,2);
  el('view').textContent=summary;
- if(!confirm('Проверьте данные и решение перед подписью.\n'+summary))return;
+ if(!confirm('Проверьте данные и решение перед подписью.\n'+summary)){el('status').textContent='Подписание отменено';return;}
  const at=Date.now(),payload=bytes(JSON.stringify([f.provider,scope,at,decision,...hashes]));
  const signature=await subtle.sign(algorithm,key,payload);
  requireOK(await subtle.verify(algorithm,pub,signature,payload),'Подпись не прошла проверку.');
@@ -108,11 +112,16 @@ async function sign(){
 for(const [id,fn] of Object.entries({create,enroll:async()=>save('mandate.json',(await unlock()).mandate),sign})){
  el(id).onclick=async()=>{
   try{
+   requireOK(bound,'Скачайте персональный инструмент из Strapi.');
    requireOK(location.protocol==='file:'&&subtle,'Сохраните HTML и откройте локально в Chrome.');
    el(id).disabled=true;el('status').textContent='Проверка…';
    await fn();
   }catch(e){el('status').textContent=e instanceof DOMException?'Проверьте пароль и ключ.':e.message}
   finally{el(id).disabled=false;el('password').value='';el('repeat').value=''}
  };
+}
+if(!bound){
+ el('status').textContent='Это шаблон. Получите персональную копию в Strapi → Risk & Compliance → Business.';
+ document.querySelectorAll('button,input,select,textarea').forEach(field=>field.disabled=true);
 }
 </script></html>
