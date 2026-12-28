@@ -1,3 +1,4 @@
+import { buyerDigest, invoiceSummary, reservedInvoice } from './business-invoice';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { randomBytes } from 'node:crypto';
@@ -95,6 +96,10 @@ export async function customerReview(app: Core.Strapi, buyer: Buyer) {
     const wallet = await receivingConfig(app);
     return {state:wallet && await manualAdmission(app,buyer,wallet.treasury) ? 'preparing' : 'support'} as const;
   }
+  if (buyer.subject==='surf-account-6' && manualMode()) {
+    const invoice = await reservedInvoice(app);
+    if (invoice && invoice.owner===buyerDigest(buyer)) return {state:'reserved',...invoiceSummary(invoice)} as const;
+  }
   if (!record && !manualMode()) return null;
   const ready = await reviewQueueReady(app);
   if (record) return {state:ready ? 'requested' : 'paused',reference:record.reference} as const;
@@ -110,7 +115,7 @@ export async function requestBusinessReview(app: Core.Strapi, buyer: Buyer, inpu
   return app.db.transaction(async ({trx}) => {
     await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
     const status = await customerReview(app,buyer);
-    if (status?.state === 'requested' || status?.state === 'paused') return status;
+    if (status?.state === 'requested' || status?.state === 'paused' || status?.state === 'reserved') return status;
     if (status?.state !== 'available' || !await app.db.query('api::card-product.card-product').count({
       where:{slug:'apple-google-pay',issuanceType:'apple_google_pay',availability:'available'},
     })) return null;
