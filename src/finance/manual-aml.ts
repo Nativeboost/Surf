@@ -54,7 +54,7 @@ async function reviewQueueReady(app: Core.Strapi) {
 
 // Never downgrade an existing obligation, retry a denied invoice via a second
 // provider, or accept a second order under the same mandate.
-async function existing(app: Core.Strapi, c: Pick<Buyer,'subject'>) {
+export async function existingBusinessOrder(app: Core.Strapi, c: Pick<Buyer,'subject'>) {
   return app.db.query(uid).findOne({where:{$or:[{amlProvider:manualProvider},
     {customerRef:c.subject, checkoutKind:{$in:['paid_izipay','izipay_topup']}}]}});
 }
@@ -73,7 +73,7 @@ async function ticket(app: Core.Strapi) {
 
 export async function customerReview(app: Core.Strapi, buyer: Buyer) {
   if (app.db.dialect.client !== 'postgres' || !requestKey() ||
-      !paidKeyAllows('apple-google-pay',buyer.subject,buyer.email) || await existing(app,buyer) ||
+      !paidKeyAllows('apple-google-pay',buyer.subject,buyer.email) || await existingBusinessOrder(app,buyer) ||
       await app.db.query('api::flex-pilot-card.flex-pilot-card').count({where:{ownerSubject:buyer.subject}}))
     return null;
   const record = await ticket(app);
@@ -117,7 +117,7 @@ function eligible(c: Mandate, treasury: string, r: Report | null) {
 export async function manualAdmission(app: Core.Strapi, buyer: Buyer, treasury: string) {
   const c = mandate();
   if (!c || app.db.dialect.client !== 'postgres' || buyer.subject !== c.subject ||
-      buyer.email !== c.email || await existing(app,c)) return null;
+      buyer.email !== c.email || await existingBusinessOrder(app,c)) return null;
   const r = await payerReview(app,c.subject);
   return eligible(c,treasury,r) && await assignedReviewer(app,c) ? r : null;
 }
@@ -133,7 +133,7 @@ function authorize(c: Mandate, actor: Actor) {
 async function inspect(app: Core.Strapi, c: Mandate) {
   const cfg = await receivingConfig(app);
   if (!cfg) return {state:'wallet_unavailable'} as const;
-  const row = await existing(app,c);
+  const row = await existingBusinessOrder(app,c);
   const r = await payerReview(app,c.subject);
   if (!row) {
     if (!r) return {state:'payer', facts:admissionFacts(c,cfg.treasury)} as const;
@@ -185,7 +185,7 @@ export async function submitBusinessReview(app: Core.Strapi, actor: Actor, body:
     if (report.decision === 'pass' && !eligible(c,result.facts.treasury,report)) throw invalid();
     return app.db.transaction(async ({trx}) => {
       await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
-      if (await payerReview(app,c.subject) || await existing(app,c)) throw invalid();
+      if (await payerReview(app,c.subject) || await existingBusinessOrder(app,c)) throw invalid();
       await cases(app).set({key:slot(c.subject),value:report});
       return {state:report.decision === 'pass' ? 'payer_verified' : 'hold'};
     });
