@@ -38,7 +38,7 @@ export default {
     app.addMenuLink({
       to:'surf-risk', icon:List, position:6,
       intlLabel:{id:'surf.risk.menu',defaultMessage:'Risk & Compliance'},
-      permissions:[{action:'admin::roles.read',subject:null}],
+      permissions:[],
       Component:()=>import('./finance/RiskSandbox'),
     });
     const widgets = [
