@@ -1,5 +1,5 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice } from './business-invoice';
-import { createLiveDeposit, liveInvoice, reserveBusinessInvoice } from './live-deposit';
+import { businessPilotPrice, createLiveDeposit, liveInvoice, renewableOrder, renewBusinessInvoice, reserveBusinessInvoice } from './live-deposit';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -45,16 +45,19 @@ export async function issueBusinessInvoice(app:Core.Strapi, actor:Actor, input:u
       !Number.isSafeInteger(actor.id) || actor.id===reviewer || app.db.dialect.client!=='postgres')
     throw new errors.ForbiddenError();
   const body = input as Record<string,unknown>;
-  const open = !!body && Object.keys(body).sort().join(',')==='quantity,quotedCents,reference,slug';
-  if (!body || (!open && Object.keys(body).sort().join(',')!=='quantity,quotedCents,slug') ||
+  const keys = body && Object.keys(body).sort().join(',');
+  const open = keys==='quantity,quotedCents,reference,slug';
+  const renew = keys==='quantity,quotedCents,renew,slug';
+  if (!body || (!open && !renew && keys!=='quantity,quotedCents,slug') ||
       body.slug!=='apple-google-pay' || body.quantity!==1 || body.quotedCents!==500)
     throw new errors.ValidationError('Invalid Business invoice terms.');
   const buyer = {subject,email:process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase() ?? ''};
-  if (open) {
+  if (open || renew) {
     const invoice=await reservedInvoice(app);
-    if (!invoice || invoice.reference!==body.reference || invoice.operator!==actor.id ||
+    if (!invoice || invoice.reference!==(renew ? body.renew : body.reference) || invoice.operator!==actor.id ||
         invoice.owner!==buyerDigest(buyer) || !businessKeyStatus().businessKeyBound)
       throw new errors.ForbiddenError();
+    if (renew) return renewBusinessInvoice(app,buyer,invoice.reference);
     const current=await existingBusinessOrder(app,buyer);
     if (current) {
       if (current.reference!==invoice.reference || current.customerRef!==subject ||
@@ -144,7 +147,11 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
     const canReserve = !reserved && checks.receiving && checks.issue && checks.hook && checks.limits && await unused(app);
     const canOpen = reserved && !order && reserved.operator===actor.id && wallet && checks.issue &&
       checks.hook && checks.limits && await heldCheckout(app,buyer,wallet.treasury);
+    const canRenew = reserved && order?.paymentState==='expired' && reserved.operator===actor.id &&
+      checks.issue && checks.hook && checks.limits && await renewableOrder(app,buyer);
+    const quoteReady=canOpen && await businessPilotPrice(app,buyer).catch(()=>null)===5;
     return {checks,...invoice,...(proposal ? {proposal} : {}),...(canReserve ? {canReserve:true} : {}),
+      ...(canRenew ? {canRenew:true} : {}),...(quoteReady ? {quoteReady:true} : {}),
       ...(canOpen ? {canOpen:true} : {})};
   }
   if (!config) {
