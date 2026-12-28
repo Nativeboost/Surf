@@ -11,19 +11,41 @@ const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 const hash = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s);
 export const reviewDay = 86_400_000;
 
-export function mandate() {
+// The pilot names an exact technical scope. It makes no assertion that a
+// policy document exists. A key proof cannot serve as either case report.
+export const pilotScope = 'surf-business-pilot-tron-5-v1';
+export type PilotGrant = {pilot:typeof pilotScope; owner:string; reviewer:2; spki:string; proof:string};
+
+export function readMandate(raw:unknown) {
   try {
-    const { owner, policy, reviewer, spki } = JSON.parse(process.env.SURF_BUSINESS_AML_MANDATE ?? 'null');
+    if (!raw || typeof raw!=='object' || Array.isArray(raw)) return null;
+    const fields = Object.keys(raw).sort().join(',');
+    const {owner,policy,reviewer,spki,pilot,proof} = raw as Record<string,unknown>;
     const subject = process.env.SURF_BUSINESS_PILOT_SUBJECT!;
     const email = process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase()!;
     if (!businessKeyStatus().businessKeyBound || !paidKeyAllows(product, subject, email) ||
-        !hash(owner) || digest(subject + '\n' + email) !== owner || !hash(policy) ||
-        !Number.isSafeInteger(reviewer) || reviewer < 1 || typeof spki !== 'string' || spki.length > 200) return null;
+        !hash(owner) || digest(subject + '\n' + email) !== owner ||
+        typeof reviewer!=='number' || !Number.isSafeInteger(reviewer) || reviewer < 1 ||
+        typeof spki !== 'string' || spki.length > 200) return null;
     const key = createPublicKey({format:'der', type:'spki', key:Buffer.from(spki,'base64')});
     if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1' ||
         key.export({type:'spki', format:'der'}).toString('base64') !== spki) return null;
-    return {subject,email,owner:owner as string,policy:policy as string,reviewer:reviewer as number,key};
+    if (fields==='owner,policy,reviewer,spki' && hash(policy))
+      return {subject,email,owner,policy,reviewer,key};
+    if (fields!=='owner,pilot,proof,reviewer,spki' || pilot!==pilotScope ||
+        subject!=='surf-account-6' || reviewer!==2 || email==='support@surf.cards' ||
+        typeof proof!=='string' || !/^[A-Za-z0-9+/]{86}==$/.test(proof)) return null;
+    const payload = Buffer.from(JSON.stringify([pilotScope,owner,reviewer,spki]));
+    const signature = Buffer.from(proof,'base64');
+    if (signature.toString('base64')!==proof ||
+        !verify('sha256',payload,{key,dsaEncoding:'ieee-p1363'},signature)) return null;
+    return {subject,email,owner,pilot:pilotScope,reviewer,key};
   } catch { return null; }
+}
+
+export function mandate() {
+  try { return readMandate(JSON.parse(process.env.SURF_BUSINESS_AML_MANDATE ?? 'null')); }
+  catch { return null; }
 }
 export type Mandate = NonNullable<ReturnType<typeof mandate>>;
 export type Report = {
@@ -43,7 +65,8 @@ export type ManualRow = {
 };
 
 export function admissionFacts(c: Mandate, treasury: string) {
-  return {provider:manualProvider, stage:'payer', owner:c.owner, policy:c.policy, reviewer:c.reviewer,
+  return {provider:manualProvider, stage:'payer', owner:c.owner,
+    ...(c.pilot===pilotScope ? {pilot:pilotScope} : {policy:c.policy}), reviewer:c.reviewer,
     product, quantity:1, network:'TRON-mainnet', contract:mainnets.TRON.tokens.USDT, units, treasury};
 }
 export function transferFacts(c: Mandate, row: ManualRow, sender: string) {
