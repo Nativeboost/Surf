@@ -24,9 +24,11 @@ const utils={errors:{ForbiddenError:Error,ValidationError:Error}};
 const binding={businessKeyStatus:()=>({businessKeyBound:true}),paidKeyAllows:()=>true};
 const evidence=load('manual-aml-evidence',{'./issuers/paid-key':binding,'./custody':{mainnets:{TRON:{tokens:{USDT:'test-contract'}}}}});
 const receiving={'./receiving-wallet':{receivingConfig:async()=>({treasury:'fixture-treasury'})}};
-const manual=load('manual-aml',{'@strapi/utils':utils,'./manual-aml-evidence':evidence,...receiving});
+const invoices=load('business-invoice',{});
+const manual=load('manual-aml',{'./issuers/paid-key':binding,'./business-invoice':invoices,'@strapi/utils':utils,'./manual-aml-evidence':evidence,...receiving});
 const {reviewSetup,createBusinessMandate}=load('business-review-setup',{
   '@strapi/utils':utils,
+  './business-invoice':invoices,
   './manual-aml':manual,
   './manual-aml-evidence':evidence,
   './issuers/paid-key':binding,
@@ -163,6 +165,114 @@ test('policy and pilot scopes are explicit, distinct, and reject mixed data',()=
   for(const bad of [{...pilot,policy},{...pilot,owner:policy},{...pilot,reviewer:1},{...pilot,proof:prove().proof},
     {...pilot,pilot:'other'},{...pilot,spki:prove().spki},{owner,reviewer:2,spki}])assert.equal(evidence.readMandate(bad),null);
 });
+test('one operator invoice reserves a checked address without authorizing payment or consuming the reviewer slot',async()=>{
+  const buyer={subject:'surf-account-6',email:'pilot@example.invalid'};
+  const terms={slug:'apple-google-pay',quantity:1,quotedCents:500};
+  const cfg={maxFeeCents:1000};
+  const policy={issuanceConfig:()=>cfg,paidWebhookSecret:()=>true,topUpLimits:()=>true,
+    businessProduct:terms.slug,paidCheckout:'paid_izipay',paidTopUp:'izipay_topup',
+    pilotProduct:()=>terms.slug,paidCheckoutConfig:()=>null,pilotIssueCents:500,
+    businessSubsidyLimit:()=>500,businessRetailBps:350,liveOrders:'api::live-deposit.live-deposit'};
+  const clock={xpub:'fixture',treasury:'fixture-treasury'};
+  let history=[],quote={issueCents:900,bps:200},opened,checks=0;
+  const modules={'@strapi/utils':utils,'./business-invoice':invoices,'./manual-aml':manual,
+    './issuers/paid-key':binding,'./manual-aml-evidence':evidence,'./paid-card-policy':policy,
+    './receiving-wallet':{receivingConfig:async()=>clock},
+    './customer-ledger':{assertLedgerReady:async()=>true},
+    '../customer/pilot-mail':{cardMailReady:async()=>true},
+    './top-up-settings':{listTopUpTariffs:async()=>[{purpose:'apple_google_top_up_v1',retailBps:350}]},
+    './issuers/izipay':{izipayPaidCard:()=>({businessOffer:async()=>quote})},
+    './tron-mainnet':{checkMainnetReader:async()=>{},transferHistory:async(address,at)=>{
+      checks++;assert.equal(address,'fixture-10');assert.equal(at,0);return {overflow:false,ids:new Set(history)};
+    }},
+    './tron-public-address':{deriveTronAddress:async(key,i)=>({address:key+'-'+i})},
+    './customer-invoice':{invoiceQr:addr=>'testQR-'+addr},
+    './payment-events':{recordEvent:async()=>{}},
+    './scorechain':{scorechainPolicy:()=>({state:'off'})}};
+  const deposit=load('live-deposit',modules);
+  const setup=load('business-review-setup',{...modules,'./live-deposit':deposit});
+  const db=app(reviewer);
+  const query=db.db.query;
+  db.config={get:()=>['isolated-fixture']};
+  db.db.query=name=>{
+    if(name===policy.liveOrders)return {
+      findOne:async({orderBy,where})=>orderBy ? {addressIndex:9} : where?.openOrderKey ? opened : null,
+      create:async({data})=>{assert.equal(opened,undefined);opened={...data,id:91};return opened;},
+      updateMany:async()=>({count:0}),
+    };
+    if(name==='api::card-product.card-product')return {findOne:async()=>({name:'Business',priceUsd:99})};
+    if(name==='api::flex-pilot-card.flex-pilot-card')return {count:async()=>0,findOne:async()=>null};
+    if(name==='api::nile-receiver.nile-receiver'||name==='api::treasury-wallet.treasury-wallet')
+      return {count:async()=>0,findOne:async()=>({id:1})};
+    return query(name);
+  };
+  const make=(actor=admin,input=terms)=>setup.issueBusinessInvoice(db,actor,input);
+  const pay=()=>deposit.createLiveDeposit(db,buyer,{...terms,nonce:'b'.repeat(32)});
+  env.SURF_IZIPAY_BUSINESS_KEY_PIN='v1:fixture:'+owner;
+  try {
+    assert.equal((await setup.reviewSetup(db,admin)).canReserve,true);
+    assert.equal((await setup.reviewSetup(db,reviewer)).canReserve,undefined);
+    await assert.rejects(make(reviewer));
+    for(const change of [{quantity:2},{quotedCents:1},{slug:'virtual-card'},{subject:buyer.subject},{address:'fake'}])
+      await assert.rejects(make(admin,{...terms,...change}));
+    const offer=quote;
+    quote=null;
+    await assert.rejects(make());
+    quote=offer;
+    history=['used'];
+    await assert.rejects(make());
+    assert.equal(await invoices.reservedInvoice(db),null);
+    history=[];
+    const summary=await make();
+    assert.match(summary.reference,/^live-[0-9a-f]{32}$/);
+    assert.deepEqual(summary,{reference:summary.reference,network:'TRON',asset:'USDT',amountCents:500});
+    assert.deepEqual(await make(),summary);
+    assert.equal(checks,2);
+    const stored=await invoices.reservedInvoice(db);
+    assert.equal(stored.owner,owner);
+    assert.equal(stored.addressIndex,10);
+    assert.equal(stored.destinationHash,invoices.digest('fixture-10'));
+    assert.ok(!JSON.stringify(stored).includes('fixture-10'));
+    assert.equal((await setup.reviewSetup(db,admin)).issuerTopUpBps,200);
+    const view=await setup.reviewSetup(db,reviewer);
+    assert.deepEqual(view.invoice,summary);
+    assert.equal(view.issuerTopUpBps,undefined);
+    assert.equal(view.intake.facts.stage,'payer');
+    assert.deepEqual(await manual.customerReview(db,buyer),{state:'reserved',...summary});
+    assert.equal((await manual.customerReview(db,{...buyer,email:'other@example.invalid'}))?.reference,undefined);
+    assert.equal(await deposit.businessPilotPrice(db,buyer),null);
+    await assert.rejects(pay());
+    assert.equal(opened,undefined);
+    const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+    const fields={scope:view.intake.scope,at:Date.now(),decision:'pass',sanctions:'b'.repeat(64),
+      source:'c'.repeat(64),assessment:'d'.repeat(64)};
+    const signature=sign('sha256',Buffer.from(JSON.stringify([evidence.manualProvider,...Object.values(fields)])),
+      {key:pair.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64');
+    const grant=await setup.createBusinessMandate(db,reviewer,{...prove(pair),report:{...fields,signature}});
+    await assert.rejects(pay());
+    env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
+    clock.xpub='changed';
+    await assert.rejects(pay());
+    clock.xpub='fixture';
+    quote={...offer,issueCents:901};
+    await assert.rejects(pay());
+    assert.equal(opened,undefined);
+    quote=offer;
+    assert.equal(await deposit.businessPilotPrice(db,buyer),5);
+    assert.deepEqual(await pay(),{reference:summary.reference});
+    assert.deepEqual(await pay(),{reference:summary.reference});
+    assert.equal(opened.address,'fixture-10');
+    assert.equal(opened.paymentState,'allocating');
+    assert.equal(opened.amlStatus,'required');
+    assert.equal(opened.issuerState,'not_requested');
+    assert.equal(opened.expiresAt-opened.openedAt,1800000);
+    assert.equal(opened.surfSubsidyCents,400);
+  } finally {
+    delete env.SURF_BUSINESS_AML_MANDATE;
+    delete env.SURF_IZIPAY_BUSINESS_KEY_PIN;
+  }
+});
+
 test('only the active, dedicated reviewer receives a personalized signer',async()=>{
   const owner=createHash('sha256').update('surf-account-6\npilot@example.invalid').digest('hex');
   const result=await reviewSetup(app(reviewer),reviewer);
