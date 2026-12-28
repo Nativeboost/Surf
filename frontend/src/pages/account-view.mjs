@@ -349,25 +349,35 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     try {
       result = await api(action,{...body,nonce});
     } catch (e) {
-      if (['fund','live-tron','live-fund'].includes(action) && managed && e.status === 422 && mounted.current) {
+      if (!mounted.current || (e.status && e.status < 500 && e.status !== 422)) throw e;
+      if (action === 'live-tron' && body.slug === 'apple-google-pay' && body.quantity === 1) {
+        // A previous attempt may have reserved an address even if this retry
+        // was rejected. Only the authenticated invoice view supplies the QR.
+        const snapshot = managed ? await portfolio.refetch() : {data:await api('portfolio')};
+        if (!mounted.current || snapshot.isError || !snapshot.data) throw e;
+        if (!managed) setAccount(snapshot.data);
+        const matches = openBusinessOrders(snapshot.data,body.quotedCents);
+        if (matches.length > 1) throw new Error('Open your existing payment in Cards.');
+        if (!matches.length) {
+          if (e.status === 422 && snapshot.data.liveOnly && snapshot.data.paidBusinessPriceUsd == null &&
+              snapshot.data.businessInvitation?.priceUsd === body.quotedCents / 100) {
+            setAddressUnavailable(true);
+            return null;
+          }
+          throw e;
+        }
+        result = {reference:matches[0].reference};
+      } else if (managed && e.status === 422 && ['fund','live-tron','live-fund'].includes(action)) {
         await portfolio.refetch();
         throw new Error('Review the current amount and fee before confirming again.');
-      }
-      if (!managed || (e.status && e.status < 500) || !mounted.current) throw e;
-      if (action === 'live-tron' && body.slug === 'apple-google-pay' && body.quantity === 1) {
-        // A mobile disconnect can lose the response after the server reserved
-        // an address. Recover only the reference and always read the invoice
-        // through the authenticated view endpoint before showing its QR.
-        const snapshot = await portfolio.refetch();
-        const matches = openBusinessOrders(snapshot.data,body.quotedCents);
-        if (snapshot.isError || matches.length !== 1) throw e;
-        result = {reference:matches[0].reference};
-      } else if (action === 'fund') {
+      } else if (managed && action === 'fund') {
         const status = await api('portfolio',{view:'fund-status',nonce});
         if (!status.receipt) throw e;
         result = status.receipt;
       } else throw e;
     }
+    if (action === 'live-tron' && !/^live-[0-9a-f]{32}$/.test(result?.reference))
+      throw new Error('Could not verify your invoice. Check your orders in Cards.');
     sessionStorage.removeItem(key);
     return result;
   }
@@ -816,11 +826,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const displayCents = pending ? Math.round(preview*100) : liveCents;
     const mainnet = {id:'live-tron',asset:'USDT',network:'TRON mainnet · TRC-20',badge:currency(invoice?.totalCents ?? displayCents)+' USDT',color:'#26a17b',symbol:'₮'};
     const createInvoice = async (mode, quotedCents) => {
+      const route = location.href;
       const d=await submitOnce(mode,{slug:buy,quantity,...(mode==='live-tron'?{quotedCents}:{})});
-      if (mode === 'live-tron') {
-        if (!/^live-[0-9a-f]{32}$/.test(d?.reference)) throw new Error('Could not verify your invoice. Check your orders in Cards.');
-        onAccountChanged?.();
-      }
+      if (!mounted.current || location.href !== route || (mode === 'live-tron' && d === null)) return;
+      if (mode === 'live-tron') onAccountChanged?.();
       go(shop+'?invoice='+encodeURIComponent(d.reference));
     };
     const receive = mode => {
@@ -851,28 +860,18 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const active = issued?.status === 'active';
     let body;
     if (businessPayment) {
-      // Only an explicit payment action may use a fresh quote. Background
-      // refreshes and review submissions never reserve a payment address.
+      // Only a click requests an invoice. The server validates eligibility
+      // and the exact displayed price atomically with the reservation.
       const checking = !!portfolio?.isFetching;
       const review = pending && displayCents === 500 && account.businessReview;
       const canRequest = review?.state === 'available' && !portfolio?.isError;
-      const [existing] = openBusinessOrders(account,displayCents);
-      const continuePayment = async () => {
+      const orders = openBusinessOrders(account,displayCents);
+      const existing = orders.length === 1 && orders[0];
+      const continuePayment = () => {
         setAddressUnavailable(false);
-        const route = location.href;
-        const snapshot = managed ? await checkPrices() : {data:await api('portfolio')};
-        if (!mounted.current || location.href !== route) return;
-        if (snapshot.isError || !snapshot.data) throw new Error('Could not load payment details. Try again.');
-        const fresh = snapshot.data;
-        if (!managed) setAccount(fresh);
-        const matches = openBusinessOrders(fresh,displayCents);
-        if (matches.length === 1) return go(shop+'?invoice='+matches[0].reference);
-        if (matches.length > 1) throw new Error('Open your existing payment in Cards.');
-        if (fresh.liveOnly !== true || fresh.paidBusinessPriceUsd !== displayCents / 100 ||
-            !fresh.catalog?.some(p=>p.slug === buy)) {
-          setAddressUnavailable(true);
-          return;
-        }
+        if (!account.liveOnly || quantity !== 1 || !Number.isSafeInteger(displayCents) || displayCents <= 0 ||
+            (pending && account.businessInvitation?.accountRef !== 'surf-account-'+user.id))
+          throw new Error('Check your card offer before requesting an address.');
         return createInvoice(mainnet.id,displayCents);
       };
       const requestReview = async () => {
@@ -883,13 +882,15 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         if (!['paused','requested'].includes(result?.state)) throw new Error('Could not confirm your request.');
       };
       const status = review?.state === 'support' ? 'Contact support before sending funds.' :
+        addressUnavailable && review?.state === 'paused' ? 'Surf Card must resume account verification. No invoice was created.' :
+        addressUnavailable && review?.state === 'requested' ? 'Account verification is pending. No invoice was created.' :
         addressUnavailable ? 'Payment is unavailable. No invoice was created.' : null;
-      const action = existing
+      const action = orders.length > 1 ? link('View orders in Cards',shop,C.payAction) : existing
         ? link(existing.state === 'awaiting' ? 'Resume payment' : 'View order',shop+'?invoice='+existing.reference,C.payAction)
         : pending || portfolio?.isError
           ? review?.state === 'support' ? link('Contact support','/dashboard/support',C.payAction)
             : canRequest ? act(busy ? 'Submitting…' : 'Request review',requestReview,C.payAction,checking)
-            : act(checking || busy ? 'Checking…' : 'Get payment address',continuePayment,C.payAction,checking)
+            : act(busy ? 'Requesting address…' : checking ? 'Checking…' : 'Get payment address',continuePayment,C.payAction,checking)
           : act(busy?'Creating invoice…':'Pay '+mainnet.badge,()=>receive(mainnet.id),C.payAction,checking);
       body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
         h('h2',{className:C.methodCard__title},'Choose payment method'),

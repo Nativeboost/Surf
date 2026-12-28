@@ -678,6 +678,7 @@ def check(browser, width, height):
     business_expiry = invoice['expiresAt']
     business_state = 'awaiting'
     business_result = []
+    address_attempts = []
     review_requests = []
     wallet_prepared = wallet_acknowledged = False
     issued_card = False
@@ -753,9 +754,14 @@ def check(browser, width, height):
                 assert data == dict(slug='apple-google-pay', quantity=1, quotedCents=500)
                 review_requests.append(dict(state='requested', reference='SC-123456ABCD'))
                 return reply(review_requests[0])
-            if action == 'live-tron' and business_offer == 'ready':
+            if action == 'live-tron' and business_offer in ('paused','ready','resume'):
                 assert data['slug'] == 'apple-google-pay' and data['quantity'] == 1 and data['quotedCents'] == 500
                 assert re.fullmatch(r'[a-f0-9]{32}',data['nonce'])
+                address_attempts.append(data['nonce'])
+                # A retry can be rejected even when another tab already
+                # reserved an invoice. Only 'resume' has an open order.
+                if business_offer in ('paused', 'resume'):
+                    return reply(dict(status=422),422)
                 if width < 768:
                     # The order was recorded, but the phone lost the response.
                     business_offer = 'resume'
@@ -1562,20 +1568,28 @@ def check(browser, width, height):
     expect(page.locator('[aria-current="step"]')).to_have_text('02 Payment')
     expect(methods.get_by_role('button',name='Request review')).to_have_count(0)
     expect(pay).to_have_count(0)
+    assert calls.count('live-tron') == before
     address.click()
     expect(methods.get_by_role('status')).to_contain_text('No invoice was created')
+    assert len(address_attempts) == 1
+    expect(methods.get_by_role('status')).to_contain_text('verification')
     expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
     business_offer = 'resume'
+    expect(address).to_be_enabled()
     address.click()
     expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
+    assert len(address_attempts) == 2 and address_attempts[0] == address_attempts[1]
     business_offer = 'paused'
     page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
     expect(address).to_be_enabled()
-    assert calls.count('live-tron') == before and len(review_requests) == 1
+    assert calls.count('live-tron') == before + 2 and len(review_requests) == 1
     business_offer = 'ready'
+    start = len(calls)
     address.click()
     expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
+    assert calls[start] == 'live-tron' and len(address_attempts) == 3
+    assert address_attempts[2] != address_attempts[1]
     if width < 768:
         assert page.get_by_alt_text('Invoice QR').bounding_box()['width'] >= 144
     expect(page.get_by_text('TEST-INVOICE-ONLY',exact=True)).to_be_visible()
@@ -1632,7 +1646,7 @@ def check(browser, width, height):
     expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
     business_result.clear()
     expect(page.get_by_role('button',name='Check payment')).to_have_count(0)
-    assert calls.count('live-tron') == before + 1 and calls.count('business-review') == 1
+    assert calls.count('live-tron') == before + 3 and calls.count('business-review') == 1
     # Recheck only the portfolio on this page. An invitation alone must
     # not offer a charge, even when the store omits the Business product.
     business_offer = 'uninvited'
