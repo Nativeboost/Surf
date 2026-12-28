@@ -1,5 +1,5 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice, saveInvoice } from './business-invoice';
-import { existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview } from './manual-aml';
+import { existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview, reservedOrders, unpaidReservation } from './manual-aml';
 import { manualProvider, mandate, reservedIntake, validAdmission } from './manual-aml-evidence';
 import { cardMailReady } from '../customer/pilot-mail';
 import { relayLiveNotices } from './activation-receipt';
@@ -63,16 +63,27 @@ async function alreadyIssued(app: Core.Strapi, buyer: Buyer) {
   });
 }
 
+export async function renewableOrder(app:Core.Strapi,buyer:Buyer) {
+  const order=await existingBusinessOrder(app,buyer);
+  if (!order || order.customerEmail!==buyer.email || !unpaidReservation(order) ||
+      !(new Date(order.expiresAt).getTime()+settlementGrace<=Date.now()) ||
+      !await heldOrder(app,order) || !await heldCheckout(app,buyer,order.treasuryAddress) ||
+      await app.db.query(transferClaims).findOne({where:{orderReference:order.reference}})) return null;
+  return order;
+}
+
 async function businessCheckout(app: Core.Strapi, buyer: Buyer) {
+  if (buyer.subject==='surf-account-6' && process.env.SURF_BUSINESS_AML_MANDATE===undefined &&
+      await reservedInvoice(app)) {
+    const wallet=await receivingConfig(app);
+    if (!wallet || !paidWebhookSecret() || !await heldCheckout(app,buyer,wallet.treasury)) return null;
+    if (await existingBusinessOrder(app,buyer) && !await renewableOrder(app,buyer)) return null;
+    return issuanceConfig();
+  }
   if (app.db.dialect.client === 'postgres' && await app.db.query(deposits).findOne({
     where:{customerRef:buyer.subject,amlProvider:manualProvider},select:['id']})) return null;
   if (process.env.SURF_BUSINESS_AML_MANDATE === undefined) {
     if (app.db.dialect.client === 'postgres' && await payerReview(app,buyer.subject)) return null;
-    if (buyer.subject==='surf-account-6' && await reservedInvoice(app)) {
-      const wallet=await receivingConfig(app);
-      return wallet && paidWebhookSecret() && await heldCheckout(app,buyer,wallet.treasury) &&
-        !await existingBusinessOrder(app,buyer) ? issuanceConfig() : null;
-    }
     return paidCheckoutConfig();
   }
   const wallet = await receivingConfig(app);
@@ -81,7 +92,9 @@ async function businessCheckout(app: Core.Strapi, buyer: Buyer) {
 }
 
 async function businessIssueOffer(app: Core.Strapi, buyer: Buyer) {
-  return businessTerms(app,buyer,await businessCheckout(app,buyer));
+  const terms=await businessTerms(app,buyer,await businessCheckout(app,buyer));
+  const invoice=buyer.subject==='surf-account-6' && await reservedInvoice(app);
+  return invoice && terms && terms.issueCents>invoice.issuerFeeLimitCents ? null : terms;
 }
 
 // A read-only issuer quote is independent of permission to take payment.
@@ -158,6 +171,55 @@ export async function reserveBusinessInvoice(app:Core.Strapi,buyer:Buyer,operato
   });
 }
 
+async function verifyUnusedAddress(address:string) {
+  const history=await transferHistory(address,0);
+  if (history.overflow || history.ids.size) throw new errors.ValidationError('Check previous transfer.');
+}
+
+// Never extend an old QR. Reserve the next address without starting its clock.
+// Network reads run outside the allocation lock. Keep polling the old address.
+export async function renewBusinessInvoice(app:Core.Strapi,buyer:Buyer,reference:string,
+  offer?:Awaited<ReturnType<typeof businessIssueOffer>>) {
+  const unavailable=()=>new errors.ValidationError('Business renewal unavailable.');
+  const prior=await reservedInvoice(app);
+  if (!prior || prior.reference!==reference || prior.owner!==buyerDigest(buyer) ||
+      !paidWebhookSecret() || buyer.subject!=='surf-account-6') throw unavailable();
+  const old=await renewableOrder(app,buyer);
+  const wallet=await receivingConfig(app);
+  const terms=offer ?? await businessIssueOffer(app,buyer);
+  if (!wallet || !old || old.reference!==reference || !terms || terms.issueCents>prior.issuerFeeLimitCents ||
+      (await deriveTronAddress(wallet.xpub,prior.addressIndex)).address!==old.address) throw unavailable();
+  if (!offer) await checkMainnetReader();
+  const index=Math.max(await lastIndex(app),prior.addressIndex)+1;
+  const address=await dedicatedAddress(app,wallet.xpub,index);
+  if (address===old.address || address===wallet.treasury || !invoiceQr(address)) throw unavailable();
+  await Promise.all([verifyUnusedAddress(old.address),verifyUnusedAddress(address)]);
+  return app.db.transaction(async({trx})=>{
+    await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
+    const current=await reservedInvoice(app);
+    if (!current || current.owner!==prior.owner) throw unavailable();
+    if (current.reference!==reference) {
+      if (offer) return invoiceSummary(current);
+      throw unavailable();
+    }
+    const config=await receivingConfig(app);
+    const row=await renewableOrder(app,buyer);
+    const store=app.db.query(deposits);
+    if (!row || row.id!==old.id || !config || config.xpub!==wallet.xpub || config.treasury!==wallet.treasury ||
+        await alreadyIssued(app,buyer) || await lastIndex(app)+1!==index ||
+        await store.findOne({where:{$or:[{address},{addressIndex:index}]},select:['id']})) throw unavailable();
+    const next=await saveInvoice(app,{owner:prior.owner,operator:prior.operator,treasuryHash:prior.treasuryHash,
+      addressIndex:index,destinationHash:digest(address),issuerFeeLimitCents:terms.issueCents,
+      issuerTopUpBps:terms.bps},reference);
+    const changed=await store.updateMany({where:{id:row.id,reference,paymentState:'expired',
+      openOrderKey:{$null:true},amlStatus:'required',issuerState:'not_requested',txId:{$null:true},
+      paymentReviewReason:{$null:true}},data:{amlDetails:{manual:{intake:reservedIntake,supersededBy:next.reference}}}});
+    if (changed.count!==1) throw unavailable();
+    await recordEvent(app,row.id,'invoice_superseded',{supersededBy:next.reference});
+    return next;
+  });
+}
+
 export async function businessPilotPrice(app: Core.Strapi, buyer: Buyer) {
   return await businessIssueOffer(app, buyer) ? pilotIssueCents / 100 : null;
 }
@@ -210,6 +272,14 @@ export async function createLiveDeposit(
   if (topup ? !load || load.creditCents !== input.creditCents : !issueQuote || issueQuote.totalCents !== input.quotedCents)
     throw new errors.ValidationError('Review the updated price.');
   await checkMainnetReader();
+  if (pinned && offer && process.env.SURF_BUSINESS_AML_MANDATE===undefined) {
+    const rows=await reservedOrders(app,buyer.subject);
+    for (const past of rows) {
+      if (unpaidReservation(past,true)) await verifyUnusedAddress(past.address);
+    }
+    const expired=rows.find(row=>unpaidReservation(row));
+    if (expired) await renewBusinessInvoice(app,buyer,expired.reference,offer);
+  }
   const first = await deriveTronAddress(config.xpub,0);
   const destination = config.treasury;
   const reservation = await app.db.transaction(async ({trx}) => {
@@ -255,8 +325,7 @@ export async function createLiveDeposit(
     const policy = scorechainPolicy();
     const manual = business && !topup && process.env.SURF_BUSINESS_AML_MANDATE !== undefined;
     const held = !!activate && !manual && pinned && await heldCheckout(app,buyer,destination) &&
-      !await existingBusinessOrder(app,buyer) && !await alreadyIssued(app,buyer) &&
-      !await store.findOne({where:{customerEmail:buyer.email},select:['id']});
+      !await existingBusinessOrder(app,buyer) && !await alreadyIssued(app,buyer);
     if (activate && !manual && !held) throw new errors.ValidationError('Business review unavailable.');
     const admission = manual ? await manualAdmission(app,buyer,destination) : null;
     if (business && !topup && !manual && app.db.dialect.client === 'postgres' &&
