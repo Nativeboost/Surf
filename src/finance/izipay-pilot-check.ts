@@ -42,12 +42,11 @@ export async function pilotCheck(app: Core.Strapi, setting: string, now = Date.n
   // read-only evidence without treating an unknown count as an empty account.
   const buyer = { email, subject };
   const binding = businessKeyStatus();
-  // IZIPAY rejects a repeated signature. When the quote uses the same pair,
-  // avoid identical concurrent balance and card-list reads in this diagnostic.
+  // The issuer client separates repeated signed reads, including those from
+  // a real checkout overlapping this diagnostic.
   const pinned = binding.businessKeyBound;
   const checkQuote = pinned && (!!paidCheckoutConfig() || !!process.env.SURF_BUSINESS_AML_MANDATE);
   const sharedQuote = checkQuote ? await businessPilotPrice(app, buyer).catch(() => null) : null;
-  if (checkQuote) await new Promise(resolve => setTimeout(resolve, 1050));
   const [prior, existing, orders, schema, receiving, issuer, catalog, coverage, quote, mailRoute] = await Promise.all([
     local.findMany({ where: { last4, state:'issued' }, limit:2, select:['cardId','reference','frozen','ownerSubject'] }).catch(() => null),
     local.count({ where: { ownerSubject:subject } }).catch(() => null),

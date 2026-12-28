@@ -5,6 +5,41 @@ const { paidKeySource, paidKeyAllows, businessKeyStatus } = require('../dist/src
 const { izipayPaidCard, izipayPaidTopUp } = require('../dist/src/finance/issuers/izipay');
 const { paidCheckoutConfig, paidWebhookSecret, pilotProduct, liveTopUpConfig } = require('../dist/src/finance/paid-card-policy');
 
+test('Business price and invoice revalidation use different signed reads and fresh issuer data',async t=>{
+  const before={...process.env};
+  t.after(()=>{process.env=before});
+  process.env={
+    IZIPAY_FLEX_ISSUE_KEY:'izpk_live_fixture',
+    IZIPAY_FLEX_ISSUE_SIGNING_SECRET:'fixture-secret',
+  };
+  const signatures = new Set();
+  const paths = [];
+  let price = 8;
+  t.mock.method(global,'fetch',async (url,opts)=>{
+    assert.equal(opts.method,'GET');
+    const signature=opts.headers['X-Signature'];
+    assert.match(signature,/^[a-f0-9]{64}$/);
+    assert.ok(!signatures.has(signature),'replayed issuer signature');
+    signatures.add(signature);
+    const path=url.slice('https://izipay.me/api/v1/'.length);
+    paths.push(path);
+    const data = path==='balance' ? {
+      account_balance:{balance_usd:10}, limits:{max_cards_per_day:5,cards_used_today:0},
+      pricing:{mastercard_issue_usd:price,mastercard_topup_commission_pct:2,
+        topup_network_fee_by_network:{trc20:1.50}},
+    } : {page:1,total_pages:1,total:0,cards:[]};
+    return Response.json({success:true,data});
+  });
+  const read=()=>izipayPaidCard('apple-google-pay').businessOffer('buyer@example.invalid',800);
+  const [first,second]=await Promise.all([read(),read()]);
+  assert.equal(first.issueCents,800);
+  assert.equal(second.issueCents,800);
+  price=9;
+  assert.equal(await read(),null);
+  assert.equal(paths.filter(path=>path==='balance').length,3);
+  assert.equal(paths.filter(path=>path==='cards?limit=100&page=1').length,2);
+});
+
 test('an explicit Live mask and verified owner are both required, with no implicit key reuse',async t=>{
   const before={...process.env};
   t.after(()=>{process.env=before});
