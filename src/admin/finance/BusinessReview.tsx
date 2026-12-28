@@ -32,7 +32,7 @@ type Setup = {
   signer?:string; enrollmentOwner?:string;
   proposal?:{pilot:string;owner:string;reviewer:number;spki:string;proof:string};
   conflict?:boolean; awaitingBinding?:boolean;
-  canReserve?:boolean; canOpen?:boolean; waitingForReceipt?:boolean;
+  canReserve?:boolean; canOpen?:boolean; canRenew?:boolean; quoteReady?:boolean; waitingForReceipt?:boolean;
   payment?:{state:string;expiresAt:string;qrReady:boolean};
   invoice?:{reference:string;amountCents:500;network:'TRON';asset:'USDT'};
   issuerTopUpBps?:number;
@@ -62,8 +62,9 @@ export function BusinessReview() {
   const [copyMessage,setCopyMessage] = useState('');
   const [unconfirmed,setUnconfirmed] = useState(false);
   const canReserve = setup?.canReserve===true && !setup.invoice && !setup.conflict;
-  async function read(file?:File, reserve=false, open=false) {
+  async function read(file?:File, reserve=false, open=false, renew=false) {
     if (busy || (reserve && (!canReserve || file)) ||
+        (renew && (!setup?.canRenew || !reserved(setup.invoice) || file || reserve || open)) ||
         (open && (!setup?.canOpen || !reserved(setup.invoice) || file || reserve))) return;
     if (open && !window.confirm('Открыть оплату 5 USDT для surf-account-6 на 30 минут? Списание и выпуск не выполняются.')) return;
     wait(true); fail(false);
@@ -81,14 +82,16 @@ export function BusinessReview() {
         if (!window.confirm(action + ' для ' + data.subject + ' · Business · 5 USDT?')) return;
         await post(path,report);
       }
-      if (reserve || open) {
+      if (reserve || open || renew) {
         // A lost response can still mean the reservation committed. Read it back before showing a result.
         await post('/surf-finance/business-invoice',{slug:'apple-google-pay',quantity:1,quotedCents:500,
-          ...(open ? {reference:setup?.invoice?.reference} : {})}).catch(()=>null);
+          ...(renew ? {renew:setup?.invoice?.reference} : open ? {reference:setup?.invoice?.reference} : {})}).catch(()=>null);
       }
       const current = await get<Setup>(path+'-setup').catch(()=>null);
       setSetup(current?.data?.checks ? current.data : undefined);
       if (open) setUnconfirmed(!current?.data?.payment);
+      if (renew) setUnconfirmed(!reserved(current?.data?.invoice) ||
+        current?.data?.invoice?.reference===setup?.invoice?.reference);
       if (reserve) setUnconfirmed(!current?.data?.checks || !reserved(current.data.invoice));
       const response = await get<Review>(path);
       if (!Object.hasOwn(labels,response.data.state)) throw Error();
@@ -119,6 +122,11 @@ export function BusinessReview() {
       {typeof setup.issuerTopUpBps==='number' && Number.isSafeInteger(setup.issuerTopUpBps) &&
         setup.issuerTopUpBps>=0 && setup.issuerTopUpBps<=10000 &&
         <p>Комиссия эмитента за пополнение · {(setup.issuerTopUpBps/100).toLocaleString('ru-RU')}%</p>}
+      {setup.canRenew && <button type="button" disabled={busy} onClick={()=>read(undefined,false,false,true)}
+        style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
+        Подготовить новый счёт без запуска таймера
+      </button>}
+      {setup.quoteReady && <p>Котировка 5 USDT доступна. Покупатель может открыть оплату на 30 минут в кабинете.</p>}
       {setup.canOpen && <button type="button" disabled={busy} onClick={()=>read(undefined,false,true)}
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
         Открыть оплату на 30 минут
