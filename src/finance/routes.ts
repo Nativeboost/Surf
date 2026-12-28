@@ -1,4 +1,4 @@
-import { businessReview, submitBusinessReview } from './manual-aml';
+import { supportReviewer, businessReview, submitBusinessReview } from './manual-aml';
 import { riskSandbox } from './risk-sandbox';
 import { scorechainCoverage, scorechainPolicy } from './scorechain';
 import { protectIssuerEvents, webhookRoutes } from './issuers/webhooks';
@@ -38,6 +38,11 @@ function requireFinanceAdmin(ctx: Context) {
   }
 }
 
+function requireBusinessReview(ctx: Context) {
+  ctx.set('Cache-Control', 'private, no-store');
+  if (!supportReviewer(ctx.state.user)) requireFinanceAdmin(ctx);
+}
+
 export function registerFinance(strapi: Core.Strapi) {
   registerLiveDeposits(strapi);
   guardTreasuryPairs(strapi);
@@ -54,7 +59,7 @@ export function registerFinance(strapi: Core.Strapi) {
         method:'GET',path:'/surf-finance/business-review',info:{type:'admin'},
         config:{policies:['admin::isAuthenticatedAdmin']},
         async handler(ctx:Context) {
-          requireFinanceAdmin(ctx);
+          requireBusinessReview(ctx);
           ctx.body = await businessReview(strapi,ctx.state.user);
         },
       },
@@ -62,7 +67,7 @@ export function registerFinance(strapi: Core.Strapi) {
         method:'POST',path:'/surf-finance/business-review',info:{type:'admin'},
         config:{policies:['admin::isAuthenticatedAdmin']},
         async handler(ctx:Context) {
-          requireFinanceAdmin(ctx);
+          requireBusinessReview(ctx);
           ctx.body = await submitBusinessReview(strapi,ctx.state.user,ctx.request.body);
         },
       },
