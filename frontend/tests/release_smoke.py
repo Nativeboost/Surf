@@ -677,6 +677,7 @@ def check(browser, width, height):
     business_ref = 'live-' + 'd' * 32
     business_expiry = invoice['expiresAt']
     business_state = 'awaiting'
+    business_result = []
     review_requests = []
     wallet_prepared = wallet_acknowledged = False
     issued_card = False
@@ -685,6 +686,7 @@ def check(browser, width, height):
     card_balance = 1045
     def serve(route):
         nonlocal signed_in, paid, funded, rotations, fail_restore, expire_account, fail_logout, wallet_prepared, wallet_acknowledged
+        nonlocal business_offer
         request = route.request
         url = urlparse(request.url)
         def reply(data, status=200):
@@ -754,6 +756,10 @@ def check(browser, width, height):
             if action == 'live-tron' and business_offer == 'ready':
                 assert data['slug'] == 'apple-google-pay' and data['quantity'] == 1 and data['quotedCents'] == 500
                 assert re.fullmatch(r'[a-f0-9]{32}',data['nonce'])
+                if width < 768:
+                    # The order was recorded, but the phone lost the response.
+                    business_offer = 'resume'
+                    return route.abort()
                 return reply(dict(reference=business_ref))
             if action == 'view' and data.get('reference') == business_ref:
                 return reply(dict(invoice,reference=business_ref,mode='tron_mainnet',productName='Business',
@@ -840,7 +846,7 @@ def check(browser, width, height):
                                         status='active', canPrepareWallet=True, walletPrepared=wallet_prepared,
                                         walletAcknowledged=wallet_acknowledged, walletRequiredForTopUp=business_offer == 'dedicated',
                                         canTopUp=business_offer == 'issued' or wallet_acknowledged,
-                                        maxTopUpCents=20000)] if business_offer in ('issued', 'dedicated') else [],
+                                        maxTopUpCents=20000)] if business_offer in ('issued', 'dedicated') else business_result,
                         liveOnly=business_offer != 'uninvited',
                         businessInvitation=dict(priceUsd=5,accountRef='surf-account-7') if business_offer in ('pending', 'older', 'delisted', 'review', 'paused', 'resume') else None,
                         businessReview=(dict(state='paused',reference='SC-123456ABCD') if business_offer == 'paused' else
@@ -1584,8 +1590,38 @@ def check(browser, width, height):
             expect(page.locator('[aria-current="step"]')).to_have_text('02 Payment')
             expect(page.get_by_role('status')).to_contain_text('Verifying payment' if business_state == 'aml_pending' else 'Waiting for card issuance')
     expect(page.locator('[aria-current="step"]')).to_have_text('03 Done')
-    expect(page.get_by_role('heading',name='Your Business card is ready')).to_be_visible()
-    expect(page.get_by_role('link',name='Set up Apple Pay in Cards')).to_have_attribute('href','/dashboard/cards')
+    ready_card = page.get_by_role('heading',name='Your Business card is ready')
+    setup = page.get_by_role('button',name='Set up Apple Pay')
+    refresh_card = page.get_by_role('button',name='Refresh card',exact=True)
+    expect(refresh_card).to_be_enabled()
+    expect(ready_card).to_have_count(0)
+    expect(setup).to_have_count(0)
+    expect(page.locator('[data-artwork="wallet"]')).to_have_count(0)
+    active_card = dict(reference=business_ref, slug='apple-google-pay', productName='Business',
+                       last4='1234', network='mastercard', status='active', canPrepareWallet=True)
+    for wrong in [dict(reference=live_ref), dict(providerMode='simulation'), dict(slug='virtual-card')]:
+        business_result[:] = [dict(active_card, **wrong)]
+        with page.expect_response('**/account-api/portfolio'):
+            refresh_card.click()
+        expect(refresh_card).to_be_enabled()
+        expect(ready_card).to_have_count(0)
+        expect(setup).to_have_count(0)
+    business_result[:] = [dict(active_card, status='frozen', canPrepareWallet=False)]
+    refresh_card.click()
+    expect(page.get_by_role('heading',name='Your Business card is frozen')).to_be_visible()
+    expect(setup).to_have_count(0)
+    expect(page.get_by_role('button',name='Show card details')).to_have_count(0)
+    business_result[:] = [active_card]
+    page.reload()
+    expect(ready_card).to_be_visible()
+    issued_result = page.locator('article[data-tour="issued"]')
+    expect(issued_result.get_by_text('Business · Virtual')).to_be_visible()
+    expect(issued_result.locator('[data-artwork="wallet"]')).to_contain_text('1234')
+    expect(issued_result).not_to_contain_text('2027')
+    expect(setup).to_be_enabled()
+    expect(page.get_by_role('link',name='View issued cards')).to_have_attribute('href','/dashboard/cards')
+    expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+    business_result.clear()
     expect(page.get_by_role('button',name='Check payment')).to_have_count(0)
     assert calls.count('live-tron') == before + 1 and calls.count('business-review') == 1
     # Recheck only the portfolio on this page. An invitation alone must
@@ -1627,6 +1663,7 @@ def check(browser, width, height):
     issued.locator('input[inputmode=numeric]').fill('123456')
     issued.get_by_role('button', name='Verify and start setup').click()
     expect(issued.get_by_text('Open Apple Wallet', exact=False)).to_be_visible()
+    expect(issued.get_by_text('Check your cardholder email', exact=False)).to_be_visible()
     page.reload()
     expect(issued.get_by_role('button', name='I’ve added this card to Apple Wallet')).to_be_visible()
     expect(issued.get_by_text('CVV', exact=False)).to_have_count(0)
