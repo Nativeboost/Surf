@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { businessKeyStatus } from './issuers/paid-key';
-import { existingBusinessOrder, manualMode, payerReview, supportReviewer } from './manual-aml';
-import { mandate, pilotScope, readMandate, type PilotGrant } from './manual-aml-evidence';
+import { existingBusinessOrder, manualMode, payerReview, recordPayerReport, supportReviewer } from './manual-aml';
+import { admissionFacts, mandate, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
 import { issuanceConfig, paidWebhookSecret, topUpLimits } from './paid-card-policy';
 import { receivingConfig } from './receiving-wallet';
 
@@ -39,28 +39,32 @@ async function unused(app:Core.Strapi) {
 // Only the independently installed Worker binding is trusted for signing.
 export async function createBusinessMandate(app:Core.Strapi, actor:Actor, body:unknown) {
   if (!supportReviewer(actor) || app.db.dialect.client!=='postgres') throw new errors.ForbiddenError();
-  if (!body || typeof body!=='object' || Object.keys(body).sort().join(',')!=='proof,spki') throw unavailable();
-  const {spki,proof} = body as Record<string,unknown>;
+  if (!body || typeof body!=='object') throw unavailable();
+  const fields = Object.keys(body).sort().join(',');
+  if (fields!=='proof,spki' && fields!=='proof,report,spki') throw unavailable();
+  const {spki,proof,report} = body as Record<string,unknown>;
   if (typeof spki!=='string' || typeof proof!=='string' || spki.length>200 || proof.length!==88) throw unavailable();
   return app.db.transaction(async ({trx})=>{
     await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
     const {assigned,pinned,owner} = await enrollment(app);
     if (!assigned || !pinned || !manualMode() || !await unused(app)) throw unavailable();
     const proposal:PilotGrant = {pilot:pilotScope,owner,reviewer,spki,proof};
-    if (!readMandate(proposal)) throw unavailable();
+    const candidate = readMandate(proposal);
+    if (!candidate || candidate.pilot!==pilotScope) throw unavailable();
     const store = cases(app);
     const saved = await store.get({key:slot}) as PilotGrant|null;
-    if (saved!=null) {
-      if (saved.spki!==spki || readMandate(saved)?.pilot!==pilotScope) throw unavailable();
-      return saved;
+    if (saved!=null && (saved.spki!==spki || readMandate(saved)?.pilot!==pilotScope)) throw unavailable();
+    if (fields==='proof,report,spki') {
+      if (!report || typeof report!=='object' || Array.isArray(report)) throw unavailable();
+      await recordPayerReport(app,candidate,report as Report);
     }
-    await store.set({key:slot,value:proposal});
-    return proposal;
+    if (saved==null) await store.set({key:slot,value:proposal});
+    return saved ?? proposal;
   });
 }
 
-// Operators can retrieve only the public proposal. Never send an invitation
-// credential, wallet or signing secret to either client.
+// Operators receive only public setup data. Treasury facts are restricted
+// to the assigned reviewer. No private signing material leaves the device.
 export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   const operator = actor?.roles?.some(r=>r.code==='strapi-super-admin');
   if (!operator && !supportReviewer(actor)) throw new errors.ForbiddenError();
@@ -68,9 +72,10 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   const {assigned,pinned,owner} = await enrollment(app);
   if (!operator && !assigned) throw new errors.ForbiddenError();
   const config = mandate();
+  const wallet = await receivingConfig(app);
   const checks = {
     assigned, pinned, manual:manualMode(),
-    receiving:!!await receivingConfig(app),
+    receiving:!!wallet,
     issue:!!issuanceConfig(), hook:!!paidWebhookSecret(), limits:!!topUpLimits(),
     enrolled:!!config && config.reviewer===reviewer && config.subject===subject && pinned,
   };
@@ -82,13 +87,20 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
     (proposal && config && (config.pilot!==pilotScope ||
       config.key.export({type:'spki',format:'der'}).toString('base64')!==proposal.spki));
   if (invalid) return {checks,conflict:true};
+  if (proposal && !config && await payerReview(app,subject)) return {checks,proposal,awaitingBinding:true};
   if (operator) return proposal ? {checks,proposal} : {checks};
-  if (!config && !proposal) return await unused(app) ? {checks,enrollmentOwner:owner} : {checks,conflict:true};
-  if (!config) return {checks,proposal};
+  if (!config) {
+    if (!await unused(app)) return {checks,conflict:true};
+    const facts = wallet?.treasury ? admissionFacts({owner,reviewer,pilot:pilotScope},wallet.treasury) : undefined;
+    return {checks,proposal,enrollmentOwner:owner,
+      ...(facts ? {intake:{facts,scope:scopeOf(facts)}} : {})};
+  }
   const template = await readFile(join(process.cwd(),'tools','business-review.html'),'utf8');
   const signer = template.replace('__VERIFIED_OWNER__',owner)
     .replace('__ENROLLMENT_MODE__',config.pilot ?? 'document')
     .replace('__REVIEWER_SPKI__',config.key.export({type:'spki',format:'der'}).toString('base64'));
   if (!signer.includes(owner)) throw new Error('Invalid reviewer template');
-  return {checks,proposal,signer};
+  return {checks,proposal,signer,...(config.pilot===pilotScope ? {device:{
+    owner,spki:config.key.export({type:'spki',format:'der'}).toString('base64')
+  }} : {})};
 }

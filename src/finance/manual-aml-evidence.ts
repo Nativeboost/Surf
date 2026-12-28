@@ -64,7 +64,9 @@ export type ManualRow = {
   receivedAt?: string; openedAt?: string; expiresAt?: string; additionalPaymentReview?: boolean;
 };
 
-export function admissionFacts(c: Mandate, treasury: string) {
+// The reviewer can see the exact facts before generating a key. Only a
+// verified public mandate can authenticate a decision over those facts.
+export function admissionFacts(c: Pick<Mandate,'owner'|'reviewer'|'pilot'|'policy'>, treasury: string) {
   return {provider:manualProvider, stage:'payer', owner:c.owner,
     ...(c.pilot===pilotScope ? {pilot:pilotScope} : {policy:c.policy}), reviewer:c.reviewer,
     product, quantity:1, network:'TRON-mainnet', contract:mainnets.TRON.tokens.USDT, units, treasury};
