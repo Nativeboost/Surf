@@ -675,6 +675,8 @@ def check(browser, width, height):
     paid_checkout = False
     business_offer = None
     business_ref = 'live-' + 'd' * 32
+    expired_ref = 'live-' + 'e' * 32
+    expired_orders = []
     business_expiry = (datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()
     # Isolated layout fixture with an invalid checksum and no usable destination.
     business_address = 'T123456789ABCDEFGHJKLMNPQRSTUVWXYZ'
@@ -772,6 +774,9 @@ def check(browser, width, height):
                     business_offer = 'resume'
                     return route.abort()
                 return reply(dict(reference=business_ref))
+            if action == 'view' and data.get('reference') == expired_ref:
+                return reply(dict(expired_orders[0],mode='tron_mainnet',productName='Business',quantity=1,
+                                  expiresAt='2000-01-01T00:00:00Z',network='TRON',asset='USDT'))
             if action == 'view' and data.get('reference') == business_ref:
                 return reply(dict(invoice,reference=business_ref,mode='tron_mainnet',productName='Business',
                                   productSlug='apple-google-pay',totalCents=500,state=business_state,
@@ -866,8 +871,8 @@ def check(browser, width, height):
                                  amountCents=500 if business_offer == 'reserved' else 501) if business_offer in ('reserved','mismatch') else
                             dict(state='preparing') if business_offer == 'preparing' else
                             (review_requests[0] if review_requests else dict(state='available')) if business_offer == 'review' else None),
-                        livePurchases=[dict(reference=business_ref,productSlug='apple-google-pay',purpose='issue',
-                                            totalCents=500,state=business_state)] if business_offer == 'resume' else [],
+                        livePurchases=([dict(reference=business_ref,productSlug='apple-google-pay',purpose='issue',
+                                             totalCents=500,state=business_state)] if business_offer == 'resume' else []) + expired_orders,
                         pendingFlexPriceUsd=49.90 if business_offer == 'pending' else None,
                         paidFlexPriceUsd=49.90 if business_offer == 'ready' else None,
                         paidBusinessPriceUsd=5 if business_offer == 'ready' else None,
@@ -1677,9 +1682,12 @@ def check(browser, width, height):
     expect(page.get_by_text('Checking final blocks',exact=True)).to_be_visible()
     expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
     expect(page.get_by_text(business_address,exact=True)).to_have_count(0)
+    new_invoice = page.get_by_role('button',name='New invoice · 5.00 USDT',exact=True)
+    expect(new_invoice).to_have_count(0)
     for business_state in ['aml_pending', 'issuer_pending', 'issued']:
         page.get_by_role('button',name='Check payment',exact=True).click()
         expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+        expect(new_invoice).to_have_count(0)
         if business_state != 'issued':
             expect(page.locator('[aria-current="step"]')).to_have_text('02 Payment')
             expect(page.get_by_role('status')).to_contain_text('Verifying payment' if business_state == 'aml_pending' else 'Waiting for card issuance')
@@ -1720,6 +1728,45 @@ def check(browser, width, height):
     business_result.clear()
     expect(page.get_by_role('button',name='Check payment')).to_have_count(0)
     assert calls.count('live-tron') == before + 3 and calls.count('business-review') == 1
+    # A returning buyer must not pay a stale address or replay its nonce.
+    expired_orders.append(dict(reference=expired_ref,productSlug='apple-google-pay',purpose='issue',
+                               totalCents=500,state='expired'))
+    old_url = origin + '/dashboard/cards?invoice=' + expired_ref
+    business_offer = 'pending'
+    page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
+    expect(status).to_contain_text('Your previous invoice expired.')
+    expect(check_status).to_be_enabled()
+    expect(address).to_have_count(0)
+    expect(new_invoice).to_have_count(0)
+    expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+    business_offer = 'ready'
+    check_status.click()
+    expect(new_invoice).to_be_enabled()
+    if width < 768:
+        page.goto(old_url)
+        expect(new_invoice).to_be_enabled()
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    assert len(address_attempts) == 3
+    page.evaluate("""sessionStorage.setItem('surf.pending.7.live-tron.' + JSON.stringify({
+        slug:'apple-google-pay', quantity:1, quotedCents:500
+    }), 'f'.repeat(32))""")
+    business_state = 'awaiting'
+    business_expiry = (datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()
+    new_invoice.evaluate('el => { el.click(); el.click() }')
+    expect(page).to_have_url(origin + '/dashboard/cards?invoice=' + business_ref)
+    expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
+    assert len(address_attempts) == 4 and address_attempts[-1] != 'f' * 32
+    business_offer = 'resume'
+    page.goto(old_url)
+    expect(page.get_by_role('link',name='Resume payment')).to_have_attribute('href','/dashboard/cards?invoice=' + business_ref)
+    expect(new_invoice).to_have_count(0)
+    expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+    business_state = 'aml_pending'
+    page.reload()
+    expect(page.get_by_role('link',name='View order',exact=True)).to_have_attribute('href','/dashboard/cards?invoice=' + business_ref)
+    expect(new_invoice).to_have_count(0)
+    assert len(address_attempts) == 4
+    expired_orders.clear()
     # Recheck only the portfolio on this page. An invitation alone must
     # not offer a charge, even when the store omits the Business product.
     business_offer = 'uninvited'

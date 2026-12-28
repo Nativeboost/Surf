@@ -165,6 +165,24 @@ test('policy and pilot scopes are explicit, distinct, and reject mixed data',()=
   for(const bad of [{...pilot,policy},{...pilot,owner:policy},{...pilot,reviewer:1},{...pilot,proof:prove().proof},
     {...pilot,pilot:'other'},{...pilot,spki:prove().spki},{owner,reviewer:2,spki}])assert.equal(evidence.readMandate(bad),null);
 });
+function matches(row,where={}) {
+  return Object.entries(where).every(([key,value])=>{
+    if(key==='$or')return value.some(clause=>matches(row,clause));
+    if(key==='$and')return value.every(clause=>matches(row,clause));
+    const actual=row[key];
+    if(value instanceof Date)return +actual===+value;
+    if(value==null)return actual==null;
+    if(typeof value!=='object')return actual===value;
+    return Object.entries(value).every(([op,arg])=>{
+      if(op==='$in')return arg.includes(actual);
+      if(op==='$null')return (actual==null)===arg;
+      if(op==='$lte')return actual!=null && actual<=arg;
+      if(op==='$ne')return actual!==arg;
+      assert.fail('Unsupported query operator '+op);
+    });
+  });
+}
+
 function checkoutFixture() {
   const buyer={subject:'surf-account-6',email:'pilot@example.invalid'};
   const terms={slug:'apple-google-pay',quantity:1,quotedCents:500};
@@ -175,7 +193,9 @@ function checkoutFixture() {
     businessSubsidyLimit:()=>500,businessRetailBps:350,liveOrders:'api::live-deposit.live-deposit'};
   const clock={xpub:'fixture',treasury:'fixture-treasury'};
   const offer={issueCents:900,bps:200};
-  const state={history:[],quote:offer,checks:0,claim:null,allowLease:true,senderChecks:0};
+  const state={rows:[],history:{},quote:offer,checks:0,claim:null,allowLease:true,senderChecks:0,
+    get row(){return this.rows.at(-1);},
+    set row(value){this.rows[this.rows.length-1]=value;}};
   const transferKey=(id,index)=>'tron-mainnet:'+id+':'+index;
   const actor={...reviewer};
   const modules={'@strapi/utils':utils,'./business-invoice':invoices,
@@ -187,11 +207,11 @@ function checkoutFixture() {
     './issuers/izipay':{izipayPaidCard:()=>({businessOffer:async()=>state.quote})},
     './nile':{addressHex:address=>(address===clock.treasury?'2':'3').repeat(40)},
     './tron-mainnet':{checkMainnetReader:async()=>{},transferHistory:async(address,at)=>{
-      state.checks++;assert.equal(address,'fixture-10');assert.equal(at,0);
-      return {overflow:false,ids:new Set(state.history)};
+      state.checks++;assert.match(address,/^fixture-1\d$/);assert.equal(at,0);
+      return {overflow:false,ids:new Set(state.history[address])};
     },mainnetTransfers:async address=>{
-      assert.equal(address,'fixture-10');
-      return {overflow:false,transfers:[state.transfer]};
+      assert.ok(state.rows.some(row=>row.address===address));
+      return {overflow:false,transfers:address===state.transferAddress?[state.transfer]:[]};
     },checkTatumSender:async from=>{
       assert.equal(from,state.transfer.from);state.senderChecks++;
       return state.senderStatus ?? 'not_listed';
@@ -200,14 +220,14 @@ function checkoutFixture() {
     './customer-invoice':{invoiceQr:addr=>'testQR-'+addr},
     './payment-events':{recordEvent:async()=>{},transferClaims:'claims',transferKey,
       transition:async(app,id,event,{where,data},details,claim)=>{
-        assert.equal(id,state.row.id);
-        assert.equal(state.row.paymentState,where.paymentState);
+        const row=state.rows.find(item=>item.id===id);
+        if(!row || !matches(row,where))return {count:0};
         if(claim) {
           assert.equal(state.claim,null);
           state.claim={orderReference:claim.reference,orderSlot:claim.reference+':'+claim.kind,
             transferKey:transferKey(claim.id,claim.index)};
         }
-        Object.assign(state.row,data);
+        Object.assign(row,data);
         return {count:1};
       }},
     './scorechain':{scorechainPolicy:()=>({state:'off'})}};
@@ -217,31 +237,34 @@ function checkoutFixture() {
   const db=app(actor);
   const query=db.db.query;
   db.config={get:()=>['isolated-fixture']};
+  const findMany=async({orderBy,where,limit})=>{
+    const rows=state.rows.filter(row=>matches(row,where));
+    if(orderBy?.id==='desc')rows.sort((a,b)=>b.id-a.id);
+    if(orderBy?.addressIndex==='desc')rows.sort((a,b)=>b.addressIndex-a.addressIndex);
+    return rows.slice(0,limit).map(row=>({...row}));
+  };
   db.db.query=name=>{
     if(name===policy.liveOrders)return {
-      findOne:async({orderBy,where})=>{
-        if(orderBy)return {addressIndex:9};
-        if(!state.row || (where.reference && where.reference!==state.row.reference) ||
-          (where.customerRef && where.customerRef!==state.row.customerRef) ||
-          (where.issuerState && where.issuerState!==state.row.issuerState)) return null;
-        return {...state.row};
-      },
+      findMany,
+      findOne:async params=>(await findMany(params))[0] ?? (params.orderBy?.addressIndex ? {addressIndex:9} : null),
       create:async({data})=>{
-        assert.equal(state.row,undefined);
+        assert.ok(!state.rows.some(row=>row.reference===data.reference || row.address===data.address ||
+          row.addressIndex===data.addressIndex || row.openOrderKey===data.openOrderKey));
         assert.equal(data.paymentState,'allocating');
         assert.equal(data.amlStatus,'required');
-        state.row={...data,id:91};
+        state.rows.push({...data,id:91+state.rows.length});
         return {...state.row};
       },
-      updateMany:async({data})=>{
+      updateMany:async({where,data})=>{
         if(!state.allowLease)return {count:0};
-        Object.assign(state.row,data);
-        return {count:1};
+        const rows=state.rows.filter(row=>matches(row,where));
+        rows.forEach(row=>Object.assign(row,data));
+        return {count:rows.length};
       },
     };
     if(name==='claims')return {findOne:async({where})=>{
-      if(state.claim)assert.deepEqual(where,state.claim);
-      return state.claim;
+      if(state.claim && Object.keys(where).length!==1)assert.deepEqual(where,state.claim);
+      return state.claim && matches(state.claim,where) ? state.claim : null;
     }};
     if(name==='api::card-product.card-product')return {findOne:async()=>({name:'Business',priceUsd:99})};
     if(name==='api::flex-pilot-card.flex-pilot-card')return {count:async()=>0,findOne:async()=>null};
@@ -252,11 +275,22 @@ function checkoutFixture() {
   const make=(actor=admin,input=terms)=>setup.issueBusinessInvoice(db,actor,input);
   const pay=(user=buyer,params=terms)=>deposit.createLiveDeposit(db,user,{...params,nonce:'b'.repeat(32)});
   const view=user=>deposit.liveInvoice(db,user??buyer,state.row.reference);
-  const observe=async()=>{
-    state.transfer={id:'a'.repeat(64),index:3,units:5000000n,from:'1'.repeat(40),at:Date.now()};
-    await deposit.checkLiveDeposit(db,{...state.row});
+  const expire=async()=>{
+    const row=state.row;
+    assert.equal(row.paymentState,'awaiting');
+    row.openedAt=new Date(Date.now()-46*60_000);
+    row.expiresAt=new Date(+row.openedAt+30*60_000);
+    await deposit.checkLiveDeposit(db,{...row});
+    assert.equal(row.paymentState,'expired');
+    assert.equal(row.openOrderKey,null);
+    return row;
   };
-  return {db,actor,review,buyer,deposit,setup,terms,clock,offer,state,make,pay,view,observe};
+  const observe=async(row=state.row)=>{
+    state.transferAddress=row.address;
+    state.transfer={id:row.id.toString(16).padStart(64,'a'),index:3,units:5000000n,from:'1'.repeat(40),at:Date.now()};
+    await deposit.checkLiveDeposit(db,{...row});
+  };
+  return {db,actor,review,buyer,deposit,setup,terms,clock,offer,state,make,pay,view,expire,observe};
 }
 
 function withPilot(title,run){
@@ -290,10 +324,10 @@ withPilot('only the exact staffed reservation and fresh issuer terms allow the c
   state.quote=null;
   await assert.rejects(make());
   state.quote=offer;
-  state.history=['used'];
+  state.history['fixture-10']=['used'];
   await assert.rejects(make());
   assert.equal(await invoices.reservedInvoice(db),null);
-  state.history=[];
+  state.history={};
   const summary=await make();
   assert.match(summary.reference,/^live-[0-9a-f]{32}$/);
   assert.deepEqual(summary,{reference:summary.reference,network:'TRON',asset:'USDT',amountCents:500});
@@ -371,6 +405,142 @@ withPilot('only the exact staffed reservation and fresh issuer terms allow the c
   actor.roles=[];
   assert.equal((await view()).address,null);
   assert.equal(evidence.manualCleared(row),false);
+});
+
+withPilot('returning after expiry opens one new held invoice and keeps the old address private',
+  async({make,pay,expire,view,deposit,db,buyer,state,observe,setup})=>{
+  await make();
+  const first=await pay();
+  state.row.expiresAt=new Date(Date.now()-60_000);
+  state.row.openedAt=new Date(+state.row.expiresAt-30*60_000);
+  await deposit.checkLiveDeposit(db,{...state.row});
+  assert.equal((await view()).state,'checking');
+  assert.deepEqual(await pay(),first);
+  state.row.nextCheckAt=new Date();
+  const old=await expire();
+  assert.equal(await deposit.businessPilotPrice(db,buyer),5);
+  assert.equal((await invoices.reservedInvoice(db)).reference,old.reference);
+  const replacement=await pay();
+  assert.notEqual(replacement.reference,old.reference);
+  assert.deepEqual(await pay(),replacement);
+  assert.equal(state.rows.length,2);
+  assert.equal(old.paymentState,'expired');
+  assert.equal(old.openOrderKey,null);
+  assert.equal(old.amlDetails.manual.supersededBy,replacement.reference);
+  const previous=await deposit.liveInvoice(db,buyer,old.reference);
+  assert.equal(previous.address,null);
+  assert.equal(previous.qr,undefined);
+  const current=await view();
+  assert.equal(current.reference,replacement.reference);
+  assert.equal(current.totalCents,500);
+  assert.equal(current.address,'fixture-11');
+  assert.equal(current.qr,'testQR-fixture-11');
+  assert.equal(current.state,'awaiting');
+  assert.equal(state.row.openOrderKey,buyer.subject);
+  assert.equal(state.row.amlStatus,'required');
+  assert.equal(state.row.issuerState,'not_requested');
+  assert.deepEqual((await deposit.recentLiveDeposits(db,buyer)).map(item=>item.state),['awaiting','expired']);
+  await observe();
+  assert.equal(state.claim.orderReference,current.reference);
+  assert.equal(state.row.amlStatus,'pending');
+  assert.equal(state.row.issuerState,'not_requested');
+  assert.equal((await setup.reviewSetup(db,reviewer)).intake.facts.stage,'payer');
+});
+
+withPilot('operator renewal leaves the window closed and a late receipt blocks the replacement',
+  async({make,pay,terms,expire,view,db,state,observe,setup,review,offer})=>{
+  const {reference}=await make();
+  const request={...terms,renew:reference};
+  await pay();
+  await assert.rejects(make(admin,request));
+  const old=await expire();
+  assert.equal((await setup.reviewSetup(db,admin)).canRenew,true);
+  await assert.rejects(make(reviewer,request));
+  await assert.rejects(make({...admin,id:3},request));
+  await assert.rejects(make(admin,{...request,renew:'live-'+'0'.repeat(32)}));
+  await assert.rejects(make(admin,{...request,quotedCents:501}));
+  const next=await make(admin,request);
+  assert.deepEqual(next,{reference:next.reference,network:'TRON',asset:'USDT',amountCents:500});
+  assert.notEqual(next.reference,reference);
+  assert.equal((await invoices.reservedInvoice(db)).reference,next.reference);
+  assert.equal(state.rows.length,1);
+  assert.equal(old.amlDetails.manual.supersededBy,next.reference);
+  assert.equal(old.paymentState,'expired');
+  assert.equal((await view()).address,null);
+  const staged=await setup.reviewSetup(db,admin);
+  assert.equal(staged.canOpen,true);
+  assert.equal(staged.quoteReady,true);
+  assert.equal(staged.payment,undefined);
+  assert.equal(staged.canRenew,undefined);
+  assert.equal((await setup.reviewSetup(db,reviewer)).quoteReady,undefined);
+  state.quote=null;
+  assert.equal((await setup.reviewSetup(db,admin)).quoteReady,undefined);
+  state.quote=offer;
+  state.history[old.address]=['late'];
+  await assert.rejects(pay());
+  assert.equal(state.rows.length,1);
+  state.history={};
+  assert.deepEqual(await pay(),{reference:next.reference});
+  assert.equal((await view()).qr,'testQR-fixture-11');
+  assert.equal(state.rows.length,2);
+  old.nextCheckAt=new Date();
+  await observe(old);
+  assert.equal(old.paymentState,'review');
+  assert.equal(old.paymentReviewReason,'late_transfer');
+  assert.equal(state.claim,null);
+  assert.equal(state.row.paymentState,'awaiting');
+  const hidden=await view();
+  assert.equal(hidden.state,'review');
+  assert.equal(hidden.address,null);
+  assert.equal(hidden.qr,undefined);
+  await observe();
+  assert.equal(state.row.amlStatus,'pending');
+  assert.equal(await review.reviewableReceipt(db,state.row),false);
+  assert.equal((await setup.reviewSetup(db,reviewer)).conflict,true);
+  assert.equal(evidence.manualCleared(state.row),false);
+  assert.equal(state.row.issuerState,'not_requested');
+});
+
+withPilot('renewal rejects the settlement grace period, nonempty history, claims and any review or signed evidence',
+  async({make,pay,terms,expire,buyer,state,db,clock})=>{
+  await make();
+  await pay();
+  const old=await expire();
+  const blocked=async()=>{
+    await assert.rejects(pay());
+    await assert.rejects(make(admin,{...terms,renew:old.reference}));
+    assert.equal((await invoices.reservedInvoice(db)).reference,old.reference);
+    assert.equal(state.rows.length,1);
+    assert.equal(state.row.amlDetails.manual.supersededBy,undefined);
+  };
+  await assert.rejects(pay({...buyer,email:'other@example.invalid'}));
+  await assert.rejects(pay({...buyer,subject:'surf-account-7'}));
+  clock.treasury='other';
+  await blocked();
+  clock.treasury='fixture-treasury';
+  state.history['fixture-10']=['late'];
+  await blocked();
+  state.history={'fixture-11':['already-used']};
+  await blocked();
+  state.history={};
+  state.claim={orderReference:old.reference,orderSlot:old.reference+':deposit',transferKey:'claimed'};
+  await blocked();
+  state.claim=null;
+  const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const admission=signedReport(pair,'f'.repeat(64));
+  for(const change of [
+    {expiresAt:new Date(Date.now()-60_000),openedAt:new Date(Date.now()-31*60_000)},
+    {paymentState:'awaiting'},{paymentState:'review'},{amlStatus:'review'},
+    {customerEmail:'other@example.invalid'},{customerRef:'surf-account-7'},
+    {paymentReviewReason:'late_transfer'},{additionalPaymentReview:true},
+    {txId:'a'.repeat(64)},{receivedUnits:'5000000'},{issuerState:'issued'},
+    {amlDetails:{manual:{...old.amlDetails.manual,admission}}},
+  ]) {
+    state.row={...old,...change};
+    await blocked();
+  }
+  state.row=old;
+  assert.notEqual((await pay()).reference,old.reference);
 });
 
 withPilot('a previous enrollment, hold, or missing Worker binding cannot silently switch to unsigned intake',

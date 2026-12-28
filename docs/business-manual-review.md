@@ -40,7 +40,13 @@ A negative match means the address was absent from Tatum's lists. The [coverage 
 3. The Strapi server derives the owner from the pinned invitation and verifies a P-256 ECDSA signature (SHA-256, P1363) over the compact UTF-8 array `["surf-business-pilot-tron-5-v1",owner,2,spki]`. This proof binds the reviewer key for one Business card at 5 USDT on TRON. No procedure file is required for this scope. It asserts no document approval or risk decision. The enrollment is write-once and cannot replace a prior order or payer review.
 4. The operator retrieves **mandate.json** from the same panel, verifies it with the reviewer and installs it separately in the Worker binding. The first signed decision occupies the same write-once slot used for offline decisions. Settlement requires the independent pin. The server rechecks the approval against the pinned key, owner, current treasury and time window. A hold, expired decision or mismatch keeps funds on hold. Never request a second decision to replace a hold.
 5. After finality the reviewer returns to the same panel, checks the actual transfer, provides the evidence for that stage and signs with the same key. When changing devices use the encrypted backup. For isolated signing, expand the separate key registration option before enrollment. After the public key is pinned, download the personalized tool and open it locally in Chrome. Upload only the signed stage report. Existing document-based cases still require the same policy file and key.
-6. Start the payment window when the customer is ready. It lasts 30 minutes. In the earlier pre-authorized flow the signed admission must cover that interval. Neither an expired order nor a denial can be reset through this tool.
+6. Let the customer open the 30-minute payment window from Cards. In the earlier pre-authorized flow the signed admission must cover that interval. A denial or signed order cannot be reset.
+
+### Returning after the payment window
+
+Wait for the scheduler to finish the 15-minute settlement grace period. For the unsigned, operator-reserved 5 USDT pilot only, the buyer can request a fresh invoice after the server confirms expiry. The original operator can also prepare the replacement in advance using **Подготовить новый счёт без запуска таймера**. This reserves a new reference and address without starting the timer. Opening an old link must never show the expired QR.
+
+Renewal checks the owner, reviewer, quote, wallet, absence of claims and confirmed TRC-20 history. A failed history read blocks renewal. The old row stays expired, linked to its successor and monitored for late transfers. A detected late deposit requires manual investigation. Do not pay twice. Never delete an expired record or reuse its address.
 
 ## Two signed records
 
