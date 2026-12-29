@@ -32,13 +32,6 @@ function planCaption(card, loading, browseOnly) {
   return card.priceUsd === null ? 'List ' + usd.format(card.listPriceUsd) : usd.format(card.priceUsd)
 }
 
-function checkoutLabel(card, fallback) {
-  if (card.reviewOnly) return 'Continue →'
-  return card.id === 'wallet' && card.singleCardOrder && card.priceUsd != null
-    ? 'Continue to pay ' + usd.format(card.priceUsd) + ' →'
-    : fallback
-}
-
 export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
   const navigate = useNavigate()
   const mobilePlan = useRef(null)
@@ -117,7 +110,7 @@ export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
         {selected?.pendingAccount && purchaseNotice}
         {selected && canContinue(selected) && (
           <button className={styles.continuePlan} type="button" onClick={() => buy(selected.id)}>
-            {checkoutLabel(selected, 'Continue →')}
+            Get a card
           </button>
         )}
       </div>
@@ -164,7 +157,7 @@ export default function CardPlans({ onPreviewBuy, catalog, purchaseNotice }) {
                 disabled={!canContinue(card)}
                 onClick={() => buy(card.id)}
               >
-                {checkoutLabel(card, 'Get a new card')}
+                {card.id === 'physical' ? 'Get a new card' : 'Get a card'}
               </button>}
             </article>
           ))}

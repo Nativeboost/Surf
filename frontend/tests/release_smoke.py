@@ -1154,14 +1154,15 @@ def check(browser, width, height):
         expect(page.locator('details[open]')).to_have_count(0)
         expect(preview).to_have_count(0)
         expect(page.locator('[data-artwork="virtual"]:visible')).to_contain_text('2027')
-        proceed = page.get_by_role('button', name='Continue →')
+        proceed = page.get_by_role('button', name='Get a card', exact=True)
         if width == 390 and height == 844:
             box = proceed.bounding_box()
             assert box['y'] + box['height'] <= page.get_by_role('navigation', name='Mobile dashboard').bounding_box()['y']
     else:
-        plans = page.get_by_role('button', name='Get a new card', exact=True)
-        expect(plans).to_have_count(3)
-        expect(plans.last).to_be_disabled()
+        plans = page.get_by_role('button', name='Get a card', exact=True)
+        expect(plans).to_have_count(2)
+        physical = page.locator('article[data-plan="physical"]')
+        expect(physical.get_by_role('button', name='Get a new card', exact=True)).to_be_disabled()
         expect(page.locator('article h2')).to_have_text(['Flex+', 'Business', 'Physical Crypto Card'])
         business = page.locator('article').filter(has=page.get_by_role('heading', name='Business', exact=True))
         check_card_waves(business.locator('[data-artwork="wallet"]'))
@@ -1489,10 +1490,10 @@ def check(browser, width, height):
         page.goto(origin + '/dashboard/cards')
         if width < 768:
             plan = page.get_by_role('radio', name=re.compile('Business')).locator('..')
-            proceed_business = page.get_by_role('button', name=re.compile('^Continue'))
+            proceed_business = page.get_by_role('button', name='Get a card', exact=True)
         else:
             plan = page.locator('article[data-plan="wallet"]')
-            proceed_business = plan.get_by_role('button', name=re.compile('^(Get a new card|Continue)'))
+            proceed_business = plan.get_by_role('button', name='Get a card', exact=True)
         if business_offer == 'uninvited':
             expect(page.get_by_text('Account ID · surf-account-7',exact=True)).to_be_visible()
             expect(page.get_by_role('link',name='Contact support',exact=True)).to_have_attribute('href','/dashboard/support')
@@ -1526,13 +1527,16 @@ def check(browser, width, height):
                 physical = page.get_by_role('radio',name=re.compile('Physical'))
                 physical.check()
                 expect(page.get_by_text('Premium metal card',exact=True).filter(visible=True)).to_be_visible()
-                expect(page.get_by_role('button',name=re.compile('^Continue')).filter(visible=True)).to_have_count(0)
+                expect(page.get_by_role('button',name='Get a card', exact=True).filter(visible=True)).to_have_count(0)
                 flex_plan.get_by_role('radio').check()
                 expect(page.get_by_text('One-time fee',exact=False).filter(visible=True)).to_contain_text('$49.90')
+                expect(proceed_business).to_be_enabled()
                 plan.get_by_role('radio').check()
+            else:
+                expect(flex_plan.get_by_role('button', name='Get a card', exact=True)).to_be_enabled()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
         if business_offer in ('pending', 'older'):
-            expect(proceed_business).to_have_text('Continue →')
+            expect(proceed_business).to_be_enabled()
             proceed_business.click()
             expect(page.get_by_role('heading',name='Pay with crypto')).to_be_visible()
             expect(page.get_by_text('02 Payment',exact=True)).to_be_visible()
@@ -1547,7 +1551,7 @@ def check(browser, width, height):
             expect(methods.get_by_role('button')).to_be_disabled()
             expect(methods.get_by_role('button')).to_contain_text('49.90 USDT')
         if business_offer == 'ready':
-            expect(proceed_business).to_have_text('Continue to pay $5.00 →')
+            expect(proceed_business).to_be_enabled()
             proceed_business.click()
             expect(methods.get_by_role('button')).to_have_count(1)
             expect(methods.get_by_role('button')).to_have_text('Pay 5.00 USDT')
@@ -1779,7 +1783,7 @@ def check(browser, width, height):
     expect(proceed_business).to_have_count(0)
     business_offer = 'ready'
     recheck.click()
-    expect(proceed_business).to_have_text('Continue to pay $5.00 →')
+    expect(proceed_business).to_be_enabled()
     expect(recheck).to_have_count(0)
     assert page.url == origin + '/dashboard/cards'
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
@@ -1832,11 +1836,11 @@ def check(browser, width, height):
     if width < 768:
         page.get_by_role('radio', name=re.compile('Flex\\+')).check()
         expect(page.get_by_text('Quantity · 1', exact=True)).to_be_visible()
-        page.get_by_role('button', name='Continue →').click()
+        page.get_by_role('button', name='Get a card', exact=True).click()
     else:
         flex = page.locator('article').filter(has=page.get_by_role('heading', name='Flex+', exact=True))
         expect(flex.get_by_role('button', name='Increase quantity')).to_have_count(0)
-        flex.get_by_role('button', name='Get a new card').click()
+        flex.get_by_role('button', name='Get a card', exact=True).click()
     expect(page).to_have_url(origin + '/dashboard/cards?buy=virtual-card&quantity=1')
     page.get_by_role('button', name=re.compile('USDT.*TRON mainnet')).click()
     expect(page.get_by_text('Transfer received · Verifying payment')).to_be_visible()
