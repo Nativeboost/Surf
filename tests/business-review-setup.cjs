@@ -590,6 +590,36 @@ withPilot('a previous enrollment, hold, or missing Worker binding cannot silentl
   assert.equal(state.row,undefined);
 });
 
+withPilot('a missing binding during address preparation defers the opening and keeps an existing receipt locked',
+  async({make,pay,pin,setup,db,state,view,review,deposit,buyer,observe})=>{
+  await make();
+  const {grant,pair}=await pin();
+  state.allowLease=false;
+  await pay();
+  state.allowLease=true;
+  delete env.SURF_BUSINESS_AML_MANDATE;
+  await deposit.checkLiveDeposit(db,{...state.row});
+  assert.equal(state.row.paymentState,'allocating');
+  assert.equal((await view()).address,null);
+  assert.equal((await setup.reviewSetup(db,reviewer)).awaitingBinding,true);
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
+  state.row.nextCheckAt=new Date(0);
+  await deposit.checkLiveDeposit(db,{...state.row});
+  assert.equal((await view()).state,'awaiting');
+  await observe();
+  const {scope}=await review.businessReview(db,reviewer);
+  delete env.SURF_BUSINESS_AML_MANDATE;
+  const offline=await setup.reviewSetup(db,reviewer);
+  assert.equal(offline.awaitingBinding,true);
+  assert.equal(offline.intake,undefined);
+  const report=signedReport(pair,scope);
+  await assert.rejects(setup.createBusinessMandate(db,reviewer,{...prove(pair),report}));
+  await assert.rejects(review.submitBusinessReview(db,reviewer,report));
+  assert.equal(await review.payerReview(db,buyer.subject),undefined);
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
+  assert.equal((await review.businessReview(db,reviewer)).state,'payer');
+});
+
 withPilot('a key can be registered on an unpaid legacy window without opening, extending or approving it',
   async({make,pay,pin,legacy,setup,db,state,view,review})=>{
   await make();
