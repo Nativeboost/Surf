@@ -179,7 +179,7 @@ export function BusinessReview() {
         } else await post(path,report);
         await read();
       }}/>}
-    {setup?.awaitingBinding && <p role="status">Подпись по плательщику сохранена. Оператору нужно привязать публичный мандат к серверу. До привязки выпуск закрыт.</p>}
+    {setup?.awaitingBinding && <p role="status">Мандат сохранён. Оператору нужно привязать тот же публичный ключ к серверу. До привязки выпуск закрыт.</p>}
     {setup?.enrollmentOwner && !setup.proposal && <details open={!!setup.invoice}>
       <summary>Зарегистрировать ключ проверяющего до оплаты</summary>
       <ReviewerEnrollment owner={setup.enrollmentOwner} onEnrolled={()=>{void read();}} />
