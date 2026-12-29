@@ -200,13 +200,19 @@ function checkoutFixture() {
   const actor={...reviewer};
   const modules={'@strapi/utils':utils,'./business-invoice':invoices,
     './issuers/paid-key':binding,'./manual-aml-evidence':evidence,'./paid-card-policy':policy,
-    './receiving-wallet':{receivingConfig:async()=>clock},
+    './receiving-wallet':{receivingConfig:async()=>clock,
+      walletStatus:async()=>({configured:true,verified:true,feeLimit:100,treasury:clock.treasury})},
     './customer-ledger':{assertLedgerReady:async()=>true},
     '../customer/pilot-mail':{cardMailReady:async()=>true},
     './top-up-settings':{listTopUpTariffs:async()=>[{purpose:'apple_google_top_up_v1',retailBps:350}]},
     './issuers/izipay':{izipayPaidCard:()=>({businessOffer:async()=>state.quote})},
     './nile':{addressHex:address=>(address===clock.treasury?'2':'3').repeat(40)},
-    './tron-mainnet':{checkMainnetReader:async()=>{},transferHistory:async(address,at)=>{
+    './tron-mainnet':{checkMainnetReader:async()=>{},request:async(path,body)=>{
+      state.resourceReads=(state.resourceReads??0)+1;
+      state.resourcePath=path;
+      state.resourceBody=body;
+      return state.resources ?? {address:body.address,balance:100};
+    },transferHistory:async(address,at)=>{
       state.checks++;assert.match(address,/^fixture-1\d$/);assert.equal(at,0);
       return {overflow:false,ids:new Set(state.history[address])};
     },mainnetTransfers:async address=>{
@@ -233,6 +239,7 @@ function checkoutFixture() {
     './scorechain':{scorechainPolicy:()=>({state:'off'})}};
   const review=modules['./manual-aml']=load('manual-aml',modules);
   const deposit=load('live-deposit',modules);
+  modules['./business-collection-status']=load('business-collection-status',modules);
   const setup=load('business-review-setup',{...modules,'./live-deposit':deposit});
   const db=app(actor);
   const query=db.db.query;
@@ -290,7 +297,18 @@ function checkoutFixture() {
     state.transfer={id:row.id.toString(16).padStart(64,'a'),index:3,units:5000000n,from:'1'.repeat(40),at:Date.now()};
     await deposit.checkLiveDeposit(db,{...row});
   };
-  return {db,actor,review,buyer,deposit,setup,terms,clock,offer,state,make,pay,view,expire,observe};
+  const pin=async(pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'}))=>{
+    const grant=await setup.createBusinessMandate(db,reviewer,prove(pair));
+    env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
+    return {pair,grant};
+  };
+  // Restore the precise legacy state of an invoice opened before enrollment
+  // became mandatory. Never remove a real grant or change a signed decision.
+  const legacy=async()=>{
+    delete env.SURF_BUSINESS_AML_MANDATE;
+    await db.store().set({key:'pilot-enrollment-v1-'+buyer.subject,value:null});
+  };
+  return {db,actor,review,buyer,deposit,setup,terms,clock,offer,state,make,pay,view,expire,observe,pin,legacy};
 }
 
 function withPilot(title,run){
@@ -314,7 +332,7 @@ function signedReport(pair,scope,decision='pass',assessment='d',at=Date.now()){
 }
 
 withPilot('only the exact staffed reservation and fresh issuer terms allow the customer to open payment',
-  async({db,actor,review,buyer,deposit,setup,terms,clock,offer,state,make,pay,view})=>{
+  async({db,actor,review,buyer,deposit,setup,terms,clock,offer,state,make,pay,view,pin})=>{
   assert.equal((await setup.reviewSetup(db,admin)).canReserve,true);
   assert.equal((await setup.reviewSetup(db,reviewer)).canReserve,undefined);
   await assert.rejects(make(reviewer));
@@ -338,6 +356,12 @@ withPilot('only the exact staffed reservation and fresh issuer terms allow the c
   assert.equal(stored.addressIndex,10);
   assert.equal(stored.destinationHash,invoices.digest('fixture-10'));
   assert.ok(!JSON.stringify(stored).includes('fixture-10'));
+  assert.equal((await setup.reviewSetup(db,admin)).canOpen,undefined);
+  assert.equal((await setup.reviewSetup(db,reviewer)).enrollmentOwner,owner);
+  assert.equal(await deposit.businessPilotPrice(db,buyer),null);
+  await assert.rejects(pay());
+  await assert.rejects(make(admin,{...terms,reference:summary.reference}));
+  const {grant}=await pin();
   const operator=await setup.reviewSetup(db,admin);
   assert.equal(operator.issuerTopUpBps,200);
   assert.equal(operator.canOpen,true);
@@ -371,7 +395,9 @@ withPilot('only the exact staffed reservation and fresh issuer terms allow the c
   env.SURF_BUSINESS_AML_MANDATE='{';
   await assert.rejects(pay());
   delete env.SURF_BUSINESS_AML_MANDATE;
+  await assert.rejects(pay());
   assert.equal(state.row,undefined);
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
   assert.equal(await deposit.businessPilotPrice(db,buyer),5);
   state.allowLease=false;
   assert.deepEqual(await pay(),{reference:summary.reference});
@@ -408,8 +434,9 @@ withPilot('only the exact staffed reservation and fresh issuer terms allow the c
 });
 
 withPilot('returning after expiry opens one new held invoice and keeps the old address private',
-  async({make,pay,expire,view,deposit,db,buyer,state,observe,setup})=>{
+  async({make,pay,expire,view,deposit,db,buyer,state,observe,setup,review,pin})=>{
   await make();
+  await pin();
   const first=await pay();
   state.row.expiresAt=new Date(Date.now()-60_000);
   state.row.openedAt=new Date(+state.row.expiresAt-30*60_000);
@@ -444,12 +471,14 @@ withPilot('returning after expiry opens one new held invoice and keeps the old a
   assert.equal(state.claim.orderReference,current.reference);
   assert.equal(state.row.amlStatus,'pending');
   assert.equal(state.row.issuerState,'not_requested');
-  assert.equal((await setup.reviewSetup(db,reviewer)).intake.facts.stage,'payer');
+  assert.equal((await deposit.businessPilotPrice(db,buyer)),null);
+  assert.equal((await review.businessReview(db,reviewer)).facts.stage,'payer');
 });
 
 withPilot('operator renewal leaves the window closed and a late receipt blocks the replacement',
-  async({make,pay,terms,expire,view,db,state,observe,setup,review,offer})=>{
+  async({make,pay,terms,expire,view,db,state,observe,setup,review,offer,pin})=>{
   const {reference}=await make();
+  await pin();
   const request={...terms,renew:reference};
   await pay();
   await assert.rejects(make(admin,request));
@@ -502,8 +531,9 @@ withPilot('operator renewal leaves the window closed and a late receipt blocks t
 });
 
 withPilot('renewal rejects the settlement grace period, nonempty history, claims and any review or signed evidence',
-  async({make,pay,terms,expire,buyer,state,db,clock})=>{
+  async({make,pay,terms,expire,buyer,state,db,clock,pin})=>{
   await make();
+  await pin();
   await pay();
   const old=await expire();
   const blocked=async()=>{
@@ -560,9 +590,135 @@ withPilot('a previous enrollment, hold, or missing Worker binding cannot silentl
   assert.equal(state.row,undefined);
 });
 
-withPilot('a flagged sender cannot enter the normal review or settlement queue',
-  async({make,pay,state,observe,view,db,setup})=>{
+withPilot('a missing binding during address preparation defers the opening and keeps an existing receipt locked',
+  async({make,pay,pin,setup,db,state,view,review,deposit,buyer,observe})=>{
   await make();
+  const {grant,pair}=await pin();
+  state.allowLease=false;
+  await pay();
+  state.allowLease=true;
+  delete env.SURF_BUSINESS_AML_MANDATE;
+  await deposit.checkLiveDeposit(db,{...state.row});
+  assert.equal(state.row.paymentState,'allocating');
+  assert.equal((await view()).address,null);
+  assert.equal((await setup.reviewSetup(db,reviewer)).awaitingBinding,true);
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
+  state.row.nextCheckAt=new Date(0);
+  await deposit.checkLiveDeposit(db,{...state.row});
+  assert.equal((await view()).state,'awaiting');
+  await observe();
+  const {scope}=await review.businessReview(db,reviewer);
+  delete env.SURF_BUSINESS_AML_MANDATE;
+  const offline=await setup.reviewSetup(db,reviewer);
+  assert.equal(offline.awaitingBinding,true);
+  assert.equal(offline.intake,undefined);
+  const report=signedReport(pair,scope);
+  await assert.rejects(setup.createBusinessMandate(db,reviewer,{...prove(pair),report}));
+  await assert.rejects(review.submitBusinessReview(db,reviewer,report));
+  assert.equal(await review.payerReview(db,buyer.subject),undefined);
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
+  assert.equal((await review.businessReview(db,reviewer)).state,'payer');
+});
+
+withPilot('a key can be registered on an unpaid legacy window without opening, extending or approving it',
+  async({make,pay,pin,legacy,setup,db,state,view,review})=>{
+  await make();
+  await pin();
+  await pay();
+  await legacy();
+  const before=structuredClone(state.row);
+  assert.equal((await view()).address,null);
+  const registration=await setup.reviewSetup(db,reviewer);
+  assert.equal(registration.enrollmentOwner,owner);
+  assert.equal(registration.intake,undefined);
+  state.claim={orderReference:before.reference};
+  await assert.rejects(setup.createBusinessMandate(db,reviewer,prove()));
+  state.claim=null;
+  const {grant}=await pin();
+  assert.equal((await review.businessReview(db,reviewer)).state,'awaiting_transfer');
+  assert.equal((await view()).qr,'testQR-fixture-10');
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify({...grant,...prove()});
+  assert.equal((await view()).address,null);
+  assert.equal((await setup.reviewSetup(db,admin)).checks.enrolled,false);
+  assert.deepEqual(state.row,before);
+});
+
+withPilot('a pre-bound reviewer can handle a renewed Business receipt only after two verified reports',
+  async({db,buyer,state,make,pay,pin,legacy,view,review,deposit,setup,expire,observe,terms,actor})=>{
+  await make();
+  await pin();
+  await pay();
+  await legacy();
+  const previous=await expire();
+  const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  assert.equal((await setup.reviewSetup(db,reviewer)).enrollmentOwner,owner);
+  const grant=await setup.createBusinessMandate(db,reviewer,prove(pair));
+  const quote=()=>deposit.businessPilotPrice(db,buyer);
+  assert.equal(await quote(),null);
+  await assert.rejects(pay());
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify({...grant,...prove()});
+  assert.equal(await quote(),null);
+  await assert.rejects(pay());
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
+  assert.equal(await quote(),5);
+  const next=await make(admin,{...terms,renew:previous.reference});
+  assert.notEqual(next.reference,previous.reference);
+  assert.equal(state.rows.length,1);
+  assert.equal((await setup.reviewSetup(db,admin)).quoteReady,true);
+  assert.equal((await review.businessReview(db,reviewer)).state,'awaiting_transfer');
+  actor.roles=[];
+  assert.equal(await quote(),null);
+  actor.roles=reviewer.roles;
+  state.history[previous.address]=['late'];
+  await assert.rejects(pay());
+  state.history={};
+  assert.equal((await pay()).reference,next.reference);
+  assert.equal((await view()).qr,'testQR-fixture-11');
+  const inspect=()=>review.businessReview(db,reviewer);
+  const submit=report=>review.submitBusinessReview(db,reviewer,report);
+  assert.equal((await inspect()).facts,undefined);
+  await observe();
+  const payer=await inspect();
+  assert.equal(payer.state,'payer');
+  await assert.rejects(submit(signedReport(pair,payer.scope,'pass','d',state.transfer.at-1)));
+  await submit(signedReport(pair,payer.scope));
+  assert.equal(evidence.manualCleared(state.row),false);
+  const transfer=await inspect();
+  assert.equal(transfer.state,'transfer');
+  assert.equal(transfer.facts.reference,next.reference);
+  assert.equal(transfer.facts.txId,state.transfer.id);
+  await submit(signedReport(pair,transfer.scope,'pass','e'));
+  assert.equal(evidence.manualCleared(state.row),true);
+  assert.equal(state.row.issuerState,'not_requested');
+  assert.equal(previous.paymentState,'expired');
+});
+
+withPilot('the reserving operator gets only a read-only TRX status for the current destination',
+  async({db,make,setup,state,clock})=>{
+  await make();
+  const check=async(actor=admin)=>(await setup.reviewSetup(db,actor)).collection;
+  assert.equal(await check(reviewer),undefined);
+  assert.equal(await check({...admin,id:3}),undefined);
+  assert.equal(state.resourceReads,undefined);
+  assert.equal(await check(),'funded');
+  assert.equal(state.resourcePath,'walletsolidity/getaccount');
+  assert.deepEqual(state.resourceBody,{address:'fixture-10',visible:true});
+  state.resources={};
+  assert.equal(await check(),'inactive');
+  state.resources={address:'fixture-10',balance:99};
+  assert.equal(await check(),'low');
+  state.resources={address:'fixture-11',balance:101};
+  assert.equal(await check(),'unknown');
+  clock.xpub='wrong';
+  assert.equal(await check(),'unknown');
+  assert.equal(state.resourceReads,4);
+  assert.equal(state.rows.length,0);
+});
+
+withPilot('a flagged sender cannot enter the normal review or settlement queue',
+  async({make,pay,state,observe,view,db,setup,pin})=>{
+  await make();
+  await pin();
   await pay();
   state.senderStatus='flagged';
   await observe();
@@ -577,9 +733,11 @@ withPilot('a flagged sender cannot enter the normal review or settlement queue',
 });
 
 withPilot('a signed hold after receipt is final even after binding the reviewer key',
-  async({make,pay,observe,review,db,setup,state})=>{
+  async({make,pay,observe,review,db,setup,state,pin,legacy})=>{
   await make();
+  await pin();
   await pay();
+  await legacy();
   await observe();
   const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const proof=prove(pair);
@@ -597,8 +755,9 @@ withPilot('a signed hold after receipt is final even after binding the reviewer 
 });
 
 withPilot('the confirmed held deposit needs a signed payer decision, pinned key and separate signed transfer',
-  async({make,db,review,setup,terms,state,view,observe})=>{
+  async({make,db,review,setup,terms,state,view,observe,pin,legacy})=>{
   const {reference}=await make();
+  await pin();
   const open=()=>make(admin,{...terms,reference});
   assert.deepEqual(await open(),{reference});
   assert.deepEqual(await open(),{reference});
@@ -609,6 +768,7 @@ withPilot('the confirmed held deposit needs a signed payer decision, pinned key 
   assert.equal(operator.payment.qrReady,true);
   assert.equal(operator.payment.state,'awaiting');
   assert.doesNotMatch(JSON.stringify(operator),/fixture-10|testQR/);
+  await legacy();
   const waiting=await setup.reviewSetup(db,reviewer);
   assert.equal(waiting.canOpen,undefined);
   assert.equal(waiting.intake,undefined);

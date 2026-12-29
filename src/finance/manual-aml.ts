@@ -9,7 +9,7 @@ import { receivingConfig } from './receiving-wallet';
 import { mainnetTransfers } from './tron-mainnet';
 import { addressHex } from './nile';
 import { admissionFacts, authentic, belongs, mandate, manualCleared, manualProvider,
-  pilotScope, reservedIntake, reviewDay, scopeOf, transferFacts, validAdmission, type Mandate, type Report } from './manual-aml-evidence';
+  pilotScope, readMandate, reservedIntake, reviewDay, scopeOf, transferFacts, validAdmission, type Mandate, type Report } from './manual-aml-evidence';
 
 const uid = 'api::live-deposit.live-deposit';
 // Store the decision in an owner-specific, write-once slot. A hold survives
@@ -117,16 +117,25 @@ export async function existingBusinessOrder(app: Core.Strapi, c: Pick<Buyer,'sub
     rows.find(row=>row.reference===invoice.reference) ?? null;
 }
 
-// This only permits receiving the exact operator-reserved 5 USDT on hold.
-// No unbound or rejected decision can be retried through this path.
+// The public key registered in Strapi must independently match the Worker.
+// A key proof identifies the reviewer. It is never a screening decision.
+export async function reservedReviewer(app:Core.Strapi,buyer:Buyer) {
+  const config=mandate();
+  if (buyer.subject!=='surf-account-6' || config?.pilot!==pilotScope ||
+      config.subject!==buyer.subject || config.email!==buyer.email || !manualMode()) return false;
+  const registered=readMandate(await cases(app).get({key:'pilot-enrollment-v1-'+buyer.subject}));
+  return registered?.pilot===pilotScope && registered.owner===config.owner &&
+    registered.reviewer===config.reviewer && registered.key.equals(config.key) && await assignedReviewer(app,config);
+}
+
+// Only the operator-reserved 5 USDT may wait for both reports after receipt.
 export async function heldCheckout(app:Core.Strapi,buyer:Buyer,treasury:string) {
   if (buyer.subject!=='surf-account-6' || app.db.dialect.client!=='postgres' ||
       !businessKeyStatus().businessKeyBound || !paidKeyAllows('apple-google-pay',buyer.subject,buyer.email) ||
-      !manualMode() || process.env.SURF_BUSINESS_AML_MANDATE!==undefined) return false;
+      !await reservedReviewer(app,buyer)) return false;
   const invoice=await reservedInvoice(app);
   return !!invoice && invoice.owner===buyerDigest(buyer) && invoice.treasuryHash===digest(treasury) &&
-    !await payerReview(app,buyer.subject) && !await cases(app).get({key:'pilot-enrollment-v1-'+buyer.subject}) &&
-    await assignedReviewer(app,{...buyer,reviewer:2});
+    !await payerReview(app,buyer.subject);
 }
 
 // Match the reserved address and the exact pinned identity again on disclosure
@@ -157,6 +166,18 @@ export async function reviewableReceipt(app:Core.Strapi,row:Order) {
     at<=Date.now() && at+reviewDay>=Date.now() &&
     !!await app.db.query(transferClaims).findOne({where:{orderReference:row.reference,
       orderSlot:row.reference+':deposit',transferKey:transferKey(row.txId,row.transferIndex)}});
+}
+
+// Legacy checkouts may already have an unpaid window. Permit public key
+// registration only, without changing that row, its clock, or its decisions.
+export async function pendingReservation(app:Core.Strapi,row:Order) {
+  if (!await heldOrder(app,row) || row.amlStatus!=='required' ||
+      Object.keys(row.amlDetails.manual).length!==1 || Object.keys(row.amlDetails).length!==1 ||
+      row.txId!=null || row.receivedAt!=null || row.receivedUnits!=null || row.sweepState!=null ||
+      row.transferIndex!=null || row.paidAt!=null || row.refundTxId!=null || row.refundedAt!=null ||
+      !((['allocating','awaiting'].includes(row.paymentState) && row.openOrderKey===row.customerRef) ||
+         unpaidReservation(row))) return false;
+  return !await app.db.query(transferClaims).findOne({where:{orderReference:row.reference}});
 }
 
 // A customer can queue one case. This slot is separate from both signed
@@ -240,11 +261,15 @@ async function inspect(app: Core.Strapi, c: Mandate) {
   let row = await existingBusinessOrder(app,c);
   const r = await payerReview(app,c.subject);
   if (!row) {
+    if (!r && c.pilot===pilotScope && await reservedInvoice(app))
+      return {state:await heldCheckout(app,c,cfg.treasury) ? 'awaiting_transfer' : 'hold'} as const;
     if (!r) return {state:'payer', facts:admissionFacts(c,cfg.treasury)} as const;
     return {state:eligible(c,cfg.treasury,r) ? 'payer_verified' : 'hold'} as const;
   }
   if (row.amlDetails?.manual?.intake===reservedIntake && !row.amlDetails.manual.admission) {
-    if (c.pilot!==pilotScope || !await reviewableReceipt(app,row)) return {state:'hold'} as const;
+    if (!await reservedReviewer(app,c)) return {state:'hold'} as const;
+    if (!r && await pendingReservation(app,row)) return {state:'awaiting_transfer'} as const;
+    if (!await reviewableReceipt(app,row)) return {state:'hold'} as const;
     if (!r) return {state:'payer',facts:admissionFacts(c,cfg.treasury)} as const;
     // Keep the receipt pending until both genuine signatures can be committed together.
     row={...row,amlDetails:{manual:{intake:reservedIntake,admission:r}}};
