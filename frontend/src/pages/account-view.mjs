@@ -1096,6 +1096,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       (opening.slug==='apple-google-pay'?'Business':'Flex+')+' · '+currency(opening.cents)+' USDT · TRON TRC-20'),
       h('div',{className:H.loadingPanel,role:'status'},
         h('span',{className:H.loadingSkeleton,'aria-hidden':true}),h('p',null,'Checking your order and preparing your payment address…')));
+    if (!account && error) return h(Shell,null,header('Get a new card'),
+      h('section',{className:C.methodCard},
+        h('p',{role:'alert'},'Could not load your card prices.'),
+        act('Retry',retry,C.payAction,portfolio?.isFetching)));
     const owned = account?.cards.length ? cardList(account.cards,true) : null;
     const invitation = account?.liveOnly && account.paidBusinessPriceUsd == null ? account.businessInvitation : null;
     const catalog = account?.catalog.map(product => {
