@@ -622,12 +622,21 @@ def check_mobile_dock(page):
     dismiss.click()
     expect(dismiss).to_have_count(0)
     menu.click()
-    panel.get_by_role('link', name='Settings').click()
+    panel.get_by_role('link', name='Settings', exact=True).click()
     offer = page.get_by_role('checkbox', name='Show the new card offer on mobile Home')
     expect(offer).not_to_be_checked()
     offer.check()
+    privacy = page.get_by_role('checkbox', name='Hide balances by default')
+    privacy.check()
     dock.get_by_role('link', name='Home').click()
     expect(dismiss).to_be_visible()
+    expect(balance).to_contain_text('••••••')
+    balance.get_by_role('button', name='Show balances').click()
+    expect(balance).to_contain_text('0.00')
+    menu.click()
+    panel.get_by_role('link', name='Settings', exact=True).click()
+    expect(privacy).to_be_checked()
+    privacy.uncheck()
     menu.click()
     panel.get_by_role('link', name='Support').click()
     expect(page.get_by_role('heading', name='Support', exact=True).first).to_be_visible()
@@ -802,9 +811,14 @@ def check(browser, width, height):
                     return reply(dict(cardReference=live_ref, customerCents=gross, feeCents=fee, creditCents=gross-fee))
             if action == 'live-tron' and paid_checkout:
                 assert data['slug'] == 'virtual-card' and data['quantity'] == 1 and data['quotedCents'] == 4900
+                assert re.fullmatch(r'[a-f0-9]{32}',data['nonce'])
                 return reply(dict(reference=live_ref))
             if action == 'view' and paid_order_state and data.get('reference') == live_ref:
-                return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', totalCents=4900, state=paid_order_state, address=None))
+                awaiting = paid_order_state == 'awaiting'
+                return reply(dict(invoice, reference=live_ref, mode='tron_mainnet', totalCents=4900,
+                                  productSlug='virtual-card', network='TRON', asset='USDT', state=paid_order_state,
+                                  expiresAt=business_expiry, address=business_address if awaiting else None,
+                                  qr=business_qr if awaiting else None))
             if action == 'card-balance' and issued_card:
                 assert data in ({'reference': live_ref}, {'reference': live_ref, 'refresh': True})
                 return reply(dict(state='current', balanceCents=card_balance, pendingCents=0, status='active',
@@ -1187,6 +1201,14 @@ def check(browser, width, height):
             expect(plan.locator('li')).to_have_count(7)
             expect(plan.locator('li > svg')).to_have_count(7)
             expect(plan).to_have_css('border-top-color', 'rgb(229, 232, 237)')
+        for button in plans.all():
+            expect(button).to_be_enabled()
+            initial = button.evaluate('el => getComputedStyle(el).backgroundColor')
+            button.hover()
+            expect(button).not_to_have_css('background-color', initial)
+            expect(button).not_to_have_css('box-shadow', 'none')
+            page.mouse.move(0, 0)
+            expect(button).to_have_css('background-color', initial)
         business.hover()
         expect(business).to_have_css('border-top-color', 'rgb(199, 192, 245)')
         page.mouse.move(0, 0)
@@ -1552,7 +1574,25 @@ def check(browser, width, height):
             expect(methods.get_by_role('button')).to_contain_text('49.90 USDT')
         if business_offer == 'ready':
             expect(proceed_business).to_be_enabled()
+            # A double click must open one invoice. On mobile the response is
+            # lost, so the existing order has to be recovered from the portfolio.
+            assert not address_attempts
+            proceed_business.evaluate('el => { el.click(); el.click() }')
+            invoice_url = origin + '/dashboard/cards?invoice=' + business_ref
+            expect(page).to_have_url(invoice_url)
+            expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
+            expect(page.get_by_text(business_address,exact=True)).to_be_visible()
+            expect(methods).to_have_count(0)
+            assert len(address_attempts) == 1
+            business_offer = 'resume'
+            page.goto(origin + '/dashboard/cards')
             proceed_business.click()
+            expect(page).to_have_url(invoice_url)
+            expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
+            assert len(address_attempts) == 1
+            # Existing checkout bookmarks remain usable and never auto-submit.
+            business_offer = 'ready'
+            page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
             expect(methods.get_by_role('button')).to_have_count(1)
             expect(methods.get_by_role('button')).to_have_text('Pay 5.00 USDT')
             expect(methods).to_contain_text('Surf holds your transfer until review is complete. Refunds are not automatic.')
@@ -1560,6 +1600,8 @@ def check(browser, width, height):
             page.goto(origin + '/dashboard/cards?buy=virtual-card&quantity=1')
             expect(methods.get_by_role('button')).to_have_count(1)
             expect(methods.get_by_role('button')).to_contain_text('49.90 USDT')
+            assert len(address_attempts) == 1
+            address_attempts.clear()
         elif business_offer not in ('pending', 'older'):
             page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
             if business_offer == 'delisted':
@@ -1831,7 +1873,9 @@ def check(browser, width, height):
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
     business_offer = None
     paid_checkout = True
-    paid_order_state = 'aml_pending'
+    paid_order_state = 'awaiting'
+    business_expiry = (datetime.now(timezone.utc)+timedelta(minutes=30)).isoformat()
+    before = calls.count('live-tron')
     page.goto(origin + '/dashboard/cards')
     if width < 768:
         page.get_by_role('radio', name=re.compile('Flex\\+')).check()
@@ -1841,8 +1885,13 @@ def check(browser, width, height):
         flex = page.locator('article').filter(has=page.get_by_role('heading', name='Flex+', exact=True))
         expect(flex.get_by_role('button', name='Increase quantity')).to_have_count(0)
         flex.get_by_role('button', name='Get a card', exact=True).click()
-    expect(page).to_have_url(origin + '/dashboard/cards?buy=virtual-card&quantity=1')
-    page.get_by_role('button', name=re.compile('USDT.*TRON mainnet')).click()
+    expect(page).to_have_url(origin + '/dashboard/cards?invoice=' + live_ref)
+    expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
+    expect(page.get_by_text(business_address, exact=True)).to_be_visible()
+    assert calls.count('live-tron') == before + 1
+    paid_order_state = 'aml_pending'
+    page.reload()
+    expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
     expect(page.get_by_text('Transfer received · Verifying payment')).to_be_visible()
     for state, message in (
         ('treasury_pending','Payment verified · Waiting for settlement'),

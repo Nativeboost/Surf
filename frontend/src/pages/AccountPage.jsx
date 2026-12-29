@@ -7,7 +7,7 @@ import { useStore } from 'react-redux'
 import FirstCardPanel from '../components/FirstCardPanel.jsx'
 import Shell from '../components/DashboardLayout.jsx'
 import Icon from '../components/Icon.jsx'
-import { useCardOffer } from './useCardOffer.js'
+import { useBalancePrivacy, useCardOffer } from './useCardOffer.js'
 import { useAuth } from '../auth/useAuth.js'
 import { cardOptions } from '../cardPlans.js'
 import HomeTabs from '../account/HomeTabs.jsx'
@@ -26,6 +26,7 @@ const bindings = { CardArtwork, React, Shell, Icon, H, F, C, Catalog, HomeTabs, 
 export default function AccountPage({ page }) {
   const { user } = useAuth()
   const [showCardOffer, setShowCardOffer] = useCardOffer(user.id)
+  const [hideBalancesByDefault] = useBalancePrivacy(user.id)
   const store = useStore()
   const navigate = useNavigate()
   const location = useLocation()
@@ -63,7 +64,8 @@ export default function AccountPage({ page }) {
   }
 
   return <>
-    <AccountView key={location.pathname + location.search} page={page} {...bindings} warmHistory={warmHistory}
+    <AccountView key={user.id + location.pathname + location.search} page={page} {...bindings} warmHistory={warmHistory}
+      hideBalancesByDefault={hideBalancesByDefault}
       showCardOffer={showCardOffer} dismissCardOffer={() => setShowCardOffer(false)}
       navigate={navigate} portfolio={portfolio} onAccountChanged={changed} />
     {(!location.search || location.search === '?tour=1') && !portfolio.isError && portfolio.currentData &&

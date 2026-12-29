@@ -15,13 +15,13 @@ function invoiceStatus(state) {
   return messages[state] ?? 'Checking order status';
 }
 
-function businessOrders(account, cents) {
-  return account?.livePurchases?.filter(p => p.productSlug === 'apple-google-pay' && p.purpose === 'issue' &&
+function issueOrders(account, cents, slug = 'apple-google-pay') {
+  return account?.livePurchases?.filter(p => p.productSlug === slug && p.purpose === 'issue' &&
     p.totalCents === cents && /^live-[0-9a-f]{32}$/.test(p.reference)) ?? [];
 }
 
-function openBusinessOrders(account, cents) {
-  return businessOrders(account,cents).filter(p =>
+function openIssueOrders(account, cents, slug) {
+  return issueOrders(account,cents,slug).filter(p =>
     ['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending',
       'issuing','issuer_review','issuer_failed','review','payment_received','issued'].includes(p.state));
 }
@@ -229,7 +229,7 @@ function IssuedCard({React, card, title, api, styles, artwork, hidden, fundingLi
     message && h('p',{role:'alert'},message));
 }
 
-export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory, FirstCardPanel, HomeTabs, cardOptions = [], showCardOffer = true, dismissCardOffer, warmHistory, CardArtwork, readOnlyFunding = false }) {
+export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Catalog, Networks, useIdentity, useLocation, page, portfolio, Link, navigate, onAccountChanged, FundingHistory, FirstCardPanel, HomeTabs, cardOptions = [], showCardOffer = true, hideBalancesByDefault = false, dismissCardOffer, warmHistory, CardArtwork, readOnlyFunding = false }) {
   const h = React.createElement;
   // The legacy Worker embeds this module as text. Pass the storefront plans through bindings.
   // Issued cards and older invoices may have only the original product name.
@@ -269,6 +269,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   const mounted = React.useRef(false);
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [invoice, setInvoice] = React.useState(null);
+  const [opening, setOpening] = React.useState(null);
   const [invoiceCheckedAt, setInvoiceCheckedAt] = React.useState(0);
   const refreshInvoice = React.useRef(null);
   const [actionError, setError] = React.useState('');
@@ -397,16 +398,16 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       result = await api(action,{...body,nonce});
     } catch (e) {
       if (!mounted.current || (e.status && e.status < 500 && e.status !== 422)) throw e;
-      if (action === 'live-tron' && body.slug === 'apple-google-pay' && body.quantity === 1) {
+      if (action === 'live-tron' && ['apple-google-pay','virtual-card'].includes(body.slug) && body.quantity === 1) {
         // A previous attempt may have reserved an address even if this retry
         // was rejected. Only the authenticated invoice view supplies the QR.
         const snapshot = managed ? await portfolio.refetch() : {data:await api('portfolio')};
         if (!mounted.current || snapshot.isError || !snapshot.data) throw e;
         if (!managed) setAccount(snapshot.data);
-        const matches = openBusinessOrders(snapshot.data,body.quotedCents);
+        const matches = openIssueOrders(snapshot.data,body.quotedCents,body.slug);
         if (matches.length > 1) throw new Error('Open your existing payment in Cards.');
         if (!matches.length) {
-          if (e.status === 422 && snapshot.data.liveOnly && snapshot.data.paidBusinessPriceUsd == null &&
+          if (body.slug === 'apple-google-pay' && e.status === 422 && snapshot.data.liveOnly && snapshot.data.paidBusinessPriceUsd == null &&
               snapshot.data.businessInvitation?.priceUsd === body.quotedCents / 100) {
             setAddressUnavailable(true);
             return null;
@@ -430,7 +431,9 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
   }
   const act = (text, fn, cls = H.quickBtn, disabled = false) => h('button',{type:'button',className:cls,disabled:busy || disabled,onClick:()=>run(fn)},text);
   const clsBtn = C.cardOption__btn+' '+C['cardOption__btn--purple'];
-  const header = (title, sub, beforeTitle) => h('header',{className:C.header},beforeTitle,h('h1',{className:C.title},title),sub && h('p',{className:C.subtitle},sub));
+  const header = (title, sub, beforeTitle) => h('header',{className:C.header},beforeTitle,
+    h('h1',{className:C.title},title,hideBalancesByDefault && funding && !query.has('live-fund') && account.cards.length > 0 && balanceToggle()),
+    sub && h('p',{className:C.subtitle},sub));
   const area = (title,...nodes) => h('section',{className:C.methodCard},h('h2',{className:C.methodCard__title},title),...nodes);
   const row = (label,value) => h('div',{className:C.invoiceMeta},h('span',null,label),h('strong',null,value));
   const summary = (card, sub, valueLabel, value, note, footer) => h('aside',{className:C.summaryCard},
@@ -455,7 +458,13 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     }
   }, [invoice?.state,invoiceId,page,navigate]);
   const mobile = React.useSyncExternalStore(subscribeMobile, () => mobileQuery().matches, () => false);
-  const [hiddenAmounts, setHiddenAmounts] = React.useState(false);
+  const [hiddenAmounts, setHiddenAmounts] = React.useState(hideBalancesByDefault);
+  React.useEffect(() => { setHiddenAmounts(hideBalancesByDefault); }, [hideBalancesByDefault]);
+  function balanceToggle() {
+    const label = hiddenAmounts ? 'Show balances' : 'Hide balances';
+    return h('button',{type:'button',className:H.eye,'aria-label':label,title:label,
+      'aria-pressed':hiddenAmounts,onClick:()=>setHiddenAmounts(hidden=>!hidden)},h(Icon,{name:'eye',size:16}));
+  }
   const [carouselIndex, setCarouselIndex] = React.useState(0);
   const [hoverCard, setHoverCard] = React.useState(null);
   const [openCard, setOpenCard] = React.useState(undefined);
@@ -557,7 +566,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           expanded ? cardDetails(card) : !catalog && hoverCard===key && requisites(card));
     }
     const group = (title, items) => items.length > 0 && h('div',{className:H.ownedGroup},
-      h('h2',{className:H.cardsPanel__title},title),
+      h('h2',{className:H.cardsPanel__title},title,catalog && hideBalancesByDefault && !account.liveCards?.length && items.includes(cards[0]) && balanceToggle()),
       h('div',{className:H.cardsList},items.map(renderRow)));
     return h('section',{id:'owned-cards',className:catalog?H.ownedCatalog:H.cardsPanel,'aria-label':'Your cards'},
       catalog ? group(account.liveCards?.length ? 'Active sandbox cards' : 'Active cards',cards.filter(card=>card.status!=='frozen')) : group(account.liveCards?.length ? 'Sandbox cards' : 'Cards',cards),
@@ -626,7 +635,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       artwork:CardArtwork && cardArt(card,C.issuedArt,{issued:true})});
   }
   function liveCards() {
-    return account?.liveCards?.length ? h('section',{className:H.cardsPanel,'aria-label':'My cards'},h('h2',{className:H.cardsPanel__title},'My cards'),
+    return account?.liveCards?.length ? h('section',{className:H.cardsPanel,'aria-label':'My cards'},
+      h('h2',{className:H.cardsPanel__title},'My cards',hideBalancesByDefault && (page==='cards' || !account.cards.length) && balanceToggle()),
       account.liveCards.map(issuedCard)) : null;
   }
   function pendingOrderFunds() {
@@ -656,7 +666,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           : routeLink(shop,H.moreWays,h('div',null,h('strong',null,'More ways to pay'),h('p',null,'Get a new card for your next plan.'),h('b',null,'Get a card →')),h(Icon,{name:'card',size:32})),
         dismissCardOffer && h('button',{type:'button',className:H.dismissOffer,'aria-label':'Dismiss new card offer',onClick:dismissCardOffer},h(Icon,{name:'close',size:16}))),
       h('section',{className:H.balanceCard,'aria-label':account.liveCards?.length ? 'Sandbox balance' : 'Total Balance',hidden:!cards.length && Boolean(account.liveCards?.length)},
-        h('p',{className:H.balanceCard__label},account.liveCards?.length?'Sandbox balance':'Total Balance',mobile && h('button',{type:'button',className:H.eye,'aria-label':hiddenAmounts?'Show balances':'Hide balances','aria-pressed':hiddenAmounts,onClick:()=>setHiddenAmounts(!hiddenAmounts)},h(Icon,{name:'eye',size:16}))),h('p',{className:H.balanceCard__amount,'data-tour':'balance'},
+        h('p',{className:H.balanceCard__label},account.liveCards?.length?'Sandbox balance':'Total Balance',(mobile || hideBalancesByDefault) && balanceToggle()),
+        h('p',{className:H.balanceCard__amount,'data-tour':'balance'},
           hiddenAmounts ? '••••••' : h(React.Fragment,null,(mobile?'$':'')+balance.slice(0,-3),h('span',{className:H.balanceCents},balance.slice(-3))),
           !mobile && h('span',null,' USD')),
         h('p',{className:H.balanceCard__sub},(mobile?(firstCard?'USD · ':'USD · Across '):'')+cards.length+' '+(cards.length===1?'card':'cards')),
@@ -840,6 +851,46 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const timer = setInterval(() => { if (!document.hidden) checkPrices(); }, 60000);
     return () => clearInterval(timer);
   }, [checkPrices,page,buy,invoiceId,expiredBusiness,waitingForQuote]);
+  // Only the plan button starts a direct order. Visiting a URL, refreshing
+  // the portfolio or mounting a component never opens a payment window.
+  function openPlan(slug, price) {
+    return run(async()=>{
+      const business = slug === 'apple-google-pay';
+      const cents = Math.round(price * 100);
+      if ((!business && slug !== 'virtual-card') || !Number.isSafeInteger(cents) || cents<=0) return;
+      const route = location.href;
+      const fallback = shop+'?'+new URLSearchParams({buy:slug,quantity:'1'});
+      const priceFor = data => business ? data?.paidBusinessPriceUsd : data?.paidFlexPriceUsd;
+      setOpening({slug,cents});
+      try {
+        let current = account;
+        if (managed && (portfolio.isError || portfolio.isFetching ||
+            (priceFor(account)==null && !openIssueOrders(account,cents,slug).length))) {
+          const fresh = await portfolio.refetch();
+          if (!mounted.current || location.href !== route) return;
+          if (fresh.isError || !fresh.data) throw new Error('Could not check your order. Please try again.');
+          current = fresh.data;
+        }
+        const open = openIssueOrders(current,cents,slug);
+        if (open.length>1) throw new Error('Open your existing payment in Cards.');
+        if (open.length===1) return go(shop+'?invoice='+open[0].reference);
+        // A list price or invitation is never a quote. Only post the
+        // precise price shown on the plan the customer just selected.
+        if (!current.catalog.some(p=>p.slug===slug) || priceFor(current)!==price ||
+            (business && !current.liveOnly)) return go(fallback);
+        const last = issueOrders(current,cents,slug)[0];
+        const previous = last?.state==='expired' ? last.reference : undefined;
+        const saved = await submitOnce('live-tron',{slug,quantity:1,quotedCents:cents},previous);
+        if (!mounted.current || location.href !== route) return;
+        if (!saved) return go(fallback);
+        onAccountChanged?.();
+        go(shop+'?invoice='+saved.reference);
+      } finally {
+        if (mounted.current) setOpening(null);
+      }
+    });
+  }
+
   function checkout() {
     if (invoiceId && (!invoice || (invoice.mode === 'tron_mainnet' && invoice.reference !== invoiceId)))
       return h('p',{role:'status'},'Loading invoice…');
@@ -913,12 +964,12 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     // means the server still needs to check for an incoming transfer.
     const checking = !!portfolio?.isFetching;
     const refreshOffer = () => managed ? checkPrices() : retry();
-    const orders = openBusinessOrders(account,expiredBusiness ? 500 : displayCents)
+    const orders = openIssueOrders(account,expiredBusiness ? 500 : displayCents)
       .filter(order => order.reference !== invoiceId);
     const existing = orders.length === 1 && orders[0];
     const resume = orders.length > 1 ? link('View orders in Cards',shop,C.payAction) : existing &&
       link(existing.state === 'awaiting' ? 'Resume payment' : 'View order',shop+'?invoice='+existing.reference,C.payAction);
-    const latest = businessOrders(account,500)[0];
+    const latest = issueOrders(account,500)[0];
     const expired = account.liveOnly && (expiredBusiness || (businessPayment && displayCents === 500 && latest?.state === 'expired'));
     const checkStatus = () => act(checking || busy ? 'Checking…' : 'Check status',refreshOffer,C.payAction,checking);
     const renew = expired && !resume && latest?.state === 'expired' && account.paidBusinessPriceUsd === 5 &&
@@ -1028,7 +1079,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const businessTitle = active ? 'Your Business card is ready' :
       issued?.status === 'frozen' ? 'Your Business card is frozen' : 'Business card issued';
     return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},issuedBusiness ? businessTitle : invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
-      h('p',{className:C.subtitle},issuedBusiness ? 'Payment confirmed · 1 card issued' : businessInvoice || businessPayment ? 'Business · 1 card' : invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : 'Choose the asset and network you’ll pay with.'),
+      h('p',{className:C.subtitle},issuedBusiness ? 'Payment confirmed · 1 card issued' : businessInvoice || businessPayment ? 'Business · 1 card' : invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : 'Choose the asset and network you’ll pay with.',
+        hideBalancesByDefault && issuedBusiness && issued?.canReadBalance && balanceToggle()),
       h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!complete),' — ',step('03 Done',complete))),
       issuedBusiness ? h('div',{className:C.grid,'data-payment':true},body,issued && issuedCard(issued)) :
       h('div',{className:C.grid,'data-payment':businessInvoice || !invoice && (paid || pending) || undefined},mobile && body,summary(invoice ?? product,topupInvoice ? 'Card top-up' : units+(units===1?' card':' cards'),topupInvoice ? 'Payment amount' : live || (!invoice && (paid || pending)) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && (paid || pending) ? displayCents : total),
@@ -1040,6 +1092,14 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       h('p',null,'Your simulated balance is up to date. No funds were transferred.')));
   if (sandbox && page==='cards' && query.get('test')==='nile' && loc.hash) return h(Catalog);
   if (page==='cards' && !funding && !invoiceId && !buy) {
+    if (opening) return h(Shell,null,header('Payment invoice',
+      (opening.slug==='apple-google-pay'?'Business':'Flex+')+' · '+currency(opening.cents)+' USDT · TRON TRC-20'),
+      h('div',{className:H.loadingPanel,role:'status'},
+        h('span',{className:H.loadingSkeleton,'aria-hidden':true}),h('p',null,'Checking your order and preparing your payment address…')));
+    if (!account && error) return h(Shell,null,header('Get a new card'),
+      h('section',{className:C.methodCard},
+        h('p',{role:'alert'},'Could not load your card prices.'),
+        act('Retry',retry,C.payAction,portfolio?.isFetching)));
     const owned = account?.cards.length ? cardList(account.cards,true) : null;
     const invitation = account?.liveOnly && account.paidBusinessPriceUsd == null ? account.businessInvitation : null;
     const catalog = account?.catalog.map(product => {
@@ -1049,7 +1109,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       // Prices shown while setup is pending must never become checkout quotes.
       const display = pendingPrice(product);
       return {...product, priceUsd:price ?? display ?? null, singleCardOrder:true,
-        reviewOnly:price == null && display != null, liveUnavailable:price == null && display == null};
+        liveUnavailable:price == null && display == null};
     });
     // A temporarily delisted product may still have an invitation. It can
     // display the personal fee but has no checkout route or live quote.
@@ -1077,7 +1137,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           shop+'?invoice='+encodeURIComponent(p.reference),C.changeMethodBtn)))),
       !singlePilotCard && liveCards(),owned);
     if (singlePilotCard) return h(Shell,null,accountFooter);
-    return h(Catalog,{catalog,purchaseNotice:(mobile || invitation) && purchaseNotice,accountFooter});
+    return h(Catalog,{catalog,onCheckout:sandbox ? undefined : openPlan,
+      purchaseNotice:(mobile || invitation) && purchaseNotice,accountFooter});
   }
   let content = null;
   if (account) content = page==='cards' && (invoiceId||buy) ? checkout() : funding ? topup() : home();
