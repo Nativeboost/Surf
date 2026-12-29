@@ -1,5 +1,5 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice, saveInvoice } from './business-invoice';
-import { existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview, reservedOrders, unpaidReservation } from './manual-aml';
+import { existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview, reservedOrders, reservedReviewer, unpaidReservation } from './manual-aml';
 import { manualProvider, mandate, reservedIntake, validAdmission } from './manual-aml-evidence';
 import { cardMailReady } from '../customer/pilot-mail';
 import { relayLiveNotices } from './activation-receipt';
@@ -73,10 +73,13 @@ export async function renewableOrder(app:Core.Strapi,buyer:Buyer) {
 }
 
 async function businessCheckout(app: Core.Strapi, buyer: Buyer) {
-  if (buyer.subject==='surf-account-6' && process.env.SURF_BUSINESS_AML_MANDATE===undefined &&
-      await reservedInvoice(app)) {
+  if (buyer.subject==='surf-account-6' && await reservedInvoice(app)) {
     const wallet=await receivingConfig(app);
-    if (!wallet || !paidWebhookSecret() || !await heldCheckout(app,buyer,wallet.treasury)) return null;
+    if (!wallet || !paidWebhookSecret() || !await reservedReviewer(app,buyer)) return null;
+    // An existing decision, including a hold, must never switch to deferred review.
+    if (await payerReview(app,buyer.subject))
+      return await manualAdmission(app,buyer,wallet.treasury) ? issuanceConfig() : null;
+    if (!await heldCheckout(app,buyer,wallet.treasury)) return null;
     if (await existingBusinessOrder(app,buyer) && !await renewableOrder(app,buyer)) return null;
     return issuanceConfig();
   }
@@ -272,7 +275,7 @@ export async function createLiveDeposit(
   if (topup ? !load || load.creditCents !== input.creditCents : !issueQuote || issueQuote.totalCents !== input.quotedCents)
     throw new errors.ValidationError('Review the updated price.');
   await checkMainnetReader();
-  if (pinned && offer && process.env.SURF_BUSINESS_AML_MANDATE===undefined) {
+  if (pinned && offer) {
     const rows=await reservedOrders(app,buyer.subject);
     for (const past of rows) {
       if (unpaidReservation(past,true)) await verifyUnusedAddress(past.address);
@@ -323,9 +326,11 @@ export async function createLiveDeposit(
     const now = Date.now();
     // Freeze the obligation on both paid order types, independently of provider responses.
     const policy = scorechainPolicy();
-    const manual = business && !topup && process.env.SURF_BUSINESS_AML_MANDATE !== undefined;
-    const held = !!activate && !manual && pinned && await heldCheckout(app,buyer,destination) &&
+    if (activate && (!pinned || !await reservedReviewer(app,buyer)))
+      throw new errors.ValidationError('Business reviewer unavailable.');
+    const held = !!activate && await heldCheckout(app,buyer,destination) &&
       !await existingBusinessOrder(app,buyer) && !await alreadyIssued(app,buyer);
+    const manual = business && !topup && !held && process.env.SURF_BUSINESS_AML_MANDATE !== undefined;
     if (activate && !manual && !held) throw new errors.ValidationError('Business review unavailable.');
     const admission = manual ? await manualAdmission(app,buyer,destination) : null;
     if (business && !topup && !manual && app.db.dialect.client === 'postgres' &&
