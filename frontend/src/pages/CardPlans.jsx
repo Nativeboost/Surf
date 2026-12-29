@@ -23,8 +23,8 @@ function PlanBenefits({ card, compact = false }) {
 }
 
 function planCaption(card, loading, browseOnly) {
-  if (loading) return '—'
   if (card.id === 'physical') return usd.format(card.priceUsd) + ' · Soon'
+  if (loading) return 'Loading…'
   if (browseOnly) return card.id === 'wallet' ? '—' : 'Online'
   if (card.liveUnavailable) return 'Unavailable'
   if (card.singleCardOrder && card.priceUsd > 0 && card.compareUsd > card.priceUsd)
@@ -37,6 +37,7 @@ export default function CardPlans({ onPreviewBuy, onCheckout, catalog, purchaseN
   const mobilePlan = useRef(null)
   const [quantities, setQuantities] = useState({ virtual: 1, wallet: 1, physical: 1 })
   const [selectedId, setSelectedId] = useState('wallet')
+  const loading = !catalog && !onPreviewBuy
   const plans = cardOptions.map(option => {
     const card = { ...option, listPriceUsd: option.priceUsd }
     if (onPreviewBuy || card.id === 'physical') return card
@@ -79,7 +80,7 @@ export default function CardPlans({ onPreviewBuy, onCheckout, catalog, purchaseN
               <input type="radio" name="card-plan" checked={selected?.id === card.id}
                 disabled={!canView(card)} onChange={() => setSelectedId(card.id)} />
               <span>{card.id === 'physical' ? <>Physical<span className={styles.srOnly}> Crypto Card</span></> : card.title}</span>
-              <small>{planCaption(card, !catalog && !onPreviewBuy, browseOnly)}</small>
+              <small>{planCaption(card, loading, browseOnly)}</small>
             </label>
           ))}
         </fieldset>
@@ -132,7 +133,7 @@ export default function CardPlans({ onPreviewBuy, onCheckout, catalog, purchaseN
               </div>
               <p className={styles.cardOption__sub}>{card.id === 'physical' ? 'Metal card for everyday use' : card.subtitle}</p>
               <div className={styles.cardOption__priceRow}>
-                {!catalog && !onPreviewBuy ? <span>—</span> : card.liveUnavailable ? <span>Checkout unavailable</span> : <>
+                {loading && card.id !== 'physical' ? <span role="status">Checking your price…</span> : card.liveUnavailable ? <span>Checkout unavailable</span> : <>
                 <strong>{usd.format(card.priceUsd ?? card.listPriceUsd)}</strong>
                 {card.priceUsd !== null && card.compareUsd > card.priceUsd && (card.priceUsd === card.listPriceUsd || card.singleCardOrder) &&
                   <del>{usd.format(card.compareUsd)}</del>}
@@ -156,9 +157,10 @@ export default function CardPlans({ onPreviewBuy, onCheckout, catalog, purchaseN
                 type="button"
                 className={`${styles.cardOption__btn} ${styles[`cardOption__btn--${card.variant}`]}`}
                 disabled={!canContinue(card)}
+                aria-busy={loading && card.id !== 'physical'}
                 onClick={() => buy(card.id)}
               >
-                {card.id === 'physical' ? 'Get a new card' : 'Get a card'}
+                {card.id === 'physical' ? 'Get a new card' : loading ? 'Loading price…' : 'Get a card'}
               </button>}
             </article>
           ))}
