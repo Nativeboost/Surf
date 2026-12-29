@@ -36,6 +36,7 @@ type Setup = {
   payment?:{state:string;expiresAt:string;qrReady:boolean};
   invoice?:{reference:string;amountCents:500;network:'TRON';asset:'USDT'};
   issuerTopUpBps?:number;
+  collection?:'funded'|'inactive'|'low'|'unknown';
   intake?:{facts:Record<string,unknown>;scope:string};
   device?:{owner:string;spki:string};
 };
@@ -93,6 +94,11 @@ export function BusinessReview() {
       if (renew) setUnconfirmed(!reserved(current?.data?.invoice) ||
         current?.data?.invoice?.reference===setup?.invoice?.reference);
       if (reserve) setUnconfirmed(!current?.data?.checks || !reserved(current.data.invoice));
+      // Only the assigned reviewer may read payer and transfer facts.
+      if (current?.data?.conflict || (current?.data?.checks?.enrolled && !current.data.signer)) {
+        set(undefined);
+        return;
+      }
       const response = await get<Review>(path);
       if (!Object.hasOwn(labels,response.data.state)) throw Error();
       set(response.data);
@@ -126,7 +132,15 @@ export function BusinessReview() {
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
         Подготовить новый счёт без запуска таймера
       </button>}
-      {setup.quoteReady && <p>Котировка 5 USDT доступна. Покупатель может открыть оплату на 30 минут в кабинете.</p>}
+      {setup.collection && <p role={setup.collection==='funded' ? 'status' : 'alert'}>{{
+        funded:'На адресе счёта достаточно TRX для заданного лимита комиссии. Перед переводом в казначейство сервер проверит ресурсы повторно.',
+        inactive:'Адрес TRON ещё не активирован. Подготовьте сетевую комиссию со стороны Surf до оплаты.',
+        low:'TRX меньше лимита комиссии. Проверьте делегированные ресурсы или запас TRX до оплаты.',
+        unknown:'Не удалось подтвердить запас TRX на адресе счёта. Проверьте его до оплаты.',
+      }[setup.collection]}</p>}
+      {!setup.checks?.enrolled && !setup.payment &&
+        <p>Оплата закрыта до привязки мандата support@surf.cards. Подписание решений выполняется отдельно.</p>}
+      {setup.quoteReady && <p>Котировка 5 USDT доступна. Окно оплаты длится 30 минут.</p>}
       {setup.canOpen && <button type="button" disabled={busy} onClick={()=>read(undefined,false,true)}
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
         Открыть оплату на 30 минут
@@ -166,8 +180,8 @@ export function BusinessReview() {
         await read();
       }}/>}
     {setup?.awaitingBinding && <p role="status">Подпись по плательщику сохранена. Оператору нужно привязать публичный мандат к серверу. До привязки выпуск закрыт.</p>}
-    {setup?.enrollmentOwner && !setup.proposal && <details>
-      <summary>Зарегистрировать ключ отдельно для автономной подписи</summary>
+    {setup?.enrollmentOwner && !setup.proposal && <details open={!!setup.invoice}>
+      <summary>Зарегистрировать ключ проверяющего до оплаты</summary>
       <ReviewerEnrollment owner={setup.enrollmentOwner} onEnrolled={()=>{void read();}} />
     </details>}
     {setup?.proposal && <div style={{display:'grid',gap:10}}>
@@ -191,7 +205,7 @@ export function BusinessReview() {
       <p>Откройте файл локально на устройстве проверяющего.
       Закрытый ключ, пароль и материалы проверки должны остаться у вас.</p>
     </details>}
-    {setup?.checks?.assigned && !setup.signer && !setup.conflict && !setup.enrollmentOwner && !setup.proposal && !setup.waitingForReceipt && !setup.payment && <p>Проверяющий может подписать заключение по плательщику в Business. Мандат создаётся при первой подписи.</p>}
+    {setup?.checks?.assigned && !setup.invoice && !setup.signer && !setup.conflict && !setup.enrollmentOwner && !setup.proposal && !setup.waitingForReceipt && !setup.payment && <p>Проверяющий может зарегистрировать свой ключ в Business.</p>}
     <div role="status">{error ? (setup?.checks?.enrolled && !setup.signer ? 'Данные проверки доступны назначенному проверяющему.' :
       'Не удалось подтвердить статус. Проверьте права и обновите данные.') :
       data && data.state==='unassigned' && (setup?.enrollmentOwner || setup?.proposal) ? null : data && labels[data.state]}</div>
