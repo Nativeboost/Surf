@@ -99,6 +99,9 @@ export async function createBusinessMandate(app:Core.Strapi, actor:Actor, body:u
     const saved = await store.get({key:slot}) as PilotGrant|null;
     if (saved!=null && (saved.spki!==spki || readMandate(saved)?.pilot!==pilotScope)) throw unavailable();
     if (fields==='proof,report,spki') {
+      // The combined enrollment path is only for a first-time signature.
+      // Do not record a new decision if a previously bound key goes offline.
+      if (saved && reserved && await existingBusinessOrder(app,{subject})) throw unavailable();
       if (!report || typeof report!=='object' || Array.isArray(report)) throw unavailable();
       await recordPayerReport(app,candidate,report as Report);
     }
@@ -149,7 +152,8 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
       new Date(current.expiresAt).getTime()>Date.now();
     Object.assign(invoice,{payment:{state:current?.state,expiresAt:current?.expiresAt,qrReady}});
   }
-  if (proposal && !config && await payerReview(app,subject)) return {checks,proposal,awaitingBinding:true,...invoice};
+  if (proposal && !config && (order || await payerReview(app,subject)))
+    return {checks,proposal,awaitingBinding:true,...invoice};
   if (operator) {
     const canReserve = !reserved && checks.receiving && checks.issue && checks.hook && checks.limits && await unused(app);
     const canOpen = reserved && !order && reserved.operator===actor.id && wallet && checks.issue &&
