@@ -971,11 +971,22 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       link(existing.state === 'awaiting' ? 'Resume payment' : 'View order',shop+'?invoice='+existing.reference,C.payAction);
     const latest = issueOrders(account,500)[0];
     const expired = account.liveOnly && (expiredBusiness || (businessPayment && displayCents === 500 && latest?.state === 'expired'));
-    const checkStatus = () => act(checking || busy ? 'Checking…' : 'Check status',refreshOffer,C.payAction,checking);
+    // Portfolio reads also run on focus and on a timer. Only a click should
+    // put the status button into a waiting state. RTK joins an in-flight read.
+    const checkStatus = () => act(busy ? 'Checking…' : 'Check status',refreshOffer,C.payAction);
     const renew = expired && !resume && latest?.state === 'expired' && account.paidBusinessPriceUsd === 5 &&
       !portfolio?.isError && account.catalog.some(p=>p.slug === 'apple-google-pay') &&
       act(busy ? 'Creating invoice…' : 'New invoice · 5.00 USDT',()=>createInvoice(mainnet.id,500,latest.reference),C.payAction,checking);
-    const expiryNote = 'Your previous invoice expired. Do not send funds to the old address.';
+    const waitingForRenewal = expired && !resume && !renew;
+    const checkedAt = portfolio?.fulfilledTimeStamp;
+    const expiryNote = h(React.Fragment,null,
+      'Your previous invoice expired. Do not send funds to the old address.',
+      waitingForRenewal && h('small',null,
+        portfolio?.isError ? 'Could not check for a new invoice. Please try again.' :
+        busy ? 'Checking for a new invoice…' :
+        h(React.Fragment,null,'A new invoice is not available yet.',
+          checkedAt && ' Last checked at '+new Date(checkedAt).toLocaleTimeString('en-US',{hour12:false})+'.')));
+    const help = link('Contact support','/dashboard/support',C.backBtn);
     let body;
     if (businessPayment) {
       // Only a click requests an invoice. The server validates eligibility
@@ -1028,7 +1039,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           pending && status && h('p',{className:C.paymentNote,role:'status'},status),
         !existing && paid && h('p',{className:C.paymentNote},transferNotice),
         action,
-        !orders.length && paused && link('Contact support','/dashboard/support',C.backBtn));
+        !orders.length && (paused || (waitingForRenewal && review?.state !== 'support')) && help);
     } else if (!invoice) body=h('section',{className:C.methodCard,'aria-label':'Choose payment method'},
       h('h2',{className:C.methodCard__title},'Choose payment method'),
       h('p',{className:C.methodCard__sub},paid || pending ? planFor(product).title+' · 1 card' : 'Choose the asset and network for your invoice.'),
@@ -1059,7 +1070,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         awaiting && !businessInvoice && h('div',{className:C.warningBox},h('strong',null,live?'USDT on TRON mainnet':sim?'Simulated payment':'TRON Nile testnet only'),
           h('span',null,live?'Send the exact amount to this invoice address before it expires.':sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
         h('div',{className:C.waitingBar,role:'status'},
-          expired ? expiryNote :
+          expired ? h('span',{className:C.paymentNote},expiryNote) :
           businessInvoice && state==='awaiting' && !awaiting ? 'Check payment details before sending funds.' :
           state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state)),
         businessInvoice && ['received','aml_pending','review'].includes(state) &&
@@ -1068,6 +1079,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         businessInvoice && ['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending','issuing'].includes(state) &&
           act(busy ? 'Checking…' : 'Check payment',()=>refreshInvoice.current?.(),C.payAction),
         expired && (resume || renew || checkStatus()),
+        waitingForRenewal && help,
         issuedBusiness && !issued && act(portfolio?.isFetching ? 'Checking card…' : 'Refresh card',retry,C.payAction,portfolio?.isFetching),
         ['issued','simulated_active'].includes(state) && link('View issued cards',shop,C.backBtn),
         state==='topup_credited' && link('View card balance','/dashboard',C.backBtn),
