@@ -104,9 +104,9 @@ export default function DashboardLayout({ children }) {
         </div>
 
         <div className={styles.sidebar__bottom}>
-          {user?.twoFactorEnabled ? (
+          {user?.twoFactorEnabled !== false ? (
             <Link className={styles.twoFa__title} to="/dashboard/settings#security" onClick={closeMenu}>
-              <Icon name="shield" size={16} /> 2FA enabled
+              <Icon name="shield" size={16} /> {user?.twoFactorEnabled === true ? '2FA enabled' : 'Security settings'}
             </Link>
           ) : show2FA && !inSettings ? (
             <div className={styles.twoFa}>
