@@ -1,5 +1,5 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice, saveInvoice } from './business-invoice';
-import { existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview, reservedOrders, reservedReviewer, unpaidReservation } from './manual-aml';
+import { existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview, pendingReservation, reservedOrders, reservedReviewer, unpaidReservation } from './manual-aml';
 import { manualProvider, mandate, reservedIntake, validAdmission } from './manual-aml-evidence';
 import { cardMailReady } from '../customer/pilot-mail';
 import { relayLiveNotices } from './activation-receipt';
@@ -405,6 +405,10 @@ async function prepareAddress(app: Core.Strapi, row: PendingDeposit) {
     const saved = await store.findOne({where:owned});
     const held = saved && await heldOrder(app,saved) && saved.amlStatus==='required' &&
       await heldCheckout(app,{subject:saved.customerRef,email:saved.customerEmail},saved.treasuryAddress);
+    // An in-flight allocation from an earlier deployment may not have a pin
+    // yet. Keep its lease and retry privately without starting the timer.
+    if (!held && saved && process.env.SURF_BUSINESS_AML_MANDATE===undefined &&
+        !await payerReview(app,saved.customerRef) && await pendingReservation(app,saved)) return;
     if (!held && (!c || !saved || !validAdmission(c,{...saved,openedAt:new Date(opened).toISOString(),expiresAt:new Date(opened+invoiceLife).toISOString()}))) {
       await transition(app,row.id,'manual_admission_invalid',{where:owned,data:{
         paymentState:'review',paymentReviewReason:'address_unavailable',nextCheckAt:null,
