@@ -1781,13 +1781,31 @@ def check(browser, width, height):
     business_offer = 'pending'
     page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
     expect(status).to_contain_text('Your previous invoice expired.')
+    expect(status).to_contain_text('A new invoice is not available yet. Last checked at')
+    expect(support).to_have_attribute('href','/dashboard/support')
     expect(check_status).to_be_enabled()
+    with page.expect_response(lambda r: r.url == origin + '/dashboard/account-api/portfolio'):
+        check_status.click()
+    expect(check_status).to_be_enabled()
+    expect(status).to_contain_text('Do not send funds to the old address.')
+    expect(status).to_contain_text('A new invoice is not available yet.')
     expect(address).to_have_count(0)
     expect(new_invoice).to_have_count(0)
     expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+    assert len(address_attempts) == 3
+    if width < 768:
+        page.goto(old_url)
+        expect(page.get_by_text('A new invoice is not available yet.', exact=False)).to_be_visible()
+        expect(page.get_by_role('link',name='Contact support',exact=True)).to_have_attribute('href','/dashboard/support')
+        expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+        expect(new_invoice).to_have_count(0)
+        page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
+        expect(check_status).to_be_enabled()
     business_offer = 'ready'
     check_status.click()
     expect(new_invoice).to_be_enabled()
+    expect(support).to_have_count(0)
+    expect(status).not_to_contain_text('A new invoice is not available yet.')
     if width < 768:
         page.goto(old_url)
         expect(new_invoice).to_be_enabled()
