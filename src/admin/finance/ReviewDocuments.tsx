@@ -2,27 +2,35 @@ import {reviewStatements, type Findings, type ReviewReceipt, type buildReports, 
 
 const field={display:'block',width:'100%',marginTop:6};
 type Props={
-  receipt:ReviewReceipt; transfer:boolean; docs:ReturnType<typeof buildReports>;
+  receipt:ReviewReceipt; transfer:boolean; addressReview?:boolean; docs:ReturnType<typeof buildReports>;
   findings:Findings; draft:string; update:(next:Findings)=>void; busy:boolean;
   linkEvidence:(key:EvidenceKey,input:File|string)=>void;
 };
-export function ReviewDocuments({receipt:r,transfer,docs,findings:v,draft,update,busy,linkEvidence}:Props) {
-  const labels=reviewStatements(transfer);
+export function ReviewDocuments({receipt:r,transfer,addressReview=false,docs,findings:v,draft,update,busy,linkEvidence}:Props) {
+  const labels=reviewStatements(transfer,addressReview);
   function evidence(key:EvidenceKey) {
     const screening=key==='sanctionsRef';
     const signed=r.payerReports?.[screening?'sanctions':'source'];
     const label=screening?'санкционной проверки':'источника средств';
     const linked=/^SHA-256:[a-f0-9]{64}$/.test(v[key]);
-    return <>
+    const record=(
       <div style={{background:'var(--soft)',padding:12,borderRadius:8}}>
         <strong>{screening?'Запись Surf о проверке адреса в Tatum':'Запись Surf о поступлении TRON'}</strong>
         <p style={{fontFamily:'monospace'}}>{screening?r.screeningEventId:r.transferKey}</p>
         {signed && <p>Подписанный отчёт по плательщику · SHA-256 {signed}</p>}
       </div>
+    );
+    if (screening && addressReview) return <>
+      {record}
+      <p>Отчёт по адресу сформирован автоматически. Сверьте адрес с переводом и проверьте применимые ограничения. При сомнениях приостановите обработку.</p>
+    </>;
+    return <>
+      {record}
       <p>{screening ? transfer ?
         'Сверьте отчёт о санкционной проверке участников этого перевода.' :
         'Сверьте датированный отчёт о проверке плательщика по санкционным спискам.' :
         transfer ? 'Сверьте подтверждение отправки с кошелька плательщика с этой транзакцией.' :
+        addressReview ? 'Сверьте подтверждение источника средств и права плательщика ими распоряжаться. Выберите документ или укажите номер записи в досье.' :
         'Сверьте досье плательщика с документами о происхождении денег, например с именной выпиской и историей операций.'}</p>
       {linked ? <>
         <p>Отпечаток документа · {v[key]}</p>
@@ -65,10 +73,13 @@ export function ReviewDocuments({receipt:r,transfer,docs,findings:v,draft,update
       <p>Отправитель (hex) · {r.sender}</p>
       <p>Адрес счёта · {r.address}</p>
       <strong>Tatum · адрес не найден в проверенных списках</strong>
-      <p>Результат записан {new Date(r.screenedAt).toLocaleString('ru-RU')}. Транзакция и личность требуют отдельной проверки.</p>
+      <p>Результат записан {new Date(r.screenedAt).toLocaleString('ru-RU')}. {addressReview ?
+        'Tatum проверяет только адрес. Оценку плательщика и перевода выполняет проверяющий.' :
+        'Транзакция и личность требуют отдельной проверки.'}</p>
       <small>Подписать оба решения до {new Date(r.receivedAt+86_400_000).toLocaleString('ru-RU')} по местному времени.</small>
     </div>
-    <p>Записи Surf уже добавлены. Для каждой проверки выберите документ из защищённого досье. Браузер рассчитает его отпечаток без загрузки на сервер. Собственный платёж одобрять нельзя.</p>
+    <p>{addressReview ? 'Форма пилота не запрашивает отдельный отчёт по ФИО.' :
+      'Записи Surf уже добавлены. Для каждой проверки выберите документ из защищённого досье.'} Браузер рассчитает отпечаток документа без загрузки на сервер. Собственный платёж одобрять нельзя.</p>
     {docs.map(({title,text},i)=><div className="sf-card" key={title} style={{display:'grid',gap:12,padding:14,minWidth:0}}>
       <strong>{i+1}. {title}</strong>
       {i===0 ? <>

@@ -15,6 +15,7 @@ export const initialFindings:Findings = {
 };
 export type Decision = ''|'pass'|'hold';
 type Case = {
+  subject?:string;
   facts:Record<string,unknown>; scope:string; receipt:ReviewReceipt;
   reference:string; generatedAt:number;
 };
@@ -40,6 +41,18 @@ export function matchesReceipt({facts:f,receipt:r,reference,generatedAt}:Case, n
       .every(key=>r[key]===f[key]));
 }
 
+// Only the enrolled Business pilot receives the reserved, server-verified
+// receipt. The caller also checks the canonical facts against the device and
+// their scope digest. A policy-bound mandate keeps its own evidence rules.
+export function usesPilotAddressScreening(packet:Case|undefined,now=Date.now()) {
+  if (!packet || packet.subject!=='surf-account-6' || !hex(packet.scope) || !matchesReceipt(packet,now)) return false;
+  const f=packet.facts;
+  return f.provider==='manual_business_v1' && f.pilot==='surf-business-pilot-tron-5-v1' &&
+    !('policy' in f) && hex(f.owner) && f.reviewer===1 && f.product==='apple-google-pay' &&
+    f.quantity===1 && f.network==='TRON-mainnet' && f.contract==='TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t' &&
+    (f.stage==='payer' || hex(f.prior));
+}
+
 const clean=(s:string)=>s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,' ').trim();
 const date=(n:number)=>new Date(n).toISOString();
 // The receipt has already been checked against the order and saved screening.
@@ -56,6 +69,7 @@ export function draftRationale(packet:Case,now=Date.now()) {
     'TXID '+r.txId+', событие '+r.index+'.',
     'По записи Surf от '+at(r.screenedAt)+' Tatum не нашёл адрес отправителя в проверенных списках (not_listed).',
     transfer ? 'Связь отправителя с плательщиком и риски перевода оцениваются отдельно.' :
+      usesPilotAddressScreening(packet,now) ? 'Связь плательщика со счётом и происхождение средств проверяются отдельно.' :
       'Личность плательщика и происхождение средств проверяются отдельно по досье.',
   ].join(' ');
 }
@@ -106,31 +120,36 @@ export function evidenceError(v:Findings,packet?:Case) {
   return '';
 }
 
-export function missingForApproval(v:Findings) {
+export function missingForApproval(v:Findings,packet?:Case,now=Date.now()) {
+  const addressReview=usesPilotAddressScreening(packet,now);
   const missing:string[]=[];
-  if (!clean(v.sanctionsRef)) missing.push('документ или номер санкционной проверки');
+  if (!addressReview && !clean(v.sanctionsRef)) missing.push('документ или номер санкционной проверки');
   if (!clean(v.sourceRef)) missing.push('документ или номер проверки источника средств');
-  if (!v.sanctionsChecked) missing.push('отметка о санкционной проверке');
+  if (!v.sanctionsChecked) missing.push(addressReview ? 'сверка адреса и применимых ограничений' : 'отметка о санкционной проверке');
   if (!v.sourceChecked) missing.push('отметка об источнике средств');
   if (!v.riskChecked) missing.push('отметка об оценке рисков');
   if (!clean(v.rationale)) missing.push('обоснование решения');
   return missing;
 }
 
-export function readyToSign(v:Findings,decision:Decision,packet?:Case) {
+export function readyToSign(v:Findings,decision:Decision,packet?:Case,now=Date.now()) {
+  if (packet && !matchesReceipt(packet,now)) return false;
   // The factual summary alone cannot explain why the reviewer stopped a case.
   if (decision==='hold') return !!clean(v.holdReason||'');
-  return decision==='pass' && !missingForApproval(v).length && !evidenceError(v,packet);
+  return decision==='pass' && !missingForApproval(v,packet,now).length && !evidenceError(v,packet);
 }
 
 // Use identical language in the checkbox and the signed review.
-export function reviewStatements(transfer:boolean) {
+export function reviewStatements(transfer:boolean,addressReview=false) {
   return {
-    sanctions:transfer ?
+    sanctions:addressReview ?
+      'Адрес отправителя и результат Tatum сверены. Применимые санкционные ограничения проверены, нерешённых вопросов нет.' :
+      transfer ?
       'Санкционные риски участников перевода проверены, неразрешённых совпадений нет.' :
       'Личность плательщика проверена по применимым санкционным спискам, неразрешённых совпадений нет.',
     source:transfer ?
       'Связь отправителя с плательщиком и источник этого перевода подтверждены.' :
+      addressReview ? 'Связь плательщика со счётом, право распоряжаться средствами и их происхождение подтверждены.' :
       'Личность, право распоряжения средствами и их происхождение подтверждены.',
     risk:transfer ?
       'Проверены прямые и косвенные риски перевода. Нерешённых вопросов нет.' :
@@ -141,7 +160,8 @@ export function reviewStatements(transfer:boolean) {
 export function buildReports(packet:Case,v:Findings,decision:Decision,now=Date.now()) {
   const {facts:f,receipt:r,scope,generatedAt}=packet;
   if (!matchesReceipt(packet,now)) throw Error('Платёж не подтверждён или срок проверки истёк.');
-  if (decision && !readyToSign(v,decision,packet)) throw Error('Проверка не завершена.');
+  if (decision && !readyToSign(v,decision,packet,now)) throw Error('Проверка не завершена.');
+  const addressReview=usesPilotAddressScreening(packet,now);
   const transfer=f.stage==='transfer';
   const stage=transfer ? 'Перевод' : 'Плательщик';
   const result=decision==='pass' ? 'Одобрить' : decision==='hold' ? 'Приостановить' : 'Не выбрано';
@@ -157,18 +177,19 @@ export function buildReports(packet:Case,v:Findings,decision:Decision,now=Date.n
     'Отпечаток этапа '+scope,
   ];
   const checked=(yes:boolean,text:string)=>yes ? 'Проверяющий подтверждает. '+text : 'Требуется проверка';
-  const labels=reviewStatements(transfer);
+  const labels=reviewStatements(transfer,addressReview);
   const sanctions=checked(v.sanctionsChecked,labels.sanctions);
   const source=checked(v.sourceChecked,labels.source);
   const risk=checked(v.riskChecked,labels.risk);
   const docs=[
-    ['Санкционная проверка',
+    [addressReview ? 'Проверка адреса отправителя' : 'Санкционная проверка',
       'Запись Surf о проверке адреса в Tatum · '+r.screeningEventId,
       ...(r.payerReports ? ['Подписанный отчёт по плательщику · SHA-256 '+r.payerReports.sanctions] : []),
       'Tatum · GET /v3/security/address/{address} · запись Surf от '+date(r.screenedAt),
       'Адрес отправителя не найден в проверенных списках (not_listed).',
       'Проверка адреса не устанавливает личность и не оценивает риск всей транзакции.',
-      'Материалы проверки в защищённом досье — '+(clean(v.sanctionsRef)||'не указаны'),sanctions],
+      addressReview ? 'Основание отчёта — запись Tatum для адреса из подтверждённого события Transfer.' :
+        'Материалы проверки в защищённом досье — '+(clean(v.sanctionsRef)||'не указаны'),sanctions],
     ['Источник средств',
       'Запись Surf о поступлении TRON · '+r.transferKey,
       ...(r.payerReports ? ['Подписанный отчёт по плательщику · SHA-256 '+r.payerReports.source] : []),
