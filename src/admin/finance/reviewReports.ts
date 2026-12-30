@@ -7,7 +7,7 @@ export type ReviewReceipt = {
   payerReports?:{sanctions:string;source:string};
 };
 export type Findings = {
-  sanctionsRef:string; sourceRef:string; rationale:string;
+  sanctionsRef:string; sourceRef:string; rationale:string; holdReason?:string;
   sanctionsChecked:boolean; sourceChecked:boolean; riskChecked:boolean;
 };
 export const initialFindings:Findings = {
@@ -42,6 +42,24 @@ export function matchesReceipt({facts:f,receipt:r,reference,generatedAt}:Case, n
 
 const clean=(s:string)=>s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,' ').trim();
 const date=(n:number)=>new Date(n).toISOString();
+// The receipt has already been checked against the order and saved screening.
+// Keep this independent of the reviewer's findings, edits and decision.
+export function draftRationale(packet:Case,now=Date.now()) {
+  if (!matchesReceipt(packet,now)) return '';
+  const {receipt:r,facts}=packet;
+  const transfer=facts.stage==='transfer';
+  const at=(ms:number)=>date(ms).slice(0,19).replace('T',' ')+' UTC';
+  return [
+    transfer ? 'Перевод.' : 'Плательщик.',
+    at(r.receivedAt)+' на адрес счёта Business поступило 5 USDT в сети TRON Mainnet (TRC-20).',
+    'Сумма и получатель совпадают со счётом.',
+    'TXID '+r.txId+', событие '+r.index+'.',
+    'По записи Surf от '+at(r.screenedAt)+' Tatum не нашёл адрес отправителя в проверенных списках (not_listed).',
+    transfer ? 'Связь отправителя с плательщиком и риски перевода оцениваются отдельно.' :
+      'Личность плательщика и происхождение средств проверяются отдельно по досье.',
+  ].join(' ');
+}
+
 const fingerprintPattern=/^SHA-256:[a-f0-9]{64}$/;
 // This identifies an original file in the protected dossier. The reviewer
 // still needs to inspect its contents and confirm the finding separately.
@@ -88,11 +106,21 @@ export function evidenceError(v:Findings,packet?:Case) {
   return '';
 }
 
+export function missingForApproval(v:Findings) {
+  const missing:string[]=[];
+  if (!clean(v.sanctionsRef)) missing.push('документ или номер санкционной проверки');
+  if (!clean(v.sourceRef)) missing.push('документ или номер проверки источника средств');
+  if (!v.sanctionsChecked) missing.push('отметка о санкционной проверке');
+  if (!v.sourceChecked) missing.push('отметка об источнике средств');
+  if (!v.riskChecked) missing.push('отметка об оценке рисков');
+  if (!clean(v.rationale)) missing.push('обоснование решения');
+  return missing;
+}
+
 export function readyToSign(v:Findings,decision:Decision,packet?:Case) {
-  if (!clean(v.rationale)) return false;
-  if (decision==='hold') return true;
-  return decision==='pass' && v.sanctionsChecked && v.sourceChecked && v.riskChecked &&
-    !!clean(v.sanctionsRef) && !!clean(v.sourceRef) && !evidenceError(v,packet);
+  // The factual summary alone cannot explain why the reviewer stopped a case.
+  if (decision==='hold') return !!clean(v.holdReason||'');
+  return decision==='pass' && !missingForApproval(v).length && !evidenceError(v,packet);
 }
 
 // Use identical language in the checkbox and the signed review.
@@ -148,7 +176,9 @@ export function buildReports(packet:Case,v:Findings,decision:Decision,now=Date.n
       'Данные сети не устанавливают владельца кошелька и происхождение средств.',
       'Материалы проверки в защищённом досье — '+(clean(v.sourceRef)||'не указаны'),source],
     ['Оценка рисков и решение',...(transfer ? ['Отпечаток предыдущей подписи '+f.prior] : []),
-      sanctions,source,risk,'Обоснование — '+(clean(v.rationale)||'не указано'),'Решение — '+result],
+      sanctions,source,risk,'Обоснование — '+(clean(v.rationale)||'не указано'),
+      ...(decision==='hold' ? ['Причина приостановки — '+clean(v.holdReason||'')] : []),
+      'Решение — '+result],
   ];
   return docs.map(([title,...lines])=>({title,text:[title,...common,'',...lines,''].join('\n')}));
 }

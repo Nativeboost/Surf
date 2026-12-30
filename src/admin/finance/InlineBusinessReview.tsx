@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {ReviewDocuments} from './ReviewDocuments';
 import {initialFindings,buildReports,matchesReceipt,readyToSign,reportFiles,evidenceSession,
-  evidenceFingerprint,evidenceError,type EvidenceKey,type ReviewReceipt} from './reviewReports';
+  evidenceFingerprint,evidenceError,draftRationale,missingForApproval,
+  type EvidenceKey,type Findings,type ReviewReceipt} from './reviewReports';
 import {signOnDevice} from './reviewerDevice';
 import {pilot,reviewerId} from './reviewerKey';
 
@@ -76,7 +77,10 @@ function ReviewStage(props:Props & {text:string}) {
   const packet=props.receipt && props.reference ?
     {receipt:props.receipt,reference:props.reference,scope,facts,generatedAt} : null;
   const [session]=useState(()=>packet ? evidenceSession(packet,spki,generatedAt) : null);
-  const [findings,update]=useState(()=>({...initialFindings,
+  // ReviewStage is keyed by the receipt, stage, scope and reviewer key. Seed
+  // once so later field changes and file reads never overwrite reviewer edits.
+  const [draft]=useState(()=>packet ? draftRationale(packet,generatedAt) : '');
+  const [findings,update]=useState<Findings>(()=>({...initialFindings,rationale:draft,
     sanctionsRef:session?.read('sanctionsRef')||'',sourceRef:session?.read('sourceRef')||''}));
   const [reading,setReading]=useState(false);
   const [verified,verify]=useState<boolean>();
@@ -108,7 +112,8 @@ function ReviewStage(props:Props & {text:string}) {
       'Подтвердить плательщика. Перевод потребуется проверить отдельно';
   async function linkEvidence(key:EvidenceKey,input:File|string) {
     if (!automatic || busy || reading) return;
-    const changed={...findings,[key]:'',[key==='sanctionsRef'?'sanctionsChecked':'sourceChecked']:false,riskChecked:false};
+    const changed={...findings,[key]:'',[key==='sanctionsRef'?'sanctionsChecked':'sourceChecked']:false,
+      riskChecked:false,holdReason:''};
     session?.save(key,'');
     choose(''); notify('');
     if (typeof input==='string') {
@@ -204,7 +209,7 @@ function ReviewStage(props:Props & {text:string}) {
       <p role="alert">Не удалось сверить платёж и результат Tatum или срок проверки истёк. Нажмите «Проверить статус». При повторной ошибке передайте дело ответственному за AML.</p>}
     {(!reserved || docs || holdOnly) && <>
     {automatic && docs ? <ReviewDocuments receipt={automatic.receipt} transfer={transfer} docs={docs}
-      findings={findings} linkEvidence={linkEvidence} busy={busy || reading}
+      draft={draft} findings={findings} linkEvidence={linkEvidence} busy={busy || reading}
       update={next=>{update(next);if(decision==='pass')choose('');notify('');}}/> : <>
     {holdOnly && <strong>Доступна только приостановка с документами из досье.</strong>}
     <p>{transfer ? 'Сверьте отправителя с плательщиком и оцените именно этот перевод.' :
@@ -216,6 +221,7 @@ function ReviewStage(props:Props & {text:string}) {
     <label>Решение
       <select value={decision} disabled={busy || reading} style={field} required onChange={e=>{
         const value=e.target.value;
+        if (decision==='hold') update({...findings,holdReason:''});
         choose(value==='pass'||value==='hold' ? value : '');
       }}>
         <option value="">Выберите решение</option>
@@ -223,8 +229,17 @@ function ReviewStage(props:Props & {text:string}) {
         <option value="pass" disabled={holdOnly || (reserved && !canApprove)}>Одобрить</option>
       </select>
     </label>
-    {issue && <p role="alert">{issue}</p>}
-    {automatic && !canApprove && !issue && <small>Для одобрения нужны два разных подтверждения из досье, все отметки и обоснование. При нехватке сведений можно приостановить обработку с указанием причины.</small>}
+    {automatic && decision==='hold' ? <label>Причина приостановки
+      <textarea rows={3} value={findings.holdReason||''} required disabled={busy || reading}
+        maxLength={1500} autoComplete="off" style={field}
+        onChange={e=>update({...findings,holdReason:e.target.value})}/>
+    </label> : issue ? <p role="alert">{issue}</p> :
+      automatic && !canApprove && <div role="status" style={{lineHeight:1.55}}>
+        <strong>Что ещё нужно для одобрения</strong>
+        <ul style={{listStyle:'disc',paddingLeft:20}}>
+          {missingForApproval(findings).map(item=><li key={item}>{item}</li>)}
+        </ul>
+      </div>}
     {decision && <p>{effect}.</p>}
     {spki ? <details><summary>На другом устройстве или после очистки браузера</summary>
       <label>Зашифрованная копия reviewer-private.json
