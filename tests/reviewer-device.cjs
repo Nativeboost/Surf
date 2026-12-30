@@ -66,6 +66,30 @@ test('checking the device and downloading a validated copy are local, read-only 
   assert.equal(empty.size,0);
 });
 
+test('key check separates browser, import and proof errors and never exports a failed copy',async t=>{
+  const rows=new Map(),api=device(rows);
+  const password=randomBytes(24).toString('hex');
+  const {spki,backup}=await api.enrollOnDevice(owner,password);
+  const input={owner,spki,backup};
+  const before=[...rows];
+  for (const [operation,error,expected] of [
+    ['deriveKey','NotSupportedError','browser'],
+    ['unwrapKey','NotSupportedError','browser'],
+    ['unwrapKey','DataError','importFailed'],
+    ['unwrapKey','OperationError','locked'],
+    ['sign','InvalidAccessError','browser'],
+    ['verify','OperationError','proofFailed'],
+  ]){
+    const stub=t.mock.method(crypto.subtle,operation,async()=>{throw new DOMException('fixture',error);});
+    try {
+      assert.equal(await api.checkReviewerKey(input,password,()=>assert.fail()),expected);
+      assert.equal(stub.mock.callCount(),1);
+    } finally {stub.mock.restore();}
+  }
+  assert.deepEqual([...rows],before);
+  assert.equal(await api.checkReviewerKey(input,password),'verified');
+});
+
 test('wallet, mandate and incorrect or corrupt copies never fall back to a working device',async()=>{
   const rows=new Map(),api=device(rows);
   const password=randomBytes(24).toString('hex');
@@ -76,7 +100,7 @@ test('wallet, mandate and incorrect or corrupt copies never fall back to a worki
     [{name:'mandate.json',text(){assert.fail();}},'public'],
     [new File(['{'],'broken.json'),'invalid'],
     [new File([JSON.stringify({...original,owner:digest('different')})],'other.json'),'mismatch'],
-    [new File([JSON.stringify({...original,sealed:'AA=='})],'damaged.json'),'locked'],
+    [new File([JSON.stringify({...original,sealed:'AA=='})],'damaged.json'),'invalid'],
   ];
   const before=[...rows];
   for (const [file,result] of cases){

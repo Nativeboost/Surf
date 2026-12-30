@@ -39,6 +39,14 @@ function pilotPacket(stage) {
 
 const unsupportedNameCheck=/Личность плательщика проверена по применимым санкционным спискам|Санкционные риски участников перевода проверены|(?:поиск|проверка) по ФИО (?:проведён|выполнен)/i;
 
+test('a signing access incident cannot stand in for source evidence',()=>{
+  const p=pilotPacket('payer');
+  const findings={...complete,sanctionsRef:'',sourceRef:'KR-'+'B'.repeat(24)};
+  assert.match(api.evidenceError(findings,p),/восстановлении подписи/);
+  assert.equal(readyToSign(findings,'pass',p),false);
+  assert.throws(()=>buildReports(p,findings,'pass'));
+});
+
 test('pilot address evidence requires a verified event, source evidence and all three reviewer findings',()=>{
   for(const stage of ['payer','transfer']){
     const p=pilotPacket(stage);
@@ -292,6 +300,7 @@ test('reviewer sees three previews, automatic references and two optional local 
     }
     assert.ok(html.includes('https://tronscan.org/#/transaction/'+receipt.txId));
     assert.equal(html.match(/type="file"/g).length,2);
+    assert.equal(html.match(/Уже есть номер записи в досье/g)?.length,2);
     assert.ok(html.includes(receipt.screeningEventId) && html.includes(receipt.transferKey));
     assert.doesNotMatch(html,/required=""|checked=""|Одобрить|<form/);
   }
@@ -306,10 +315,26 @@ test('pilot reviewer sees one source file picker and a recorded address screenin
     const p=pilotPacket(transfer?'transfer':'payer');
     const draft=draftRationale(p,now);
     const findings={...initialFindings,rationale:draft};
-    const html=renderToStaticMarkup(createElement(ui.ReviewDocuments,{
-      receipt:p.receipt,transfer,addressReview:true,docs:buildReports(p,findings,'',now),
-      findings,draft,update:()=>{},busy:false,
-    }));
+    const render=sourceRef=>{
+      const current={...findings,sourceRef};
+      return renderToStaticMarkup(createElement(ui.ReviewDocuments,{
+        receipt:p.receipt,transfer,addressReview:true,docs:buildReports(p,current,'',now),
+        findings:current,draft,update:()=>{},busy:false,
+      }));
+    };
+    const html=render('');
+    assert.equal(html.match(/id="surf-source-evidence"/g)?.length,1);
+    assert.match(html,/id="surf-source-evidence"[^>]*tabindex="-1"[^>]*scroll-margin-top:96px/i);
+    assert.match(html,/Нужен документ или номер записи в досье/);
+    assert.match(html,/Заново подтвердите источник средств и оценку рисков/);
+    assert.match(html,transfer ? /историю вывода с аккаунта плательщика/ : /именная выписка/);
+    const visibleSection=html.split('id="surf-source-evidence"')[1].split('<details')[0];
+    assert.match(visibleSection,/type="file"/);
+    assert.match(visibleSection,/номер существующей записи в досье[^<]*<input[^>]*type="text"/);
+    assert.match(render(complete.sourceRef),/Номер указан. Сверьте запись с досье/);
+    const attached=render('SHA-256:'+digest('source document'));
+    assert.match(attached,/Документ привязан/);
+    assert.doesNotMatch(attached,/type="text"|type="file"|checked=""/);
     assert.equal(html.match(/type="file"/g)?.length,1);
     assert.match(html,/<input[^>]*type="file"[^>]*источника средств/);
     assert.equal(html.match(/type="checkbox"/g)?.length,3);

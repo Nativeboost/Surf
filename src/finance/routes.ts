@@ -1,4 +1,4 @@
-import { createBusinessMandate, issueBusinessInvoice, reviewSetup } from './business-review-setup';
+import { createBusinessMandate, issueBusinessInvoice, reviewSetup, requestSigningRecovery } from './business-review-setup';
 import { pilotReviewer, businessReview, submitBusinessReview } from './manual-aml';
 import { riskSandbox } from './risk-sandbox';
 import { scorechainCoverage, scorechainPolicy } from './scorechain';
@@ -66,6 +66,15 @@ export function registerFinance(strapi: Core.Strapi) {
           ctx.set('Cache-Control','private, no-store');
           if (!pilotReviewer(ctx.state.user)) ctx.throw(403);
           ctx.body = await createBusinessMandate(strapi,ctx.state.user,ctx.request.body);
+        },
+      },
+      {
+        method:'POST',path:'/surf-finance/business-signing-recovery',info:{type:'admin'},
+        config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          if (!pilotReviewer(ctx.state.user)) ctx.throw(403);
+          ctx.body = await requestSigningRecovery(strapi,ctx.state.user,ctx.request.body);
         },
       },
       {

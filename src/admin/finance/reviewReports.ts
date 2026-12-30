@@ -113,6 +113,8 @@ export function evidenceError(v:Findings,packet?:Case) {
     r?.payerReports?.sanctions,r?.payerReports?.source,packet?.scope,packet?.facts.prior]
     .map(value=>typeof value==='string'?value.toLowerCase():undefined);
   const normalized=refs.map(ref=>ref.toLowerCase().replace(/^sha-256:/,''));
+  if (normalized.some(ref=>/^kr-[a-f0-9]{24}$/.test(ref)))
+    return 'Номер обращения о восстановлении подписи не подтверждает происхождение средств. Выберите запись из досье.';
   if (normalized.some(ref=>reserved.includes(ref)))
     return 'Данные платежа и подписи уже добавлены. Выберите отдельное подтверждение из досье.';
   if (normalized[0] && normalized[0]===normalized[1]) return 'Для двух проверок выберите разные документы.';

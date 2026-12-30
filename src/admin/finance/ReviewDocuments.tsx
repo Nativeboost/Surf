@@ -24,14 +24,24 @@ export function ReviewDocuments({receipt:r,transfer,addressReview=false,docs,fin
       {record}
       <p>Отчёт по адресу сформирован автоматически. Сверьте адрес с переводом и проверьте применимые ограничения. При сомнениях приостановите обработку.</p>
     </>;
+    const reference=<label>{addressReview ? 'Или укажите номер существующей записи в досье без персональных данных' :
+      'Номер записи для '+label+' без персональных данных'}
+      <input type="text" value={v[key]} autoComplete="off" maxLength={160} style={field}
+        onChange={e=>linkEvidence(key,e.target.value)}/>
+    </label>;
     return <>
       {record}
-      <p>{screening ? transfer ?
+      {addressReview ? <>
+        <p>{transfer ? 'Сверьте выписку или историю вывода с аккаунта плательщика с отправителем, суммой и временем этого перевода.' :
+          'Сверьте происхождение средств и право плательщика ими распоряжаться. Подойдёт, например, именная выписка с историей покупки и вывода USDT.'}</p>
+        <strong role="status">{linked ? 'Документ привязан.' : v[key].trim() ? 'Номер указан. Сверьте запись с досье.' :
+          'Нужен документ или номер записи в досье.'}</strong>
+        <small>TXID и запись Tatum не подтверждают происхождение средств. При смене документа или номера две отметки сбрасываются. Заново подтвердите источник средств и оценку рисков.</small>
+      </> : <p>{screening ? transfer ?
         'Сверьте отчёт о санкционной проверке участников этого перевода.' :
         'Сверьте датированный отчёт о проверке плательщика по санкционным спискам.' :
         transfer ? 'Сверьте подтверждение отправки с кошелька плательщика с этой транзакцией.' :
-        addressReview ? 'Сверьте подтверждение источника средств и права плательщика ими распоряжаться. Выберите документ или укажите номер записи в досье.' :
-        'Сверьте досье плательщика с документами о происхождении денег, например с именной выпиской и историей операций.'}</p>
+        'Сверьте досье плательщика с документами о происхождении денег, например с именной выпиской и историей операций.'}</p>}
       {linked ? <>
         <p>Отпечаток документа · {v[key]}</p>
         <button type="button" onClick={()=>linkEvidence(key,'')}>Убрать привязку</button>
@@ -47,13 +57,10 @@ export function ReviewDocuments({receipt:r,transfer,addressReview=false,docs,fin
               if (file) linkEvidence(key,file);
             }}/>
         </label>
-        <details>
+        {addressReview ? reference : <details>
           <summary style={{cursor:'pointer',color:'var(--link)'}}>Уже есть номер записи в досье</summary>
-          <label>Номер записи для {label} без персональных данных
-            <input type="text" value={v[key]} autoComplete="off" maxLength={160} style={field}
-              onChange={e=>linkEvidence(key,e.target.value)}/>
-          </label>
-        </details>
+          {reference}
+        </details>}
       </>}
     </>;
   }
@@ -80,8 +87,11 @@ export function ReviewDocuments({receipt:r,transfer,addressReview=false,docs,fin
     </div>
     <p>{addressReview ? 'Форма пилота не запрашивает отдельный отчёт по ФИО.' :
       'Записи Surf уже добавлены. Для каждой проверки выберите документ из защищённого досье.'} Браузер рассчитает отпечаток документа без загрузки на сервер. Собственный платёж одобрять нельзя.</p>
-    {docs.map(({title,text},i)=><div className="sf-card" key={title} style={{display:'grid',gap:12,padding:14,minWidth:0}}>
-      <strong>{i+1}. {title}</strong>
+    {docs.map(({title,text},i)=><div className="sf-card" key={title}
+      id={i===1?'surf-source-evidence':undefined} tabIndex={i===1?-1:undefined}
+      aria-labelledby={i===1?'surf-source-title':undefined}
+      style={{display:'grid',gap:12,padding:14,minWidth:0,scrollMarginTop:i===1?96:undefined}}>
+      <strong id={i===1?'surf-source-title':undefined}>{i+1}. {title}</strong>
       {i===0 ? <>
         {evidence('sanctionsRef')}
         {check('sanctionsChecked',labels.sanctions)}
