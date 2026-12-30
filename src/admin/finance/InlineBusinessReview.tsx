@@ -3,7 +3,7 @@ import {ReviewDocuments} from './ReviewDocuments';
 import {initialFindings,buildReports,matchesReceipt,readyToSign,reportFiles,evidenceSession,
   evidenceFingerprint,evidenceError,draftRationale,missingForApproval,usesPilotAddressScreening,
   type EvidenceKey,type Findings,type ReviewReceipt} from './reviewReports';
-import {signOnDevice} from './reviewerDevice';
+import {checkReviewerKey,inspectReviewerKey,signOnDevice} from './reviewerDevice';
 import {pilot,reviewerId} from './reviewerKey';
 
 type Props = {
@@ -20,6 +20,20 @@ type Props = {
 const hash = (v:unknown) => typeof v==='string' && /^[a-f0-9]{64}$/.test(v);
 const address = (v:unknown) => typeof v==='string' && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(v);
 const field = {display:'block',width:'100%',padding:10,borderRadius:8,border:'1px solid #8b93a5',marginTop:6};
+const keyStatus={
+  device:'В этом браузере найден ключ с нужной меткой. Проверьте пароль подписи.',
+  backup:'Открытый ключ в файле совпадает. Проверьте пароль этой копии.',
+  missing:'Ключа в этом профиле браузера нет. Откройте исходный профиль или выберите reviewer-private.json.',
+  storage:'Хранилище браузера недоступно. Можно использовать reviewer-private.json для каждого этапа.',
+  invalid:'Формат ключа не распознан. Выберите исходный reviewer-private.json.',
+  mismatch:'Ключ относится к другой регистрации. Нужна копия reviewer-private.json для этого счёта.',
+  public:'В mandate.json нет закрытого ключа. Выберите reviewer-private.json.',
+  wallet:'Это копия кошелька приёма средств. Не вводите пароль кошелька. Выберите reviewer-private.json.',
+  insecure:'Откройте админку по HTTPS в доверенном браузере.',
+  short:'Введите не менее 16 символов.',
+  locked:'Ключ не открылся. Пароль не подходит или копия повреждена.',
+  verified:'Ключ и пароль подходят. Решение не отправлено. Для подписи введите пароль ещё раз.',
+};
 
 // Keep the exact field order of admissionFacts / transferFacts on the server.
 function canonical({facts:f,owner,scope,spki}:Props) {
@@ -88,6 +102,19 @@ function ReviewStage(props:Props & {text:string}) {
   const [verified,verify]=useState<boolean>();
   const [busy,wait]=useState(false);
   const [message,notify]=useState('');
+  const [backupFile,selectBackup]=useState<File>();
+  const [sourceStatus,setSourceStatus]=useState<Awaited<ReturnType<typeof inspectReviewerKey>>>();
+  const [checking,setChecking]=useState(false);
+  const [checkResult,setCheckResult]=useState('');
+  useEffect(()=>{
+    if (!spki) return;
+    let active=true;
+    setSourceStatus(undefined);
+    void inspectReviewerKey({owner,spki,backup:backupFile}).then(status=>{
+      if (active) setSourceStatus(status);
+    });
+    return ()=>{active=false;};
+  },[owner,spki,backupFile]);
   const mounted=useRef(false);
   useEffect(()=>{
     mounted.current=true;
@@ -109,6 +136,26 @@ function ReviewStage(props:Props & {text:string}) {
   // workflow must still allow the reviewer to record a signed hold.
   const holdOnly=props.receipt===null;
   const ready=holdOnly ? decision==='hold' : reserved ? !!docs && confirmed : !!decision;
+  const sourceReady=!spki || sourceStatus==='device' || sourceStatus==='backup';
+  function changeBackup(value?:File) {
+    if (password.current) password.current.value='';
+    if (!value && backup.current) backup.current.value='';
+    if (value!==backupFile) setSourceStatus(undefined);
+    selectBackup(value);setCheckResult('');notify('');
+  }
+  async function checkKey(save=false) {
+    if (!spki || !sourceReady || checking || busy || reading) return;
+    const secret=password.current?.value ?? '';
+    if (password.current) password.current.value='';
+    setChecking(true);setCheckResult('');notify('');
+    try {
+      const status=await checkReviewerKey({owner,spki,backup:backupFile},secret,
+        save ? file=>{if (mounted.current) downloadReviewFile(file);} : undefined);
+      if (mounted.current) setCheckResult(keyStatus[status]);
+    } catch {
+      if (mounted.current) setCheckResult('Не удалось проверить или сохранить копию. Проверьте настройки браузера.');
+    } finally {if (mounted.current) setChecking(false);}
+  }
   const effect=decision==='hold' ? (transfer ? 'Остановить обработку перевода и выпуск карты' : 'Остановить обработку счёта') :
     transfer ? 'Разрешить расчёты и выпуск карты после остальных проверок' :
       'Подтвердить плательщика. Перевод потребуется проверить отдельно';
@@ -137,7 +184,7 @@ function ReviewStage(props:Props & {text:string}) {
     } finally {if (mounted.current) setReading(false);}
   }
   async function sign() {
-    if (busy || reading || !verified || !decision || !ready) return;
+    if (busy || checking || !sourceReady || reading || !verified || !decision || !ready) return;
     const fresh=()=>canonical(props)===text && (!reserved || (holdOnly && decision==='hold') || (!!automatic && matchesReceipt(automatic,Date.now())));
     let files:[File,File,File];
     if (docs) files=reportFiles(docs);
@@ -159,8 +206,9 @@ function ReviewStage(props:Props & {text:string}) {
       'Отпечаток данных '+scope,'Вы подпишете и отправите решение в Strapi.'].join('\n'))) return;
     let sent=false;
     wait(true); notify('');
-    const keyFile=backup.current?.files?.[0];
-    for (const ref of [password,repeat,backup]) if (ref.current) ref.current.value='';
+    const keyFile=backupFile;
+    setCheckResult('');
+    for (const ref of [password,repeat]) if (ref.current) ref.current.value='';
     try {
       const signed=await signOnDevice({owner,spki,scope,decision,password:secret,files,backup:keyFile});
       if (!mounted.current) return;
@@ -185,7 +233,7 @@ function ReviewStage(props:Props & {text:string}) {
       notify('Решение отправлено. Проверьте статус в Strapi.');
     } catch {
       notify(sent ? 'Не удалось подтвердить приём решения. Обновите статус перед повтором.' :
-        docs ? 'Подписание не удалось. Проверьте пароль и ключ проверяющего.' :
+        docs ? 'Подписание не удалось. Нажмите «Проверить ключ и пароль» для диагностики.' :
         'Подписание не удалось. Проверьте пароль, ключ и три разных документа по этому этапу.');
     } finally {wait(false);}
   }
@@ -243,18 +291,40 @@ function ReviewStage(props:Props & {text:string}) {
         </ul>
       </div>}
     {decision && <p>{effect}.</p>}
-    {spki ? <details><summary>На другом устройстве или после очистки браузера</summary>
-      <label>Зашифрованная копия reviewer-private.json
-        <input ref={backup} type="file" disabled={busy} style={field} accept=".json,application/json"/>
-      </label>
-    </details> : <p>При первой подписи браузер скачает зашифрованный ключ reviewer-private.json. Сохраните файл отдельно от пароля для проверки перевода.</p>}
+    {spki ? <div style={{display:'grid',gap:8}}>
+      <strong>Ключ подписи</strong>
+      <p role="status">{sourceStatus ? keyStatus[sourceStatus] : 'Проверяем наличие ключа…'}</p>
+      <details open={!!backupFile || (!!sourceStatus && !sourceReady)}>
+        <summary>Использовать резервную копию</summary>
+        <label>Зашифрованная копия reviewer-private.json
+          <input ref={backup} type="file" disabled={busy || checking} style={field} accept=".json,application/json"
+            onChange={e=>changeBackup(e.target.files?.[0])}/>
+        </label>
+        {backupFile && <button type="button" disabled={busy || checking} onClick={()=>changeBackup()}>Убрать файл</button>}
+        <p>При подписи файл сохранится в браузере, если хранилище доступно и место для этого ключа свободно. Существующий ключ останется без изменений.</p>
+      </details>
+      <small>Используйте пароль, заданный при подключении устройства. Файл и пароль остаются в браузере.</small>
+    </div> : <p>При первой подписи браузер скачает зашифрованный ключ reviewer-private.json. Сохраните файл отдельно от пароля для проверки перевода.</p>}
     <label>Отдельный пароль ключа · минимум 16 символов
-      <input ref={password} type="password" required minLength={16} autoComplete="off" disabled={busy} style={field}/>
+      <input ref={password} type="password" required minLength={16} autoComplete="off" disabled={busy || checking || !sourceReady}
+        onChange={()=>setCheckResult('')} style={field}/>
     </label>
+    {spki && <>
+      <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
+        <button type="button" disabled={busy || reading || checking || !sourceReady} onClick={()=>checkKey()}
+          style={{padding:10,border:'1px solid #8b93a5',borderRadius:8}}>
+          {checking ? 'Проверяем ключ…' : 'Проверить ключ и пароль'}
+        </button>
+        {sourceStatus==='device' && <button type="button" disabled={busy || reading || checking}
+          onClick={()=>checkKey(true)}>Скачать зашифрованную копию</button>}
+      </div>
+      <small>Проверка проходит на устройстве без отправки решения. Пароль нужен и для скачивания копии.</small>
+      {checkResult && <p role="status">{checkResult}</p>}
+    </>}
     {!spki && <label>Повторите пароль ключа
       <input ref={repeat} type="password" required minLength={16} autoComplete="off" disabled={busy} style={field}/>
     </label>}
-    <button type="button" disabled={busy || reading || !ready} onClick={sign}
+    <button type="button" disabled={busy || checking || !sourceReady || reading || !ready} onClick={sign}
       style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
       {reading ? 'Читаем документ…' : busy ? 'Проверяем подпись…' : 'Подписать и отправить решение'}
     </button>

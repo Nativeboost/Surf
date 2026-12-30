@@ -78,7 +78,7 @@ const fingerprintPattern=/^SHA-256:[a-f0-9]{64}$/;
 // This identifies an original file in the protected dossier. The reviewer
 // still needs to inspect its contents and confirm the finding separately.
 export async function evidenceFingerprint(file:File) {
-  if (!file.size || file.size>52428800 || /^(reviewer-private.*\.json|Surf-live-.*\.json)$/i.test(file.name))
+  if (!file.size || file.size>52428800 || /^(reviewer-private|surf-receiving-keystore|mandate|Surf-live-).*\.json$/i.test(file.name))
     throw Error('Выберите исходный документ до 50 МБ.');
   const bytes=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
   return 'SHA-256:'+Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');

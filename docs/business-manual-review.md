@@ -55,6 +55,14 @@ For a paid, pre-bound reservation, open **Risk & Compliance → Business → П�
 4. Choose the decision and sign on the enrolled device. Save the local JSON bundle in the protected case system. It contains the public key, scope facts, three document texts and the signed decision. To reproduce the three SHA-256 values, hash each decoded `documents[i].text` as UTF-8 including its final newline in sanctions, source, assessment order. The server receives the existing seven-field decision. The file proves local signing, not server acceptance. Check the current status separately.
 5. After a successful payer decision, review **Перевод** separately. Compare the two payer report digests shown automatically with the signed payer bundle. No finding or decision is copied into the next stage. A download can be retried on the same page before closing or reloading it. Keep signed bundles private.
 
+### Checking a registered signing key
+
+Open the paid case in the original browser profile on cms.surf.cards. **Ключ подписи** compares the local record with the full registered public key and owner. A matching public key does not establish possession. Use **Проверить ключ и пароль** for a local unlock check without saving a key or submitting a decision. **Скачать зашифрованную копию** requires the signing password and saves the encrypted backup only.
+
+On another trusted device, use **Использовать резервную копию** and select the original `reviewer-private.json`. The chosen file takes precedence for this stage. A successful signing operation caches the verified key only in an empty slot. If storage is unavailable or holds a different key, select the backup again for the second stage. The receiving wallet backup and the public mandate cannot sign either decision.
+
+If the signing password or all encrypted copies are lost, preserve browser storage, the public registration and the paid order. Escalate to Compliance for reconciliation. The enrollment flow cannot reset the password or replace the pinned key for an existing payment. Do not request a second payment.
+
 ### Recovering a missing registration
 
 Open **Risk & Compliance** on `cms.surf.cards` as the designated admin. Check for **Оператор и проверяющий**, the current server check time, invoice reference and key identifier. The identifier is a short checksum for comparison only. The server checks the full public key and proof. If the panel cannot read the record, it must report that error. A read error cannot establish that the key is missing.
