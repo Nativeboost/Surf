@@ -47,6 +47,40 @@ test('a signing access incident cannot stand in for source evidence',()=>{
   assert.throws(()=>buildReports(p,findings,'pass'));
 });
 
+test('only the pilot payer can document findings from a protected record directly in the signed source report',async()=>{
+  const p=pilotPacket('payer');
+  const note={record:'Именная биржевая выписка за декабрь',ownership:'Владелец счёта совпал с плательщиком в досье',
+    origin:'История покупки и вывода USDT подтверждает происхождение перевода'};
+  const v={...complete,sanctionsRef:'',sourceRef:'',sourceObservation:note};
+  assert.equal(readyToSign(v,'pass',p,now),true);
+  const docs=buildReports(p,v,'pass',now);
+  for(const [key,value] of Object.entries(note)){
+    assert.ok(docs[1].text.includes(value));
+    assert.ok(!docs[0].text.includes(value) && !docs[2].text.includes(value));
+    const changed={...v,sourceObservation:{...note,[key]:value+' в защищённом архиве'}};
+    assert.notEqual(digest(docs[1].text),digest(buildReports(p,changed,'pass',now)[1].text));
+    for(const bad of ['', '  ', 'Всё в порядке', 'Проверено', 'Со слов владельца счёта', 'Факты из Tatum',
+      'Сверено по TXID '+receipt.txId, 'Номер обращения KR-'+'a'.repeat(24), 'Указанный адрес a@example.com',
+      api.reviewStatements(false,true).source, 'Запись из истории '+receipt.screeningEventId]){
+      const invalid={...v,sourceObservation:{...note,[key]:bad}};
+      assert.equal(readyToSign(invalid,'pass',p,now),false);
+      assert.throws(()=>buildReports(p,invalid,'pass',now));
+    }
+  }
+  assert.equal(await reportFiles(docs)[1].text(),docs[1].text);
+  for(const change of [{sourceRef:'F-2'},{sourceRef:'SHA-256:'+digest('original')},
+    {sourceObservation:{...note,origin:note.ownership}}, {sourceChecked:false},{riskChecked:false},
+    {sanctionsChecked:false},{sourceObservation:undefined},{rationale:''}])
+    assert.equal(readyToSign({...v,...change},'pass',p,now),false);
+  for(const other of [pilotPacket('transfer'),packet('payer'),{...p,subject:'surf-account-7'},
+    {...p,receipt:{...receipt,tatumSender:'flagged'}}, {...p,facts:{...p.facts,policy:digest('policy')}}])
+    assert.equal(readyToSign({...v,sanctionsRef:'S-1'},'pass',other,now),false);
+  assert.equal(readyToSign(v,'pass',p,receipt.receivedAt+86400000),false);
+  assert.equal(readyToSign(v,'',p,now),false);
+  for(const sourceRef of ['Tatum','TXID','not_listed','свои средства'])
+    assert.equal(readyToSign({...complete,sanctionsRef:'',sourceRef},'pass',p,now),false);
+});
+
 test('pilot address evidence requires a verified event, source evidence and all three reviewer findings',()=>{
   for(const stage of ['payer','transfer']){
     const p=pilotPacket(stage);
@@ -59,7 +93,9 @@ test('pilot address evidence requires a verified event, source evidence and all 
       assert.ok(docs[0].text.includes(fact),fact);
     assert.ok(docs[1].text.includes(v.sourceRef));
     for(const doc of docs) assert.doesNotMatch(doc.text,unsupportedNameCheck);
-    for(const key of ['sanctionsChecked','sourceChecked','riskChecked','rationale','sourceRef']){
+    const required=['sanctionsChecked','sourceChecked','riskChecked','rationale'];
+    if(stage==='payer') required.push('sourceRef');
+    for(const key of required){
       const absent={...v,[key]:typeof v[key]==='string'?'  ':false};
       assert.equal(missingForApproval(absent,p).length,1,key);
       assert.equal(readyToSign(absent,'pass',p),false,key);
@@ -72,6 +108,43 @@ test('pilot address evidence requires a verified event, source evidence and all 
       assert.throws(()=>buildReports(p,{...v,sourceRef},'pass',now));
     }
   }
+});
+
+test('only the exact pilot transfer can refer to its signed payer source report without reattaching it',()=>{
+  const p=pilotPacket('transfer');
+  const r=p.receipt;
+  const v={...complete,sanctionsRef:'',sourceRef:'',rationale:draftRationale(p,now)};
+  const untouched={...initialFindings,rationale:v.rationale};
+  assert.equal(readyToSign(untouched,'pass',p,now),false);
+  assert.equal(readyToSign(v,'',p,now),false);
+  assert.match(buildReports(p,untouched,'',now)[1].text,/Требуется проверка/);
+  for(const key of ['sanctionsChecked','sourceChecked','riskChecked','rationale']){
+    const incomplete={...v,[key]:initialFindings[key]};
+    assert.equal(readyToSign(incomplete,'pass',p,now),false);
+    assert.throws(()=>buildReports(p,incomplete,'pass',now));
+  }
+  assert.deepEqual(missingForApproval(v,p,now),[]);
+  assert.ok(readyToSign(v,'pass',p,now));
+  const report=buildReports(p,v,'pass',now)[1].text;
+  assert.ok(report.includes('SHA-256 '+r.payerReports.source));
+  assert.ok(report.includes(r.txId) && report.includes(r.reference));
+  assert.ok(report.includes(api.reviewStatements(true,true).source));
+  assert.match(report,/подписанный отчёт по плательщику для этого счёта/);
+  assert.doesNotMatch(report,/не указаны/);
+  assert.notEqual(digest(report),r.payerReports.source);
+  const others=[pilotPacket('payer'),packet('transfer'),{...p,subject:'surf-account-7'},
+    {...p,facts:{...p.facts,policy:digest('other policy')}},{...p,facts:{...p.facts,prior:undefined}},
+    {...p,receipt:{...r,payerReports:undefined}},
+    {...p,receipt:{...r,payerReports:{...r.payerReports,source:'invalid'}}},
+    {...p,receipt:{...r,sender:'41'+'c'.repeat(40)}},{...p,receipt:{...r,index:1}},
+    {...p,receipt:{...r,tatumSender:'flagged'}},{...p,receipt:{...r,reference:'live-'+'2'.repeat(32)}}];
+  for(const other of others){
+    const noSource={...complete,sourceRef:''};
+    assert.equal(readyToSign(noSource,'pass',other,now),false);
+    assert.throws(()=>buildReports(other,noSource,'pass',now));
+  }
+  assert.equal(readyToSign(v,'pass',p,r.receivedAt+86400000),false);
+  assert.equal(readyToSign({...v,sourceRef:'KR-'+'B'.repeat(24)},'pass',p,now),false);
 });
 
 test('address-only screening never applies outside this pilot or to unverified receipts',()=>{
@@ -315,8 +388,8 @@ test('pilot reviewer sees one source file picker and a recorded address screenin
     const p=pilotPacket(transfer?'transfer':'payer');
     const draft=draftRationale(p,now);
     const findings={...initialFindings,rationale:draft};
-    const render=sourceRef=>{
-      const current={...findings,sourceRef};
+    const render=(sourceRef,sourceObservation)=>{
+      const current={...findings,sourceRef,sourceObservation};
       return renderToStaticMarkup(createElement(ui.ReviewDocuments,{
         receipt:p.receipt,transfer,addressReview:true,docs:buildReports(p,current,'',now),
         findings:current,draft,update:()=>{},busy:false,
@@ -325,12 +398,31 @@ test('pilot reviewer sees one source file picker and a recorded address screenin
     const html=render('');
     assert.equal(html.match(/id="surf-source-evidence"/g)?.length,1);
     assert.match(html,/id="surf-source-evidence"[^>]*tabindex="-1"[^>]*scroll-margin-top:96px/i);
-    assert.match(html,/Нужен документ или номер записи в досье/);
+    if(transfer){
+      assert.match(html,/Подписанный отчёт об источнике средств уже привязан/);
+      assert.ok(html.includes('SHA-256 '+p.receipt.payerReports.source));
+      assert.doesNotMatch(html,/опишите проверку по досье|Описать проверку по досье/);
+      assert.match(html,/<details><summary[^>]*>Дополнительный документ или номер записи \(необязательно\)/);
+      assert.ok(html.includes(api.reviewStatements(true,true).source));
+    }else{
+      assert.match(html,/Описать проверку по досье/);
+      assert.doesNotMatch(render(complete.sourceRef),/Описать проверку по досье/);
+      const observation=render('',{record:'',ownership:'',origin:''});
+      assert.match(observation,/Какую запись вы изучили/);
+      assert.match(observation,/право плательщика распоряжаться/);
+      assert.match(observation,/Какие операции подтверждают происхождение/);
+      assert.equal(observation.match(/<textarea[^>]*><\/textarea>/g)?.length,3);
+      assert.doesNotMatch(observation,/type="file"|type="text"|checked=""|Одобрить/);
+      assert.doesNotMatch(html,/Повторно выбирать документ|Дополнительный документ/);
+    }
     assert.match(html,/Заново подтвердите источник средств и оценку рисков/);
     assert.match(html,transfer ? /историю вывода с аккаунта плательщика/ : /именная выписка/);
     const visibleSection=html.split('id="surf-source-evidence"')[1].split('<details')[0];
-    assert.match(visibleSection,/type="file"/);
-    assert.match(visibleSection,/номер существующей записи в досье[^<]*<input[^>]*type="text"/);
+    if(transfer) assert.doesNotMatch(visibleSection,/type="file"|type="text"/);
+    else {
+      assert.match(visibleSection,/type="file"/);
+      assert.match(visibleSection,/номер существующей записи в досье[^<]*<input[^>]*type="text"/);
+    }
     assert.match(render(complete.sourceRef),/Номер указан. Сверьте запись с досье/);
     const attached=render('SHA-256:'+digest('source document'));
     assert.match(attached,/Документ привязан/);

@@ -2,6 +2,7 @@ import {ReviewerEnrollment,saveMandate} from './ReviewerEnrollment';
 import type {ReviewReceipt} from './reviewReports';
 import {InlineBusinessReview,downloadReviewFile} from './InlineBusinessReview';
 import {canReview,verifyMandate} from './reviewerMandate';
+import {checkReviewerKey,prepareReplacement} from './reviewerDevice';
 import {useEffect,useRef,useState} from 'react';
 import {useFetchClient} from '@strapi/strapi/admin';
 
@@ -29,11 +30,14 @@ const checkLabels = {
   enrolled:'Подпись проверяющего настроена',
 };
 type SigningIncident={id:string;reference:string;openedAt:string;keyId:string};
+type Grant={pilot:string;owner:string;reviewer:number;spki:string;proof:string};
+type Rotation={reference:string;incidentId:string;keyId:string;replacement:Grant;ready:boolean};
 type Setup = {
   signingIncident?:SigningIncident;
+  rotation?:Rotation; canRotate?:boolean;
   checks:Record<keyof typeof checkLabels,boolean>|null;
   signer?:string; enrollmentOwner?:string;
-  proposal?:{pilot:string;owner:string;reviewer:number;spki:string;proof:string};
+  proposal?:Grant;
   registration?:{checkedAt:string;role:'operator'|'operator_reviewer';keyId:string|null};
   conflict?:boolean; awaitingBinding?:boolean;
   canReserve?:boolean; canOpen?:boolean; canRenew?:boolean; quoteReady?:boolean; waitingForReceipt?:boolean;
@@ -46,8 +50,103 @@ type Setup = {
   device?:{owner:string;spki:string};
 };
 
-function SigningRecovery({reference,keyId,incident,canRequest}:{
+const rotationPath='/surf-finance/business-signing-rotation';
+const recoveryButton={padding:10,borderRadius:8,border:'1px solid var(--line)',color:'var(--link)',cursor:'pointer'};
+function KeyReplacement({current,grant,rotation,refresh,lock}:{
+  current:SigningIncident;grant:Grant;rotation?:Rotation;refresh:()=>void;lock:(value:boolean)=>void;
+}) {
+  const {post}=useFetchClient();
+  const first=useRef<HTMLInputElement>(null),second=useRef<HTMLInputElement>(null);
+  const [message,tell]=useState('');
+  const [busy,wait]=useState(false);
+  const [show,expand]=useState(false);
+  const {reference,id:incidentId}=current;
+  async function copyAgain() {
+    if (!rotation || busy) return;
+    const secret=first.current?.value ?? '';
+    if (first.current) first.current.value='';
+    wait(true);lock(true);
+    try {
+      const result=await checkReviewerKey({owner:grant.owner,spki:rotation.replacement.spki},secret,downloadReviewFile);
+      tell(result==='verified' ? 'Проверьте новую копию в загрузках браузера.' :
+        'Проверьте новый пароль и используйте профиль, в котором создали замену.');
+    } catch {tell('Не удалось скачать копию. Проверьте настройки браузера.');}
+    finally {wait(false);lock(false);}
+  }
+  async function change() {
+    if (busy || (rotation && !rotation.ready)) return;
+    const secret=first.current?.value ?? '';
+    if (!rotation && (secret.length<16 || secret!==second.current?.value))
+      return tell('Введите дважды одинаковый новый пароль длиной от 16 символов.');
+    if (rotation && !window.confirm('Включить ключ '+rotation.keyId+' для этого счёта? Старая подпись перестанет приниматься.')) return;
+    wait(true); lock(true); tell('');
+    if (first.current) first.current.value='';
+    if (second.current) second.current.value='';
+    let prepared=false;
+    try {
+      if (!rotation) {
+        const {spki,proof,rotationProof,backup}=await prepareReplacement(
+          grant.owner,grant.spki,secret,reference,incidentId);
+        downloadReviewFile(backup);
+        prepared=true;
+        const {data}=await post<Rotation>(rotationPath,{action:'prepare',reference,incidentId,spki,proof,rotationProof});
+        if (data.reference!==reference || data.incidentId!==incidentId ||
+            (await verifyMandate(data.replacement,grant.owner)).spki!==spki) throw Error();
+      } else {
+        const {data}=await post<{activated:boolean;reference:string;keyId:string}>(rotationPath,
+          {action:'activate',reference,incidentId,spki:rotation.replacement.spki});
+        if (!data.activated || data.reference!==reference || data.keyId!==rotation.keyId) throw Error();
+      }
+    } catch {
+      tell(rotation || prepared ? 'Сервер не подтвердил замену. Сохраните копию и нажмите «Проверить статус».' :
+        'Браузер не смог создать и проверить ключ. Проверьте доступ к локальному хранилищу.');
+      return;
+    } finally {wait(false);lock(false);}
+    refresh();
+  }
+  return <div style={{display:'grid',gap:10}}>
+    {rotation ? <>
+      <strong>Новый ключ · <code>{rotation.keyId}</code></strong>
+      <details>
+        <summary style={{cursor:'pointer'}}>Скачать зашифрованную копию повторно</summary>
+        <label>Пароль нового ключа
+          <input type="password" autoComplete="off" ref={first} disabled={busy} style={{width:'100%',padding:10}}/>
+        </label>
+        <button type="button" disabled={busy} style={recoveryButton} onClick={copyAgain}>Проверить и скачать копию</button>
+      </details>
+      {rotation.ready ? <>
+        <p>Cloudflare подтвердил новый открытый ключ. Сверьте его метку с именем сохранённой копии.</p>
+        <button type="button" disabled={busy} style={recoveryButton} onClick={change}>Завершить замену ключа</button>
+      </> : <>
+        <p>Копия создана на устройстве проверяющего. Для активации сверьте метку и обновите в Cloudflare
+          привязку SURF_BUSINESS_AML_MANDATE для surf-strapi-cms. Затем нажмите «Проверить статус».</p>
+        <button type="button" style={recoveryButton} onClick={async()=>{
+          try {await navigator.clipboard.writeText(JSON.stringify(rotation.replacement));tell('Новый публичный мандат скопирован.');}
+          catch {tell('Копирование недоступно. Скачайте публичный мандат.');}
+        }}>Скопировать новый публичный мандат</button>
+        <button type="button" onClick={()=>saveMandate(rotation.replacement)}>Скачать новый mandate.json</button>
+      </>}
+    </> : !show ?
+      <button type="button" style={recoveryButton} onClick={()=>expand(true)}>Перевыпустить ключ подписи</button> :
+      <>
+        <p>На доверенном устройстве назначенного проверяющего задайте новый пароль. Браузер скачает зашифрованную копию. Сохраните её отдельно от пароля. Прежний ключ останется действующим до смены привязки.</p>
+        <label>Новый пароль подписи · от 16 символов
+          <input type="password" autoComplete="new-password" ref={first} disabled={busy} style={{width:'100%',padding:10}}/>
+        </label>
+        <label>Повторите новый пароль
+          <input type="password" autoComplete="new-password" ref={second} disabled={busy} style={{width:'100%',padding:10}}/>
+        </label>
+        <button type="button" disabled={busy} style={recoveryButton} onClick={change}>
+          {busy ? 'Проверяем новый ключ…' : 'Создать ключ и скачать копию'}
+        </button>
+      </>}
+    {message && <p role="status">{message}</p>}
+  </div>;
+}
+
+function SigningRecovery({reference,keyId,incident,canRequest,grant,rotation,refresh,lock}:{
   reference:string;keyId:string;incident?:SigningIncident;canRequest:boolean;
+  grant?:Grant;rotation?:Rotation;refresh:()=>void;lock:(value:boolean)=>void;
 }) {
   const {post}=useFetchClient();
   const [submitted,setSubmitted]=useState<SigningIncident>();
@@ -72,7 +171,10 @@ function SigningRecovery({reference,keyId,incident,canRequest}:{
       {current ? <>
         <strong role="status">Обращение {current.id} зарегистрировано в Strapi</strong>
         <p>Счёт {current.reference} · {new Date(current.openedAt).toLocaleString('ru-RU')}</p>
-        <p>Нужна независимая проверка полномочий для замены ключа. Сообщите номер ответственному за комплаенс по защищённому каналу. Автоматической рассылки нет.</p>
+        {current.keyId!==keyId ? <strong>Ключ заменён. Действующая метка · {keyId}</strong> :
+          grant ? <KeyReplacement current={current} grant={grant} rotation={rotation} refresh={refresh} lock={lock}/> :
+          submitted ? <p>Нажмите «Проверить статус», чтобы перейти к замене ключа.</p> :
+          <p>Перевыпуск доступен назначенному оператору до первого решения в пределах срока проверки.</p>}
       </> : <>
         <p>Если копия не открывается, зарегистрируйте проблему в Strapi. Система свяжет обращение с этим счётом и действующим ключом.</p>
         <button type="button" disabled={busy} onClick={request}
@@ -81,7 +183,7 @@ function SigningRecovery({reference,keyId,incident,canRequest}:{
         </button>
         {failed && <p role="alert">Регистрация не подтверждена. Нажмите «Проверить статус».</p>}
       </>}
-      <small>Обращение сохраняет прежний ключ, оплату и срок проверки. Для одобрения по-прежнему нужны документ или запись об источнике средств и подпись независимого проверяющего.</small>
+      <small>Замена ключа не меняет оплату и срок проверки. Решение по платежу подписывается отдельно.</small>
     </div>
   </details>;
 }
@@ -151,6 +253,10 @@ export function BusinessReview() {
       if (!current?.data?.checks) throw Error();
       const {proposal,registration}=current.data;
       if (proposal) await verifyMandate(proposal,proposal.owner);
+      const {rotation,signingIncident}=current.data;
+      if (rotation && (!proposal || !signingIncident || rotation.incidentId!==signingIncident.id ||
+          rotation.reference!==current.data.invoice?.reference || rotation.reference!==signingIncident.reference ||
+          (await verifyMandate(rotation.replacement,proposal.owner)).spki===proposal.spki)) throw Error();
       if ((current.data.awaitingBinding && !proposal) ||
           (registration && (!!registration.keyId!==!!proposal ||
             !Number.isFinite(Date.parse(registration.checkedAt))))) throw Error();
@@ -279,7 +385,14 @@ export function BusinessReview() {
         Скачать · {file.name.endsWith('payer.json')?'Плательщик':'Перевод'} · {new Date(file.lastModified).toLocaleTimeString('ru-RU')}
       </button>)}
     </div>}
-    {currentCase && !busy && !error && <InlineBusinessReview key={currentCase.scope}
+    {!busy && setup?.invoice && setup.registration?.keyId && <SigningRecovery
+      key={setup.invoice.reference+setup.registration.keyId} reference={setup.invoice.reference}
+      keyId={setup.registration.keyId} incident={setup.signingIncident}
+      grant={reviewer && setup.canRotate ? setup.proposal : undefined} rotation={setup.rotation}
+      lock={active=>{enrolling.current=active;setEnrollmentBusy(active);}} refresh={()=>{void read();}}
+      canRequest={!!(reviewer && setup.checks?.enrolled && data?.state==='payer' &&
+        data.receipt?.reference===setup.invoice.reference && setup.payment?.state==='aml_pending')}/>}
+    {currentCase && !busy && !error && !setup?.rotation?.ready && <InlineBusinessReview key={currentCase.scope}
       {...currentCase} reference={setup?.invoice?.reference} subject={intake ? undefined : data?.subject}
       receipt={intake ? undefined : data?.receipt ?? (setup?.invoice ? null : undefined)}
       onArchive={file=>keep(previous=>[...previous,file])} submit={async ({spki,proof,report})=>{
@@ -291,11 +404,6 @@ export function BusinessReview() {
         } else await post(path,report);
         await read();
       }}/>}
-    {!busy && setup?.invoice && setup.registration?.keyId && <SigningRecovery
-      key={setup.invoice.reference+setup.registration.keyId} reference={setup.invoice.reference}
-      keyId={setup.registration.keyId} incident={setup.signingIncident}
-      canRequest={!!(reviewer && setup.checks?.enrolled && data?.state==='payer' &&
-        data.receipt?.reference===setup.invoice.reference && setup.payment?.state==='aml_pending')}/>}
     {reviewer && setup?.enrollmentOwner && !setup.proposal && !setup.checks?.enrolled &&
       <fieldset key={setup.enrollmentOwner} disabled={busy} style={{border:0,padding:0,minWidth:0}}>
         <legend style={{fontWeight:600,marginBottom:8}}>Подпись проверяющего</legend>
@@ -304,7 +412,7 @@ export function BusinessReview() {
           setEnrollmentBusy(active);
         }} onEnrolled={()=>{void read();}} />
       </fieldset>}
-    {!busy && setup?.proposal && <div style={{display:'grid',gap:10}}>
+    {!busy && setup?.proposal && !setup.rotation && <div style={{display:'grid',gap:10}}>
       <strong role="status">{setup.checks?.enrolled ? 'Подпись проверяющего настроена.' :
         'Strapi подтвердила подпись. Завершите привязку в Cloudflare.'}</strong>
       <details open={!setup.checks?.enrolled}>

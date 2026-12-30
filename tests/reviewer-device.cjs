@@ -166,6 +166,68 @@ test('device enrollment proves possession and reuses the encrypted key after a w
   assert.equal(rows.size,2);
 });
 
+test('a replacement proves its exact case and keeps both signing keys usable in separate slots',async()=>{
+  const rows=new Map(),api=device(rows);
+  const first=randomBytes(24).toString('hex'),second=randomBytes(24).toString('hex');
+  const {spki:oldSpki}=await api.enrollOnDevice(owner,first);
+  const original=new Map(rows);
+  const reference='live-'+'e'.repeat(32),incident='KR-'+'D'.repeat(24);
+  const result=await api.prepareReplacement(owner,oldSpki,second,reference,incident);
+  assert.deepEqual(Object.keys(result).sort(),['backup','proof','rotationProof','spki']);
+  const {spki,proof,rotationProof,backup}=result;
+  assert.notEqual(spki,oldSpki);
+  assert.equal(backup.name,'reviewer-private-'+digest(spki).slice(0,16)+'.json');
+  const encrypted=await backup.text();
+  assert.equal(encrypted.includes(second),false);
+  assert.deepEqual([...rows],[...original,[JSON.stringify([key.pilot,key.reviewerId,owner,spki]),encrypted]]);
+  await key.verifyProof(owner,spki,proof);
+  const payload=['surf-business-reviewer-rotation-v1',owner,reference,incident,oldSpki,spki];
+  const valid=(fields,signer=spki,signature=rotationProof)=>verify('sha256',Buffer.from(JSON.stringify(fields)),
+    {key:Buffer.from(signer,'base64'),type:'spki',format:'der',dsaEncoding:'ieee-p1363'},Buffer.from(signature,'base64'));
+  assert.equal(valid(payload),true);
+  assert.equal(valid(payload,oldSpki),false);
+  assert.equal(valid(payload,spki,proof),false);
+  for (let i=0;i<payload.length;i++) assert.equal(valid(payload.with(i,payload[i]+'!')),false);
+  const reloaded=device(rows),bound={owner,spki};
+  assert.equal(await reloaded.checkReviewerKey({owner,spki:oldSpki},first),'verified');
+  assert.equal(await reloaded.checkReviewerKey(bound,first),'locked');
+  const copies=[];
+  assert.equal(await reloaded.checkReviewerKey(bound,second,file=>copies.push(file)),'verified');
+  assert.equal(copies[0].name,backup.name);
+  assert.equal(await copies[0].text(),encrypted);
+  assert.equal(await reloaded.inspectReviewerKey({...bound,owner:digest('other')}),'missing');
+  const files=['one','two','three'].map(t=>new File([t],t));
+  const input={...bound,password:second,scope:digest('case'),decision:'hold',files};
+  const {report,spki:used}=await reloaded.signOnDevice(input);
+  assert.equal(used,spki);
+  assert.equal(valid(['manual_business_v1',input.scope,report.at,'hold',...['one','two','three'].map(digest)],
+    spki,report.signature),true);
+  const restored=device(original);
+  assert.equal(await restored.inspectReviewerKey(bound),'mismatch');
+  assert.equal((await restored.signOnDevice({...input,backup})).spki,spki);
+  assert.deepEqual(original,rows);
+  assert.equal(await restored.inspectReviewerKey(bound),'device');
+});
+
+test('replacement fails closed on malformed context, inaccessible storage and failed readback',async()=>{
+  const password=randomBytes(24).toString('hex');
+  const {spki}=await device(new Map()).enrollOnDevice(owner,password);
+  const args=[owner,spki,password,'live-'+'e'.repeat(32),'KR-'+'D'.repeat(24)];
+  let created=0;
+  const guard={...key,createVault(){created++;throw Error();}};
+  const blocked={open(){throw Error();}};
+  const api=load('reviewerDevice',{'./reviewerKey':guard},blocked);
+  for (const [index,value] of [[0,'other'],[1,'bad'],[1,'A'.repeat(122)+'=='],[2,'short'],[3,'other'],[4,'bad']])
+    await assert.rejects(api.prepareReplacement(...args.with(index,value)));
+  await assert.rejects(load('reviewerDevice',{'./reviewerKey':guard},blocked,false).prepareReplacement(...args));
+  assert.equal(created,0);
+  await assert.rejects(load('reviewerDevice',{'./reviewerKey':key},blocked).prepareReplacement(...args));
+  const noWrite=new Map();
+  noWrite.set=()=>{};
+  await assert.rejects(device(noWrite).prepareReplacement(...args),/не сохранён/);
+  assert.equal(noWrite.size,0);
+});
+
 test('a separate hold decision uses the enrolled device key without importing a file',async()=>{
   const rows=new Map();
   const password=randomBytes(24).toString('hex');

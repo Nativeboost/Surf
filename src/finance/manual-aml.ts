@@ -391,6 +391,8 @@ export async function submitBusinessReview(app: Core.Strapi, actor: Actor, body:
     if (report.decision === 'pass' && !eligible(c,result.facts.treasury,report)) throw invalid();
     return app.db.transaction(async ({trx}) => {
       await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
+      // Another container may have activated a successor since inspect().
+      if (c.pilot===pilotScope && await reservedInvoice(app) && !await reservedReviewer(app,c)) throw invalid();
       await recordPayerReport(app,c,report);
       return {state:report.decision === 'pass' ? 'payer_verified' : 'hold'};
     });

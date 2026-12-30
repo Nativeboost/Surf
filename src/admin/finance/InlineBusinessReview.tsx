@@ -299,7 +299,7 @@ function ReviewStage(props:Props & {text:string}) {
         <ul style={{listStyle:'disc',paddingLeft:20}}>
           {missingForApproval(findings,automatic,now).map(item=><li key={item}>{item}</li>)}
         </ul>
-        {addressReview && !findings.sourceRef.trim() && <button type="button" disabled={busy || reading}
+        {addressReview && !findings.sourceRef.trim() && ((!transfer && !findings.sourceObservation) || !findings.sourceChecked) && <button type="button" disabled={busy || reading}
           style={{padding:10,borderRadius:8,border:'1px solid var(--line)',color:'var(--link)',cursor:'pointer'}}
           onClick={()=>{
             const target=document.getElementById('surf-source-evidence');

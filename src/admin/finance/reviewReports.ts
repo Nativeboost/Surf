@@ -9,6 +9,7 @@ export type ReviewReceipt = {
 export type Findings = {
   sanctionsRef:string; sourceRef:string; rationale:string; holdReason?:string;
   sanctionsChecked:boolean; sourceChecked:boolean; riskChecked:boolean;
+  sourceObservation?:{record:string; ownership:string; origin:string};
 };
 export const initialFindings:Findings = {
   sanctionsRef:'',sourceRef:'',rationale:'',sanctionsChecked:false,sourceChecked:false,riskChecked:false,
@@ -106,7 +107,32 @@ export function evidenceSession(packet:Case,spki:string|undefined,now:number) {
   return {read,save};
 }
 
-export function evidenceError(v:Findings,packet?:Case) {
+// A reviewer may describe a record they inspected in the protected dossier.
+// The description is signed in the local source report and never cached.
+// These checks catch missing or reused facts, not the truth of a finding.
+const traceOrDeclaration=/txid|tatum|not_listed|татум|со слов|самодеклараци|self.declar|kr-[a-f0-9]{24}|live-[a-f0-9]{32}/i;
+const bareAnswer=/^(?:проверено|подтверждено|да|нет|ок|ok|yes|no|approved|свои средства|собственные средства|вс[её] в порядке)[.!]?$/i;
+function observationError(v:Findings,packet:Case|undefined,now:number) {
+  const note=v.sourceObservation;
+  if (!note) return '';
+  if (packet?.facts.stage!=='payer' || !usesPilotAddressScreening(packet,now) || clean(v.sourceRef))
+    return 'Выберите один способ подтверждения источника средств для плательщика.';
+  const seen=new Set(Object.values(reviewStatements(false,true)).map(s=>s.toLowerCase()));
+  for (const [key,label] of [['record','какую запись из защищённого досье вы изучили'],
+    ['ownership','как запись связывает плательщика со средствами'],
+    ['origin','какие операции подтверждают происхождение средств']] as const) {
+    const raw=note[key];
+    const text=typeof raw==='string' ? clean(raw).toLowerCase() : '';
+    if (!/\p{L}/u.test(text) || text.length>600 || seen.has(text) || traceOrDeclaration.test(text) ||
+        bareAnswer.test(text) || text.includes('@') || /^\p{L}+[-_:]?\d+$|\d{8,}|[a-f0-9]{32,}/u.test(text) ||
+        text===packet.receipt.address.toLowerCase())
+      return 'Опишите без личных данных, '+label+'.';
+    seen.add(text);
+  }
+  return '';
+}
+
+export function evidenceError(v:Findings,packet?:Case,now=Date.now()) {
   const r=packet?.receipt;
   const refs=[clean(v.sanctionsRef),clean(v.sourceRef)];
   const reserved=[r?.txId,r?.transferKey,r?.reference,r?.screeningEventId,r?.sender,r?.address,
@@ -119,16 +145,27 @@ export function evidenceError(v:Findings,packet?:Case) {
     return 'Данные платежа и подписи уже добавлены. Выберите отдельное подтверждение из досье.';
   if (normalized[0] && normalized[0]===normalized[1]) return 'Для двух проверок выберите разные документы.';
   if (refs.some(ref=>/^sha-256:/i.test(ref) && !fingerprintPattern.test(ref))) return 'Ошибка отпечатка документа.';
-  return '';
+  if (packet?.facts.stage==='payer' && usesPilotAddressScreening(packet,now) &&
+      !fingerprintPattern.test(refs[1]) && (bareAnswer.test(refs[1]) || /^(?:tatum|татум|txid|not_listed)$/i.test(refs[1])))
+    return 'Укажите номер записи о происхождении средств в защищённом досье.';
+  return observationError(v,packet,now);
 }
 
 export function missingForApproval(v:Findings,packet?:Case,now=Date.now()) {
   const addressReview=usesPilotAddressScreening(packet,now);
+  // Only the server-verified transfer for this pilot includes the source report
+  // from its signed payer decision. A typed reference cannot supply that link.
+  const signedSource=addressReview && packet?.facts.stage==='transfer' && packet.receipt.payerReports?.source;
   const missing:string[]=[];
   if (!addressReview && !clean(v.sanctionsRef)) missing.push('документ или номер санкционной проверки');
-  if (!clean(v.sourceRef)) missing.push('документ или номер проверки источника средств');
+  if (v.sourceObservation) {
+    const issue=observationError(v,packet,now);
+    if (issue) missing.push(issue);
+  } else if (!signedSource && !clean(v.sourceRef)) missing.push(addressReview ?
+    'документ, номер записи или описание проверки источника средств по досье' : 'документ или номер проверки источника средств');
   if (!v.sanctionsChecked) missing.push(addressReview ? 'сверка адреса и применимых ограничений' : 'отметка о санкционной проверке');
-  if (!v.sourceChecked) missing.push('отметка об источнике средств');
+  if (!v.sourceChecked) missing.push(signedSource ? 'проверка связи отправителя с плательщиком и источника перевода' :
+    'отметка об источнике средств');
   if (!v.riskChecked) missing.push('отметка об оценке рисков');
   if (!clean(v.rationale)) missing.push('обоснование решения');
   return missing;
@@ -138,7 +175,7 @@ export function readyToSign(v:Findings,decision:Decision,packet?:Case,now=Date.n
   if (packet && !matchesReceipt(packet,now)) return false;
   // The factual summary alone cannot explain why the reviewer stopped a case.
   if (decision==='hold') return !!clean(v.holdReason||'');
-  return decision==='pass' && !missingForApproval(v,packet,now).length && !evidenceError(v,packet);
+  return decision==='pass' && !missingForApproval(v,packet,now).length && !evidenceError(v,packet,now);
 }
 
 // Use identical language in the checkbox and the signed review.
@@ -183,6 +220,7 @@ export function buildReports(packet:Case,v:Findings,decision:Decision,now=Date.n
   const sanctions=checked(v.sanctionsChecked,labels.sanctions);
   const source=checked(v.sourceChecked,labels.source);
   const risk=checked(v.riskChecked,labels.risk);
+  const note=addressReview && !transfer && v.sourceObservation;
   const docs=[
     [addressReview ? 'Проверка адреса отправителя' : 'Санкционная проверка',
       'Запись Surf о проверке адреса в Tatum · '+r.screeningEventId,
@@ -197,7 +235,14 @@ export function buildReports(packet:Case,v:Findings,decision:Decision,now=Date.n
       ...(r.payerReports ? ['Подписанный отчёт по плательщику · SHA-256 '+r.payerReports.source] : []),
       'Подтверждённое событие Transfer сверено с данными счёта. Сумма и получатель совпадают.',
       'Данные сети не устанавливают владельца кошелька и происхождение средств.',
-      'Материалы проверки в защищённом досье — '+(clean(v.sourceRef)||'не указаны'),source],
+      ...(note ? [
+        'Проверка по защищённому досье',
+        'Просмотренная запись — '+clean(note.record),
+        'Связь плательщика со средствами — '+clean(note.ownership),
+        'Происхождение средств — '+clean(note.origin),
+      ] : [addressReview && transfer && r.payerReports && !clean(v.sourceRef) ?
+        'Основание проверки источника средств — подписанный отчёт по плательщику для этого счёта.' :
+        'Материалы проверки в защищённом досье — '+(clean(v.sourceRef)||'не указаны')]),source],
     ['Оценка рисков и решение',...(transfer ? ['Отпечаток предыдущей подписи '+f.prior] : []),
       sanctions,source,risk,'Обоснование — '+(clean(v.rationale)||'не указано'),
       ...(decision==='hold' ? ['Причина приостановки — '+clean(v.holdReason||'')] : []),

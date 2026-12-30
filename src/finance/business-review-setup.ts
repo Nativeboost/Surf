@@ -1,7 +1,7 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice } from './business-invoice';
 import { businessCollectionStatus } from './business-collection-status';
 import { businessPilotPrice, createLiveDeposit, liveInvoice, renewableOrder, renewBusinessInvoice, reserveBusinessInvoice } from './live-deposit';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, verify } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Core } from '@strapi/strapi';
@@ -123,7 +123,7 @@ export async function createBusinessMandate(app:Core.Strapi, actor:Actor, body:u
   });
 }
 
-// This internal incident is never read by payment, mandate or decision code.
+// The incident identifies an access problem. It cannot grant signing rights.
 // One immutable record per paid reference. Never accept keys, reports, contact
 // details or free text from the browser here.
 const accessSlot=(reference:string)=>'signing-access-v1-'+reference;
@@ -143,6 +143,13 @@ function incidentSummary(record:AccessIncident) {
   const {id,reference,openedAt,keyDigest}=record;
   return {id,reference,openedAt,keyId:keyDigest.slice(0,16)};
 }
+function receiptDigestOf(row:NonNullable<Awaited<ReturnType<typeof existingBusinessOrder>>>) {
+  return digest(JSON.stringify([row.reference,row.txId,row.transferIndex,row.receivedUnits,
+    new Date(row.receivedAt).getTime(),row.address,row.treasuryAddress]));
+}
+const recordCount=(app:Core.Strapi,key:string)=>app.db.query('strapi::core-store').count({
+  where:{key:'core_surf-business-aml_'+key,environment:null,tag:null},
+});
 export async function requestSigningRecovery(app:Core.Strapi, actor:Actor, body:unknown) {
   if (!pilotReviewer(actor) || app.db.dialect.client!=='postgres') throw new errors.ForbiddenError();
   const input=body as Record<string,unknown>;
@@ -161,12 +168,9 @@ export async function requestSigningRecovery(app:Core.Strapi, actor:Actor, body:
     if (keyDigest.slice(0,16)!==input.keyId || !row || row.reference!==input.reference ||
         row.customerEmail!==config.email || !await reviewableReceipt(app,row)) throw unavailable();
     const reference=String(row.reference);
-    const receiptDigest=digest(JSON.stringify([reference,row.txId,row.transferIndex,row.receivedUnits,
-      new Date(row.receivedAt).getTime(),row.address,row.treasuryAddress]));
+    const receiptDigest=receiptDigestOf(row);
     const key=accessSlot(reference);
-    const count=()=>app.db.query('strapi::core-store').count({
-      where:{key:'core_surf-business-aml_'+key,environment:null,tag:null},
-    });
+    const count=()=>recordCount(app,key);
     const before=await accessIncident(app,reference);
     if (await count()!==(before ? 1 : 0)) throw unavailable();
     const record=before ?? {id:'KR-'+randomBytes(12).toString('hex').toUpperCase(),
@@ -176,6 +180,101 @@ export async function requestSigningRecovery(app:Core.Strapi, actor:Actor, body:
     if (!confirmed || confirmed.id!==record.id || confirmed.receiptDigest!==receiptDigest ||
         confirmed.keyDigest!==keyDigest || await count()!==1) throw unavailable();
     return incidentSummary(confirmed);
+  });
+}
+
+// Separate from enrollment. A paid, unsigned reservation may have one proposed
+// successor. The Worker pin must change out of band before a POST can commit it.
+type Rotation={
+  incidentId:string; reference:string; receiptDigest:string; proposedAt:string;
+  actor:number; previous:PilotGrant; replacement:PilotGrant; rotationProof:string;
+};
+const rotationSlot=(reference:string)=>'signing-rotation-v1-'+reference;
+const activatedSlot=(reference:string)=>'signing-activated-v1-'+reference;
+function validRotation(r:Rotation,incident:AccessIncident) {
+  const c=readMandate(r?.replacement);
+  if (!c || c.pilot!==pilotScope || readMandate(r.previous)?.pilot!==pilotScope ||
+      r.previous.spki===r.replacement.spki || r.actor!==reviewer ||
+      r.reference!==incident.reference || r.incidentId!==incident.id ||
+      digest(r.previous.spki)!==incident.keyDigest || r.receiptDigest!==incident.receiptDigest ||
+      !Number.isFinite(Date.parse(r.proposedAt)) || typeof r.rotationProof!=='string' ||
+      !/^[A-Za-z0-9+/]{86}==$/.test(r.rotationProof)) return false;
+  const challenge=['surf-business-reviewer-rotation-v1',c.owner,r.reference,r.incidentId,
+    r.previous.spki,r.replacement.spki];
+  const sig=Buffer.from(r.rotationProof,'base64');
+  return sig.toString('base64')===r.rotationProof && verify('sha256',Buffer.from(JSON.stringify(challenge)),
+    {key:c.key,dsaEncoding:'ieee-p1363'},sig);
+}
+
+async function proposedKey(app:Core.Strapi,incident:AccessIncident) {
+  const key=rotationSlot(incident.reference);
+  const r=await cases(app).get({key}) as Rotation|null;
+  if (await recordCount(app,key)!==(r==null?0:1) || (r!=null && !validRotation(r,incident))) throw unavailable();
+  return r;
+}
+
+async function unsignedReceipt(app:Core.Strapi,incident:AccessIncident) {
+  const row=await existingBusinessOrder(app,{subject});
+  return !!row && row.reference===incident.reference && receiptDigestOf(row)===incident.receiptDigest &&
+    row.customerEmail===process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase() &&
+    !row.paidAt && !row.refundTxId && !row.refundedAt && !row.issuerAttemptAt && !row.issuerCardId &&
+    !row.sweepTxId && await reviewableReceipt(app,row) &&
+    await recordCount(app,accessSlot(incident.reference))===1 &&
+    await recordCount(app,'payer-v1-'+subject)===0 && !await payerReview(app,subject) &&
+    await recordCount(app,activatedSlot(incident.reference))===0 &&
+    !await app.db.query('api::flex-pilot-card.flex-pilot-card').count({where:{ownerSubject:subject}});
+}
+
+function rotationView(r:Rotation,ready:boolean) {
+  return {incidentId:r.incidentId,reference:r.reference,keyId:digest(r.replacement.spki).slice(0,16),
+    replacement:r.replacement,ready};
+}
+
+export async function rotateSigningKey(app:Core.Strapi,actor:Actor,body:unknown) {
+  if (!pilotReviewer(actor) || app.db.dialect.client!=='postgres') throw new errors.ForbiddenError();
+  if (!body || typeof body!=='object' || Array.isArray(body)) throw unavailable();
+  const {reference,incidentId,proof,rotationProof,spki,action}=body as Record<string,unknown>;
+  const fields=Object.keys(body).sort().join(',');
+  if (typeof reference!=='string' || !/^live-[a-f0-9]{32}$/.test(reference) ||
+      typeof spki!=='string' || spki.length>200 ||
+      !(action==='prepare' && fields==='action,incidentId,proof,reference,rotationProof,spki' ||
+        action==='activate' && fields==='action,incidentId,reference,spki')) throw unavailable();
+  return app.db.transaction(async({trx})=>{
+    await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
+    const {assigned,pinned,owner}=await enrollment(app);
+    const c=mandate();
+    const store=cases(app);
+    const incident=await accessIncident(app,reference);
+    const previous=await store.get({key:slot}) as PilotGrant|null;
+    if (!assigned || !pinned || !manualMode() || c?.pilot!==pilotScope || c.owner!==owner ||
+        !incident || incident.id!==incidentId || !previous || !await consistentSlot(app,previous) ||
+        readMandate(previous)?.pilot!==pilotScope || digest(previous.spki)!==incident.keyDigest ||
+        !await unsignedReceipt(app,incident)) throw unavailable();
+    const stored=await proposedKey(app,incident);
+    if (action==='prepare') {
+      if (!await reservedReviewer(app,c) || typeof proof!=='string' || typeof rotationProof!=='string') throw unavailable();
+      const replacement:PilotGrant={pilot:pilotScope,owner,reviewer,spki,proof};
+      const attempt={previous,replacement,rotationProof,actor:actor.id,incidentId:incident.id,
+        reference,receiptDigest:incident.receiptDigest,proposedAt:new Date().toISOString()};
+      if (!validRotation(attempt,incident) || (stored && stored.replacement.spki!==spki)) throw unavailable();
+      if (!stored) await store.set({key:rotationSlot(reference),value:attempt});
+      const result=await proposedKey(app,incident);
+      if (!result || result.replacement.spki!==spki) throw unavailable();
+      return rotationView(result,false);
+    }
+    // The browser cannot supply the trusted pin or substitute a new public key at activation.
+    if (!stored || stored.replacement.spki!==spki || stored.previous.proof!==previous.proof ||
+        c.key.export({type:'spki',format:'der'}).toString('base64')!==spki) throw unavailable();
+    const key=activatedSlot(reference);
+    const event={incidentId:incident.id,reference,actor:actor.id,at:new Date().toISOString(),
+      previous:incident.keyDigest,replacement:digest(spki),receiptDigest:incident.receiptDigest};
+    await store.set({key,value:event});
+    await store.set({key:slot,value:stored.replacement});
+    const audit=await store.get({key}) as typeof event|null;
+    if (audit?.replacement!==event.replacement || audit?.incidentId!==incident.id ||
+        await recordCount(app,key)!==1 || !await consistentSlot(app,stored.replacement) ||
+        !await reservedReviewer(app,c)) throw unavailable();
+    return {reference,activated:true,keyId:event.replacement.slice(0,16)};
   });
 }
 
@@ -199,12 +298,18 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   const saved = await cases(app).get({key:slot}) as PilotGrant|null;
   const proposal = saved && readMandate(saved)?.pilot===pilotScope ? saved : undefined;
   const invalid = !await consistentSlot(app,saved) || (saved!=null && !proposal) ||
-    (process.env.SURF_BUSINESS_AML_MANDATE!==undefined && !checks.enrolled) ||
-    (proposal && config && (config.pilot!==pilotScope ||
-      config.key.export({type:'spki',format:'der'}).toString('base64')!==proposal.spki));
+    (process.env.SURF_BUSINESS_AML_MANDATE!==undefined && !checks.enrolled);
   if (invalid) return {checks:{...checks,enrolled:false},conflict:true};
   const reserved = await reservedInvoice(app);
   if (reserved && (reserved.owner!==owner || reserved.operator!==reviewer || (config && !proposal)))
+    return {checks:{...checks,enrolled:false},conflict:true};
+  const incident=reserved ? await accessIncident(app,reserved.reference).catch(()=>null) : null;
+  const workerKey=config?.key.export({type:'spki',format:'der'}).toString('base64');
+  const pending=combined && proposal && incident && config?.pilot===pilotScope &&
+    incident.keyDigest===digest(proposal.spki) && await unsignedReceipt(app,incident);
+  const next=pending && incident ? await proposedKey(app,incident) : null;
+  const changed=!!(proposal && config && (config.pilot!==pilotScope || workerKey!==proposal.spki));
+  if (changed && (!next || next.replacement.spki!==workerKey))
     return {checks:{...checks,enrolled:false},conflict:true};
   const buyer={subject,email:process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase() ?? ''};
   const order=reserved ? await existingBusinessOrder(app,buyer) : null;
@@ -237,10 +342,11 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
         !current.sweepTxId && manualCleared(current) && await heldOrder(app,current))
       funding={trxFundingAddress:current.address};
   }
-  const incident=reserved && order ? await accessIncident(app,reserved.reference).catch(()=>null) : null;
-  const overview={checks,...funding,...invoice,...(incident ? {signingIncident:incidentSummary(incident)} : {}),
+  const overview={checks,...funding,...invoice,...(incident && order ? {signingIncident:incidentSummary(incident)} : {}),
+    ...(pending ? {canRotate:true} : {}),...(next ? {rotation:rotationView(next,changed)} : {}),
     ...(reserved || combined || proposal ? {registration} : {}),
     ...(proposal ? {proposal} : {})};
+  if (changed) return {...overview,checks:{...checks,enrolled:false}};
   if (proposal && !config && (order || await payerReview(app,subject)))
     return {...overview,awaitingBinding:true};
   if (!combined) return overview;
