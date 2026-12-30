@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { businessKeyStatus } from './issuers/paid-key';
-import { existingBusinessOrder, heldCheckout, manualMode, pendingReservation, reviewableReceipt, payerReview, recordPayerReport, pilotReviewer } from './manual-aml';
-import { admissionFacts, mandate, pilotReviewerId as reviewer, pilotReviewerEmailHash, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
+import { existingBusinessOrder, heldCheckout, heldOrder, manualMode, pendingReservation, reviewableReceipt, payerReview, recordPayerReport, pilotReviewer } from './manual-aml';
+import { admissionFacts, mandate, manualCleared, pilotReviewerId as reviewer, pilotReviewerEmailHash, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
 import { issuanceConfig, paidWebhookSecret, topUpLimits } from './paid-card-policy';
 import { receivingConfig } from './receiving-wallet';
 
@@ -49,7 +49,7 @@ async function unused(app:Core.Strapi,allowReceipt=false,keyOnly=false) {
 }
 
 // Only the reserving operator can open this invoice for the pinned customer.
-// The payment QR stays in the authenticated customer view.
+// The QR and address stay in the authenticated customer view.
 export async function issueBusinessInvoice(app:Core.Strapi, actor:Actor, input:unknown) {
   if (!pilotReviewer(actor) || app.db.dialect.client!=='postgres') throw new errors.ForbiddenError();
   const account=await enrollment(app);
@@ -159,11 +159,9 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
     role:combined ? 'operator_reviewer' : 'operator',
     keyId:proposal ? digest(proposal.spki).slice(0,16) : null,
   };
-  const resources = reserved && combined && (!order || ['allocating','awaiting','received'].includes(order.paymentState))
-    ? await businessCollectionStatus(app,reserved.reference,!order && checks.enrolled) : null;
-  // A TRX destination never belongs to the shared overview.
-  const {trxFundingAddress,...diagnostic}=resources ?? {trxFundingAddress:undefined};
-  const invoice = reserved ? {invoice:invoiceSummary(reserved),issuerTopUpBps:reserved.issuerTopUpBps,...diagnostic} : {};
+  const invoice = reserved ? {invoice:invoiceSummary(reserved),issuerTopUpBps:reserved.issuerTopUpBps,
+    ...(combined && (!order || ['allocating','awaiting','received'].includes(order.paymentState))
+      ? await businessCollectionStatus(app) : {})} : {};
   if (reserved && order) {
     const current=await liveInvoice(app,buyer,reserved.reference);
     const qrReady=!!current && current.state==='awaiting' && !!current.address && !!current.qr &&
@@ -171,7 +169,19 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
       new Date(current.expiresAt).getTime()>Date.now();
     Object.assign(invoice,{payment:{state:current?.state,expiresAt:current?.expiresAt,qrReady}});
   }
-  const overview={checks,...invoice,...(reserved || combined || proposal ? {registration} : {}),
+  // Collection is an outbound transfer. Only the assigned operator can
+  // resolve a real gas wait after both signed decisions. Never gate intake.
+  let funding:{trxFundingAddress?:string}={};
+  if (combined && checks.enrolled && reserved && order?.paymentState==='received' &&
+      order.sweepState==='waiting_gas' && manualCleared(order) &&
+      ('collection' in invoice && (invoice.collection==='inactive' || invoice.collection==='low'))) {
+    const current=await existingBusinessOrder(app,buyer);
+    if (current?.id===order.id && current.reference===reserved.reference &&
+        current.paymentState==='received' && current.sweepState==='waiting_gas' &&
+        !current.sweepTxId && manualCleared(current) && await heldOrder(app,current))
+      funding={trxFundingAddress:current.address};
+  }
+  const overview={checks,...funding,...invoice,...(reserved || combined || proposal ? {registration} : {}),
     ...(proposal ? {proposal} : {})};
   if (proposal && !config && (order || await payerReview(app,subject)))
     return {...overview,awaitingBinding:true};
@@ -181,24 +191,11 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   // the signed case simply because the reviewer is also the operator.
   const ready = checks.receiving && checks.issue && checks.hook && checks.limits;
   const canReserve = !reserved && ready && await unused(app);
-  const staged = reserved && !order && wallet && ready && checks.enrolled && await heldCheckout(app,buyer,wallet.treasury);
+  const canOpen = reserved && !order && wallet && ready && await heldCheckout(app,buyer,wallet.treasury);
   const canRenew = reserved && order?.paymentState==='expired' && ready && await renewableOrder(app,buyer);
-  const quoteReady=staged && await businessPilotPrice(app,buyer,'operator').catch(()=>null)===5;
-  // The remote reads can outlive the reservation or race a customer opening it.
-  if (quoteReady && reserved && wallet) {
-    const current=await reservedInvoice(app);
-    if (!current || current.reference!==reserved.reference || current.operator!==actor.id ||
-        current.owner!==owner || current.destinationHash!==reserved.destinationHash ||
-        current.treasuryHash!==reserved.treasuryHash || current.addressIndex!==reserved.addressIndex ||
-        !await heldCheckout(app,buyer,wallet.treasury) || await existingBusinessOrder(app,buyer))
-      return {checks};
-  }
-  const canOpen=quoteReady && resources?.collection==='funded';
-  const showFunding=quoteReady && trxFundingAddress && reserved && digest(trxFundingAddress)===reserved.destinationHash &&
-    (resources?.collection==='inactive' || resources?.collection==='low');
+  const quoteReady=canOpen && await businessPilotPrice(app,buyer).catch(()=>null)===5;
   const panel={...overview,...(canReserve ? {canReserve:true} : {}),
     ...(canRenew ? {canRenew:true} : {}),...(quoteReady ? {quoteReady:true} : {}),
-    ...(showFunding ? {trxFundingAddress} : {}),
     ...(canOpen ? {canOpen:true} : {})};
   if (!config) {
     // Register a public key first. This step does not solicit or accept an

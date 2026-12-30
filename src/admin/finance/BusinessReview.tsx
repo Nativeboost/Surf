@@ -74,7 +74,7 @@ export function BusinessReview() {
   const [enrollmentBusy,setEnrollmentBusy]=useState(false);
   const reviewer=canReview(setup);
   const canOpen=reviewer && setup?.checks?.enrolled && !setup.payment && setup.canOpen &&
-    setup.quoteReady && setup.collection==='funded';
+    setup.quoteReady;
   const canReserve = setup?.canReserve===true && !setup.invoice && !setup.conflict;
   async function read(file?:File, reserve=false, open=false, renew=false) {
     if (reading.current || enrolling.current || (reserve && (!canReserve || file)) ||
@@ -170,31 +170,26 @@ export function BusinessReview() {
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
         Подготовить новый счёт без запуска таймера
       </button>}
-      {setup.collection && <p role={setup.collection==='funded' ? 'status' : 'alert'}>{{
-        funded:'На адресе счёта достаточно TRX для заданного лимита комиссии. Перед переводом в казначейство сервер проверит ресурсы повторно.',
-        inactive:'Адрес TRON ещё не активирован. Подготовьте сетевую комиссию со стороны Surf до оплаты.',
-        low:'TRX меньше лимита комиссии. Проверьте делегированные ресурсы или запас TRX до оплаты.',
-        unknown:'Не удалось подтвердить запас TRX на адресе счёта. Проверьте его до оплаты.',
+      {setup.payment?.state==='treasury_pending' && setup.collection && <p role="status">{{
+        funded:'Резерв для исходящего перевода в казначейство есть. Сервер проверит его повторно.',
+        inactive:'Для исходящего перевода в казначейство Surf нужно активировать адрес.',
+        low:'Сервер проверяет делегированные ресурсы и баланс для перевода в казначейство Surf.',
+        unknown:'Не удалось проверить ресурсы для исходящего перевода. Повторите проверку статуса.',
       }[setup.collection]}</p>}
-      {setup.collection && setup.collection!=='unknown' && typeof setup.collectionBalanceSun==='number' &&
-        typeof setup.collectionLimitSun==='number' && setup.collectionLimitSun>0 && <p>
-          Баланс адреса · {trx(setup.collectionBalanceSun)}. Лимит комиссии Surf · {trx(setup.collectionLimitSun)}.
-          {setup.collectionBalanceSun<setup.collectionLimitSun &&
-            <> До лимита не хватает {trx(setup.collectionLimitSun-setup.collectionBalanceSun)}. Сеть оплачивает Surf. Сумма для клиента остаётся 5 USDT.</>}
-        </p>}
-      {!busy && reviewer && setup.checks?.enrolled && setup.quoteReady && !setup.payment && !setup.canOpen &&
-        (setup.collection==='inactive' || setup.collection==='low') && setup.trxFundingAddress &&
-        /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(setup.trxFundingAddress) &&
+      {!busy && reviewer && setup.checks?.enrolled && setup.payment?.state==='treasury_pending' &&
+        setup.trxFundingAddress && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(setup.trxFundingAddress) &&
+        typeof setup.collectionBalanceSun==='number' && typeof setup.collectionLimitSun==='number' &&
         <div style={{display:'grid',gap:10}}>
-          <strong>Только TRX от Surf · TRON Mainnet</strong>
-          <p>Пополните резерв комиссии с кошелька Surf. USDT пока не отправляйте. Таймер оплаты не запущен.</p>
+          <strong>Перевод в казначейство Surf ожидает сетевых ресурсов</strong>
+          <p>Баланс адреса · {trx(setup.collectionBalanceSun)}. Лимит комиссии · {trx(setup.collectionLimitSun)}.</p>
+          <p>Клиент уже оплатил. Ресурсы сети или TRX для исходящего перевода обеспечивает Surf. Повторно отправлять USDT не нужно.</p>
           <code style={{userSelect:'all'}}>{setup.trxFundingAddress}</code>
           <button type="button" onClick={async()=>{
             try { await navigator.clipboard.writeText(setup.trxFundingAddress!);setTrxCopyMessage('Адрес для TRX скопирован.'); }
             catch {setTrxCopyMessage('Выделите и скопируйте адрес вручную.');}
           }}>Скопировать адрес для TRX</button>
           <small role="status">{trxCopyMessage}</small>
-          <small>После зачисления TRX нажмите «Проверить статус».</small>
+          <small>После подготовки ресурсов нажмите «Проверить статус».</small>
         </div>}
       {canOpen && <p>Котировка 5 USDT доступна. Окно оплаты длится 30 минут.</p>}
       {canOpen && <button type="button" disabled={busy} onClick={()=>read(undefined,false,true)}
