@@ -1,4 +1,4 @@
-import {createVault,openVault,pilot} from './reviewerKey';
+import {createVault,openVault,pilot,reviewerId} from './reviewerKey';
 
 type SigningInput={
   owner:string;spki?:string;scope:string;decision:'pass'|'hold';password:string;
@@ -41,7 +41,7 @@ function backupFile(text:string) {
 async function deviceKey({owner,spki,password,backup}:Pick<SigningInput,'owner'|'spki'|'password'|'backup'>) {
   if (!globalThis.isSecureContext || !hex64.test(owner) || password.length<16) throw Error();
   const db=await database();
-  const id=JSON.stringify([pilot,2,owner]);
+  const id=JSON.stringify([pilot,reviewerId,owner]);
   try {
     let saved=await slot(db,id);
     if (backup) {

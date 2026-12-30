@@ -15,7 +15,10 @@ export const reviewDay = 86_400_000;
 // The pilot names an exact technical scope. It makes no assertion that a
 // policy document exists. A key proof cannot serve as either case report.
 export const pilotScope = 'surf-business-pilot-tron-5-v1';
-export type PilotGrant = {pilot:typeof pilotScope; owner:string; reviewer:2; spki:string; proof:string};
+// Single named reserving operator for this pilot. The e-mail pin is server-only.
+export const pilotReviewerId = 1;
+export const pilotReviewerEmailHash = '9920e93a254b753e3043bdec945677517c83e5278e763b021d563660f4d1d589';
+export type PilotGrant = {pilot:typeof pilotScope; owner:string; reviewer:typeof pilotReviewerId; spki:string; proof:string};
 
 export function readMandate(raw:unknown) {
   try {
@@ -26,6 +29,8 @@ export function readMandate(raw:unknown) {
     const email = process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase()!;
     if (!businessKeyStatus().businessKeyBound || !paidKeyAllows(product, subject, email) ||
         !hash(owner) || digest(subject + '\n' + email) !== owner ||
+        (subject==='surf-account-6' && (reviewer!==pilotReviewerId || !email ||
+          digest(email.trim())===pilotReviewerEmailHash)) ||
         typeof reviewer!=='number' || !Number.isSafeInteger(reviewer) || reviewer < 1 ||
         typeof spki !== 'string' || spki.length > 200) return null;
     const key = createPublicKey({format:'der', type:'spki', key:Buffer.from(spki,'base64')});
@@ -34,7 +39,7 @@ export function readMandate(raw:unknown) {
     if (fields==='owner,policy,reviewer,spki' && hash(policy))
       return {subject,email,owner,policy,reviewer,key};
     if (fields!=='owner,pilot,proof,reviewer,spki' || pilot!==pilotScope ||
-        subject!=='surf-account-6' || reviewer!==2 || email==='support@surf.cards' ||
+        subject!=='surf-account-6' ||
         typeof proof!=='string' || !/^[A-Za-z0-9+/]{86}==$/.test(proof)) return null;
     const payload = Buffer.from(JSON.stringify([pilotScope,owner,reviewer,spki]));
     const signature = Buffer.from(proof,'base64');
@@ -109,7 +114,7 @@ export function validAdmission(c: Mandate, row: ManualRow) {
       !authentic(c,admissionFacts(c,row.treasuryAddress!),r) || r.decision!=='pass' || !(expiry>opened)) return false;
   if (row.amlDetails?.manual?.intake===reservedIntake) {
     const at = new Date(row.receivedAt!).getTime();
-    return c.pilot===pilotScope && c.subject==='surf-account-6' && c.reviewer===2 &&
+    return c.pilot===pilotScope && c.subject==='surf-account-6' && c.reviewer===pilotReviewerId &&
       at>=opened && at<=expiry && expiry-opened<=30*60_000 && r.at>=at && r.at<=at+reviewDay;
   }
   return row.amlDetails?.manual?.intake===undefined && opened>=r.at && expiry<=r.at+reviewDay;

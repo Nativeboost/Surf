@@ -1,7 +1,6 @@
 import {ReviewerEnrollment,saveMandate} from './ReviewerEnrollment';
 import {InlineBusinessReview} from './InlineBusinessReview';
-import {verifyProof} from './reviewerKey';
-import {verifyMandate} from './reviewerMandate';
+import {canReview,verifyMandate} from './reviewerMandate';
 import {useEffect,useRef,useState} from 'react';
 import {useFetchClient} from '@strapi/strapi/admin';
 
@@ -32,7 +31,7 @@ type Setup = {
   checks:Record<keyof typeof checkLabels,boolean>|null;
   signer?:string; enrollmentOwner?:string;
   proposal?:{pilot:string;owner:string;reviewer:number;spki:string;proof:string};
-  registration?:{checkedAt:string;role:'operator'|'reviewer';keyId:string|null};
+  registration?:{checkedAt:string;role:'operator'|'operator_reviewer';keyId:string|null};
   conflict?:boolean; awaitingBinding?:boolean;
   canReserve?:boolean; canOpen?:boolean; canRenew?:boolean; quoteReady?:boolean; waitingForReceipt?:boolean;
   payment?:{state:string;expiresAt:string;qrReady:boolean};
@@ -67,6 +66,7 @@ export function BusinessReview() {
   const reading=useRef(false);
   const enrolling=useRef(false);
   const [enrollmentBusy,setEnrollmentBusy]=useState(false);
+  const reviewer=canReview(setup);
   const canReserve = setup?.canReserve===true && !setup.invoice && !setup.conflict;
   async function read(file?:File, reserve=false, open=false, renew=false) {
     if (reading.current || enrolling.current || (reserve && (!canReserve || file)) ||
@@ -79,7 +79,7 @@ export function BusinessReview() {
     setCopyMessage('');
     try {
       if (file) {
-        if (!data?.scope || file.size>4096) throw Error();
+        if (!reviewer || !data?.scope || file.size>4096) throw Error();
         const report = JSON.parse(await file.text());
         if (report.scope!==data.scope) throw Error();
         if (!['pass','hold'].includes(report.decision) ||
@@ -106,9 +106,10 @@ export function BusinessReview() {
       if (renew) setUnconfirmed(!reserved(current?.data?.invoice) ||
         current?.data?.invoice?.reference===setup?.invoice?.reference);
       if (reserve) setUnconfirmed(!current?.data?.checks || !reserved(current.data.invoice));
-      // Only the assigned reviewer may read payer and transfer facts.
-      if (current.data.conflict || current.data.awaitingBinding ||
-          (current.data.checks.enrolled && !current.data.signer)) {
+      // Ordinary operators need only the setup response. An unpaid reservation
+      // without a signing key has no decision to request from the reviewer API.
+      if (!canReview(current.data) || current.data.awaitingBinding ||
+          !(current.data.signer || current.data.intake)) {
         set(undefined);
         return;
       }
@@ -119,9 +120,9 @@ export function BusinessReview() {
     finally {reading.current=false;wait(false);}
   }
   useEffect(()=>{void read();},[]);
-  const intake = setup?.enrollmentOwner && setup.intake && data?.state==='unassigned'
+  const intake = reviewer && setup?.enrollmentOwner && setup.intake && data?.state==='unassigned'
     ? {...setup.intake,owner:setup.enrollmentOwner,spki:setup.proposal?.spki} : null;
-  const currentCase = intake || (setup?.device && data?.facts && data.scope &&
+  const currentCase = intake || (reviewer && setup?.device && data?.facts && data.scope &&
     (data.state==='payer' || data.state==='transfer')
     ? {...setup.device,scope:data.scope,facts:data.facts} : null);
   useEffect(()=>{
@@ -145,7 +146,7 @@ export function BusinessReview() {
     {data?.request && <strong>Заявка {data.request.reference} · {new Date(data.request.requestedAt).toLocaleString('ru-RU')}</strong>}
     {canReserve && <>
       <p>Покупатель surf-account-6 · USDT TRC-20. До проверки средства остаются на адресе счёта.</p>
-      <button type="button" disabled={busy} onClick={()=>read(undefined,true)}
+      <button type="button" disabled={busy || enrollmentBusy} onClick={()=>read(undefined,true)}
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
         Выставить счёт Business · 5 USDT
       </button>
@@ -174,7 +175,8 @@ export function BusinessReview() {
       {setup.payment && <p>{setup.payment.state==='expired' ? 'Срок счёта истёк. Не отправляйте деньги на старый адрес.' : 'Статус счёта · '+setup.payment.state}</p>}
       {setup.payment?.qrReady && <p>Адрес и QR проверены. Оплата до {new Date(setup.payment.expiresAt).toISOString()} ·{' '}
         <a href={'https://surf.cards/dashboard/cards?invoice='+setup.invoice.reference} target="_blank" rel="noreferrer">Страница оплаты</a></p>}
-      {setup.waitingForReceipt && <p>Нет подтверждённого поступления, доступного для проверки.</p>}
+      {setup.waitingForReceipt && setup.payment?.state==='awaiting' &&
+        <p>Нет подтверждённого поступления, доступного для проверки.</p>}
       <p>Расчёты и выпуск требуют проверки плательщика и поступившего перевода.</p>
     </div>}
     {unconfirmed && <p role="alert">Сервер не подтвердил выставление счёта. Обновите статус Business.</p>}
@@ -183,13 +185,12 @@ export function BusinessReview() {
       {busy ? 'Проверяем…' : 'Проверить статус'}
     </button>
     {!busy && setup?.registration && <>
-      <small>{location.hostname} · {setup.registration.role==='operator' ? 'Оператор' : 'Проверяющий'} · Проверено сервером{' '}
+      <small>{location.hostname} · {reviewer ? 'Оператор и проверяющий' : 'Оператор'} · Проверено сервером{' '}
         <time dateTime={setup.registration.checkedAt}>{new Date(setup.registration.checkedAt).toLocaleString('ru-RU')}</time>
       </small>
       {setup.registration.keyId ? <p>Метка ключа · <code>{setup.registration.keyId}</code></p> :
-        !setup.checks?.enrolled && setup.registration.role==='operator' && <p role="status">
-          Вы вошли как оператор. Чтобы открыть оплату, проверяющему нужно один раз войти в Strapi
-          под support@surf.cards в отдельном профиле браузера и нажать «Подключить устройство» в Risk &amp; Compliance.
+        !setup.checks?.enrolled && !reviewer && <p role="status">
+          Подключить устройство может только назначенный проверяющий.
         </p>}
     </>}
     {setup?.checks && <details>
@@ -208,27 +209,23 @@ export function BusinessReview() {
         if (report.scope!==currentCase.scope || (currentCase.spki && currentCase.spki!==spki)) throw Error();
         if (intake) {
           const result = await post<NonNullable<Setup['proposal']>>('/surf-finance/business-mandate',{spki,proof,report});
-          const grant = result.data;
-          if (grant.owner!==currentCase.owner || grant.reviewer!==2 ||
-              grant.pilot!=='surf-business-pilot-tron-5-v1' || grant.spki!==spki) throw Error();
-          await verifyProof(grant.owner,grant.spki,grant.proof);
+          const grant=await verifyMandate(result.data,currentCase.owner);
+          if (grant.spki!==spki) throw Error();
         } else await post(path,report);
         await read();
       }}/>}
-    {setup?.enrollmentOwner && !setup.proposal && setup.registration?.role!=='operator' && <details open={!!setup.invoice}>
-      <summary>Подпись проверяющего · support@surf.cards</summary>
-      <fieldset disabled={busy} style={{border:0,padding:0,minWidth:0}}>
+    {reviewer && setup?.enrollmentOwner && !setup.proposal && !setup.checks?.enrolled &&
+      <fieldset key={setup.enrollmentOwner} disabled={busy} style={{border:0,padding:0,minWidth:0}}>
+        <legend style={{fontWeight:600,marginBottom:8}}>Подпись проверяющего</legend>
         <ReviewerEnrollment owner={setup.enrollmentOwner} onBusyChange={active=>{
           enrolling.current=active;
           setEnrollmentBusy(active);
         }} onEnrolled={()=>{void read();}} />
-      </fieldset>
-    </details>}
+      </fieldset>}
     {!busy && setup?.proposal && <div style={{display:'grid',gap:10}}>
       <strong role="status">{setup.checks?.enrolled ? 'Подпись проверяющего настроена.' :
-        setup.registration?.role==='reviewer' ? 'Подпись зарегистрирована. Оператор завершит настройку. Ничего пересылать не нужно.' :
         'Strapi подтвердила подпись. Завершите привязку в Cloudflare.'}</strong>
-      <details open={setup.registration?.role==='operator' && !setup.checks?.enrolled}>
+      <details open={!setup.checks?.enrolled}>
         <summary>Данные для Cloudflare</summary>
         <div style={{display:'flex',gap:12,flexWrap:'wrap',marginTop:12}}>
           <button type="button" onClick={()=>saveMandate(setup.proposal)}>Скачать mandate.json</button>
@@ -241,7 +238,7 @@ export function BusinessReview() {
       </details>
       <small>Один выпуск Business на 5 USDT в TRON. Решения по плательщику и по переводу подписываются отдельно.</small>
     </div>}
-    {setup?.signer && data?.facts && <details>
+    {reviewer && setup?.signer && data?.facts && <details>
       <summary>Автономная подпись на отдельном устройстве</summary>
       <button type="button" disabled={busy} onClick={()=>saveSigner(setup.signer!)}
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
@@ -250,12 +247,12 @@ export function BusinessReview() {
       <p>Откройте файл локально на устройстве проверяющего.
       Закрытый ключ, пароль и материалы проверки должны остаться у вас.</p>
     </details>}
-    {setup?.checks?.assigned && !setup.invoice && !setup.signer && !setup.conflict && !setup.enrollmentOwner && !setup.proposal && !setup.waitingForReceipt && !setup.payment && <p>Проверяющий может зарегистрировать свой ключ в Business.</p>}
     <div role="status">{error ? 'Не удалось получить актуальный статус. Нажмите «Проверить статус».' :
-      busy || (data?.state==='unassigned' && (setup?.registration || setup?.enrollmentOwner || setup?.proposal)) ? null :
+      busy || (data?.state==='unassigned' && (setup?.registration || setup?.enrollmentOwner || setup?.proposal)) ||
+        (data?.state==='awaiting_transfer' && setup?.invoice && setup.payment?.state!=='awaiting') ? null :
         data && labels[data.state]}</div>
     {(intake || data?.state==='payer') && <p>Решение действует до 24 часов. Подпишите проверку перевода в течение 24 часов после его получения.</p>}
-    {data?.facts && data.scope && <details open={!currentCase}>
+    {reviewer && data?.facts && data.scope && <details open={!currentCase}>
       <summary>Импортировать заключение, подписанное автономно</summary>
       <strong>{data.subject}</strong>
       <details><summary>Данные для сверки</summary>

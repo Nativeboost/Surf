@@ -12,21 +12,32 @@ function load(name,deps={}) {
   return api;
 }
 const key=load('reviewerKey');
-const {registerMandate,MandateUnconfirmed}=load('reviewerMandate',{'./reviewerKey':key});
+const {canReview,registerMandate,MandateUnconfirmed}=load('reviewerMandate',{'./reviewerKey':key});
 const owner=createHash('sha256').update('surf-account-6\npilot@example.invalid').digest('hex');
 const pair=()=>generateKeyPairSync('ec',{namedCurve:'prime256v1'});
 const reviewer=pair();
-function grant(keys=reviewer,subject=owner,id=2,pilot=key.pilot) {
+function grant(keys=reviewer,subject=owner,id=1,pilot=key.pilot) {
   const spki=keys.publicKey.export({format:'der',type:'spki'}).toString('base64');
   const proof=sign('sha256',Buffer.from(JSON.stringify([pilot,subject,id,spki])),
     {key:keys.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64');
   return {pilot,owner:subject,reviewer:id,spki,proof};
 }
 const file=value=>new File([JSON.stringify(value)],'mandate.json',{type:'application/json'});
-const setup=proposal=>({proposal,checks:{assigned:true,manual:true,pinned:true,enrolled:false},awaitingBinding:true});
+const setup=proposal=>({proposal,checks:{assigned:true,manual:true,pinned:true,enrolled:false},
+  registration:{role:'operator_reviewer'},awaitingBinding:true});
 const pending=()=>new Promise(()=>{});
 const data=grant();
 const {spki,proof}=data;
+
+test('only an active combined role can confirm a registration, even with a valid public proposal',async()=>{
+  assert.equal(canReview(setup(data)),true);
+  for(const registration of [undefined,{role:'reviewer'},{role:'operator'},{role:'other'}]){
+    const stale={...setup(data),registration};
+    assert.equal(canReview(stale),false);
+    await assert.rejects(registerMandate({post:async()=>({data}),get:async()=>({data:stale})},owner,file(data)),
+      MandateUnconfirmed);
+  }
+});
 
 test('the existing enrollment and a signed public restore send only proof, then read back the original key',async()=>{
   const saved=grant();
@@ -45,8 +56,9 @@ test('wrong role, owner, pilot, signature, private material and invalid files fa
   let calls=0;
   const client={post:()=>{calls++;},get:()=>{calls++;}};
   for (const input of [
-    file(grant(reviewer,owner,3)),file(grant(reviewer,'a'.repeat(64))),file(grant(reviewer,owner,2,'other')),
-    file({...data,reviewer:'2'}),file({...data,proof:grant(pair()).proof}),file({...data,spki:spki+' '}),
+    file(grant(reviewer,owner,2)),file({...grant(reviewer,owner,2),reviewer:1}),
+    file(grant(reviewer,owner,3)),file(grant(reviewer,'a'.repeat(64))),file(grant(reviewer,owner,1,'other')),
+    file({...data,reviewer:'1'}),file({...data,proof:grant(pair()).proof}),file({...data,spki:spki+' '}),
     file({...data,privateKey:'invalid'}),file({version:1,salt:'salt',iv:'iv',spki,sealed:'sealed'}),
     file({...data,proof:undefined}),file([data]),file(null),new File([],'empty.json'),
     new File(['{'],'bad.json'),new File([JSON.stringify(data).padEnd(4097)],'large.json'),

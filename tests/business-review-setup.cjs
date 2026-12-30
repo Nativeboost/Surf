@@ -2,10 +2,20 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { readFileSync } = require('node:fs');
-const { createHash,generateKeyPairSync,sign } = require('node:crypto');
+const { createHash,generateKeyPairSync,sign,verify } = require('node:crypto');
 const ts = require('typescript');
+const reviewer={id:1,email:'operator@example.invalid',roles:[{code:'strapi-super-admin'}]};
+const otherAdmin={id:3,email:'other-admin@example.invalid',roles:[{code:'strapi-super-admin'}]};
+const former={id:2,email:'support@surf.cards',roles:[{code:'surf-business-aml-reviewer-my6pqw25'}]};
+const reviewerDigest=createHash('sha256').update(reviewer.email).digest('hex');
 function load(name, dependencies) {
-  const source = readFileSync('src/finance/'+name+'.ts','utf8');
+  let source = readFileSync('src/finance/'+name+'.ts','utf8');
+  if(name==='manual-aml-evidence'){
+    // Substitute only the pinned digest in this in-memory fixture. No production override.
+    const original='9920e93a254b753e3043bdec945677517c83e5278e763b021d563660f4d1d589';
+    assert.equal(source.split(original).length,2);
+    source=source.replace(original,reviewerDigest);
+  }
   const {outputText} = ts.transpileModule(source,{compilerOptions:{
     module: ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,
   }});
@@ -18,11 +28,11 @@ function load(name, dependencies) {
 }
 const env={SURF_BUSINESS_PILOT_SUBJECT:'surf-account-6',
   SURF_BUSINESS_PILOT_EMAIL:'pilot@example.invalid',SCORECHAIN_MODE:'off'};
-const reviewer={id:2,email:'support@surf.cards',roles:[{code:'surf-business-aml-reviewer-my6pqw25'}]};
-const admin={id:1,email:'operator@example.invalid',roles:[{code:'strapi-super-admin'}]};
 const utils={errors:{ForbiddenError:Error,ValidationError:Error}};
 const binding={businessKeyStatus:()=>({businessKeyBound:true}),paidKeyAllows:()=>true};
 const evidence=load('manual-aml-evidence',{'./issuers/paid-key':binding,'./custody':{mainnets:{TRON:{tokens:{USDT:'test-contract'}}}}});
+assert.equal(evidence.pilotReviewerEmailHash,reviewerDigest);
+assert.equal(evidence.pilotReviewerId,reviewer.id);
 const receiving={'./receiving-wallet':{receivingConfig:async()=>({treasury:'fixture-treasury'})}};
 const invoices=load('business-invoice',{});
 const manual=load('manual-aml',{'./issuers/paid-key':binding,'./business-invoice':invoices,'@strapi/utils':utils,'./manual-aml-evidence':evidence,...receiving});
@@ -48,15 +58,15 @@ function app(row,order=false) {
     if(name==='api::flex-pilot-card.flex-pilot-card')return {count:async()=>0};
     assert.equal(name,'admin::user');
     return {findOne:async ({where})=>{
-      assert.deepEqual(where,{id:2,isActive:true,blocked:false});
+      assert.deepEqual(where,{id:reviewer.id,isActive:true,blocked:false});
       return row;
     }};
   }}};
 }
 const owner=createHash('sha256').update('surf-account-6\npilot@example.invalid').digest('hex');
-function prove({privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'})) {
+function prove({privateKey,publicKey}=generateKeyPairSync('ec',{namedCurve:'prime256v1'}),id=reviewer.id,subject=owner) {
   const spki=publicKey.export({type:'spki',format:'der'}).toString('base64');
-  const proof=sign('sha256',Buffer.from(JSON.stringify([evidence.pilotScope,owner,2,spki])),
+  const proof=sign('sha256',Buffer.from(JSON.stringify([evidence.pilotScope,subject,id,spki])),
     {key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64');
   return {spki,proof};
 }
@@ -74,7 +84,7 @@ test('a single signed review enrolls the device but cannot unlock payment withou
     assert.equal(intake.facts.stage,'payer');
     assert.equal(intake.facts.units,'5000000');
     assert.equal(intake.scope,evidence.scopeOf(intake.facts));
-    assert.equal((await reviewSetup(db,admin)).intake,undefined);
+    assert.equal((await reviewSetup(db,otherAdmin)).intake,undefined);
     const signed=(at=Date.now(),scope=intake.scope)=>{
       const fields={scope,at,decision,sanctions:'b'.repeat(64),source:'c'.repeat(64),assessment:'d'.repeat(64)};
       const signature=sign('sha256',Buffer.from(JSON.stringify([evidence.manualProvider,...Object.values(fields)])),
@@ -84,7 +94,7 @@ test('a single signed review enrolls the device but cannot unlock payment withou
     const report=signed();
     const payload={...grant,report};
     const admit=(to=wallet)=>manual.manualAdmission(db,buyer,to);
-    await assert.rejects(createBusinessMandate(db,admin,payload));
+    await assert.rejects(createBusinessMandate(db,otherAdmin,payload));
     await assert.rejects(createBusinessMandate(app(reviewer,true),actor,payload));
     for (const bad of [
       {...payload,privateKey:'forbidden'}, {...prove(),report},
@@ -93,11 +103,11 @@ test('a single signed review enrolls the device but cannot unlock payment withou
       {...grant,report:{...report,assessment:report.source}},
       {...grant,report:{...report,decision:decision==='pass'?'hold':'pass'}},
     ]) await assert.rejects(createBusinessMandate(db,actor,bad));
-    assert.equal((await reviewSetup(db,admin)).proposal,undefined);
+    assert.equal((await reviewSetup(db,otherAdmin)).proposal,undefined);
     assert.equal(await manual.payerReview(db,buyer.subject),undefined);
     const proposal=await createBusinessMandate(db,actor,payload);
-    assert.deepEqual(proposal,{pilot:evidence.pilotScope,reviewer:2,owner,...grant});
-    const staged=await reviewSetup(db,admin);
+    assert.deepEqual(proposal,{pilot:evidence.pilotScope,reviewer:reviewer.id,owner,...grant});
+    const staged=await reviewSetup(db,otherAdmin);
     assert.equal(staged.awaitingBinding,true);
     assert.equal(staged.checks.enrolled,false);
     assert.ok(!JSON.stringify(staged).includes(report.signature));
@@ -109,7 +119,7 @@ test('a single signed review enrolls the device but cannot unlock payment withou
     assert.equal(await admit(),null);
     env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(proposal);
     assert.equal((await reviewSetup(db,actor)).device.spki,grant.spki);
-    assert.equal((await reviewSetup(db,admin)).device,undefined);
+    assert.equal((await reviewSetup(db,otherAdmin)).device,undefined);
     assert.equal(await admit('other-treasury'),null);
     assert.equal(await manual.manualAdmission(db,{...buyer,subject:'surf-account-1'},wallet),null);
     assert.deepEqual(await admit(),decision==='pass'?report:null);
@@ -120,28 +130,33 @@ test('a single signed review enrolls the device but cannot unlock payment withou
     assert.deepEqual(await manual.payerReview(db,buyer.subject),report);
   }
 });
-test('only the dedicated reviewer can propose a key. Registration is not payment approval',async()=>{
+test('only the pinned operator can propose a key. Registration is not payment approval',async()=>{
   const db=app(reviewer);
   const key=prove();
   const first=await reviewSetup(db,reviewer);
   assert.equal(first.enrollmentOwner,owner);
   assert.equal(first.checks.enrolled,false);
   assert.equal(first.checks.issue,false);
-  assert.deepEqual(Object.keys(await reviewSetup(db,admin)),['checks']);
-  for(const actor of [admin,{...reviewer,id:3},{...reviewer,roles:[]}]){
+  assert.deepEqual(Object.keys(await reviewSetup(db,otherAdmin)),['checks']);
+  assert.equal(manual.pilotReviewer(reviewer),true);
+  assert.equal(manual.pilotReviewer({...reviewer,email:' OPERATOR@EXAMPLE.INVALID '}),true);
+  for(const actor of [former,otherAdmin,{...reviewer,id:otherAdmin.id},
+      {...reviewer,email:otherAdmin.email},{...reviewer,email:env.SURF_BUSINESS_PILOT_EMAIL},
+      {...reviewer,roles:[]},{...reviewer,roles:[...reviewer.roles,...former.roles]}]){
+    assert.equal(manual.pilotReviewer(actor),false);
     await assert.rejects(createBusinessMandate(db,actor,key));
   }
   await assert.rejects(createBusinessMandate(app(null),reviewer,key));
   await assert.rejects(createBusinessMandate(app(reviewer,true),reviewer,key));
-  await assert.rejects(createBusinessMandate(db,reviewer,{...key,reviewer:2}));
+  await assert.rejects(createBusinessMandate(db,reviewer,{...key,reviewer:reviewer.id}));
   await assert.rejects(createBusinessMandate(db,reviewer,{...key,proof:prove().proof}));
   const proposed=await createBusinessMandate(db,reviewer,key);
-  assert.deepEqual(proposed,{owner,reviewer:2,pilot:evidence.pilotScope,...key});
+  assert.deepEqual(proposed,{owner,reviewer:reviewer.id,pilot:evidence.pilotScope,...key});
   assert.deepEqual(await createBusinessMandate(db,reviewer,key),proposed);
   await assert.rejects(createBusinessMandate(db,reviewer,prove()));
   assert.equal(evidence.mandate(),null);
   assert.equal(await manual.payerReview(db,'surf-account-6'),undefined);
-  assert.deepEqual((await reviewSetup(db,admin)).proposal,proposed);
+  assert.deepEqual((await reviewSetup(db,otherAdmin)).proposal,proposed);
   assert.equal((await reviewSetup(db,reviewer)).signer,undefined);
   env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(proposed);
   const enrolled=await reviewSetup(db,reviewer);
@@ -149,13 +164,54 @@ test('only the dedicated reviewer can propose a key. Registration is not payment
   assert.ok(enrolled.signer.includes(key.spki));
   assert.ok(enrolled.signer.includes(owner));
   assert.ok(!enrolled.signer.includes(env.SURF_BUSINESS_PILOT_EMAIL));
-  assert.equal((await reviewSetup(db,admin)).signer,undefined);
+  assert.equal((await reviewSetup(db,otherAdmin)).signer,undefined);
   await assert.rejects(createBusinessMandate(db,reviewer,key));
   env.SURF_BUSINESS_AML_MANDATE='{';
   assert.equal((await reviewSetup(db,reviewer)).conflict,true);
   await assert.rejects(createBusinessMandate(app(reviewer),reviewer,key));
   delete env.SURF_BUSINESS_AML_MANDATE;
 });
+test('the pinned operator cannot also be the buyer, even with a valid proof for the same account',async()=>{
+  const db=app(reviewer);
+  const customer=env.SURF_BUSINESS_PILOT_EMAIL;
+  const self=invoices.buyerDigest({subject:env.SURF_BUSINESS_PILOT_SUBJECT,email:reviewer.email});
+  const proof=prove(undefined,reviewer.id,self);
+  env.SURF_BUSINESS_PILOT_EMAIL=reviewer.email;
+  try {
+    assert.equal(evidence.readMandate({...proof,owner:self,reviewer:reviewer.id,pilot:evidence.pilotScope}),null);
+    const state=await reviewSetup(db,reviewer);
+    assert.equal(state.checks.pinned,false);
+    assert.equal(state.enrollmentOwner,undefined);
+    await assert.rejects(createBusinessMandate(db,reviewer,proof));
+  } finally {env.SURF_BUSINESS_PILOT_EMAIL=customer;}
+});
+test('a valid proof for the former account cannot migrate, unlock or replace an existing registration',async()=>{
+  const db=app(reviewer);
+  const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const proof=prove(pair,former.id);
+  const prior={owner,reviewer:former.id,pilot:evidence.pilotScope,...proof};
+  assert.ok(verify('sha256',Buffer.from(JSON.stringify([prior.pilot,owner,former.id,prior.spki])),
+    {key:pair.publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(prior.proof,'base64')));
+  assert.equal(evidence.readMandate(prior),null);
+  assert.equal(evidence.readMandate({...prior,reviewer:reviewer.id}),null);
+  await assert.rejects(createBusinessMandate(db,reviewer,proof));
+  await assert.rejects(createBusinessMandate(db,former,proof));
+  const key='pilot-enrollment-v1-surf-account-6';
+  await db.store().set({key,value:prior});
+  for(const config of [undefined,prior]){
+    if(config)env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(config);
+    try {
+      const status=await reviewSetup(db,reviewer);
+      assert.equal(status.conflict,true);
+      assert.equal(status.checks.enrolled,false);
+      assert.equal(status.device,undefined);
+      assert.equal(status.proposal,undefined);
+      await assert.rejects(createBusinessMandate(db,reviewer,prove(pair)));
+      assert.deepEqual(await db.store().get({key}),prior);
+    } finally {delete env.SURF_BUSINESS_AML_MANDATE;}
+  }
+});
+
 test('an unconfirmed, unreadable or duplicate enrollment cannot be announced or overwritten',async()=>{
   const db=app(reviewer);
   const query=db.db.query;
@@ -164,13 +220,13 @@ test('an unconfirmed, unreadable or duplicate enrollment cannot be announced or 
   await assert.rejects(createBusinessMandate(db,reviewer,prove()));
   db.store=store;
   db.db.query=name=>name==='strapi::core-store' ? {count:async()=>1} : query(name);
-  assert.equal((await reviewSetup(db,admin)).conflict,true);
+  assert.equal((await reviewSetup(db,otherAdmin)).conflict,true);
   await assert.rejects(createBusinessMandate(db,reviewer,prove()));
   db.db.query=query;
   const proof=prove();
   await createBusinessMandate(db,reviewer,proof);
   db.db.query=name=>name==='strapi::core-store' ? {count:async()=>2} : query(name);
-  for(const actor of [reviewer,admin]){
+  for(const actor of [reviewer,otherAdmin]){
     const status=await reviewSetup(db,actor);
     assert.equal(status.conflict,true);
     assert.equal(status.proposal,undefined);
@@ -181,17 +237,17 @@ test('an unconfirmed, unreadable or duplicate enrollment cannot be announced or 
 
 test('policy and pilot scopes are explicit, distinct, and reject mixed data',()=>{
   const {spki,proof}=prove();
-  const pilot={owner,reviewer:2,spki,proof,pilot:evidence.pilotScope};
+  const pilot={owner,reviewer:reviewer.id,spki,proof,pilot:evidence.pilotScope};
   const policy='a'.repeat(64);
-  const original={owner,reviewer:2,spki,policy};
+  const original={owner,reviewer:reviewer.id,spki,policy};
   const legacy=evidence.admissionFacts(evidence.readMandate(original),'test');
-  assert.equal(JSON.stringify(legacy),JSON.stringify({provider:'manual_business_v1',stage:'payer',owner,policy,reviewer:2,
+  assert.equal(JSON.stringify(legacy),JSON.stringify({provider:'manual_business_v1',stage:'payer',owner,policy,reviewer:reviewer.id,
     product:'apple-google-pay',quantity:1,network:'TRON-mainnet',contract:'test-contract',units:'5000000',treasury:'test'}));
   const scoped=evidence.admissionFacts(evidence.readMandate(pilot),'test');
   assert.ok(!('policy' in scoped));
   assert.notEqual(evidence.scopeOf(scoped),evidence.scopeOf(legacy));
-  for(const bad of [{...pilot,policy},{...pilot,owner:policy},{...pilot,reviewer:1},{...pilot,proof:prove().proof},
-    {...pilot,pilot:'other'},{...pilot,spki:prove().spki},{owner,reviewer:2,spki}])assert.equal(evidence.readMandate(bad),null);
+  for(const bad of [{...pilot,policy},{...pilot,owner:policy},{...pilot,reviewer:former.id},{...pilot,proof:prove().proof},
+    {...pilot,pilot:'other'},{...pilot,spki:prove().spki},{owner,reviewer:reviewer.id,spki}])assert.equal(evidence.readMandate(bad),null);
 });
 function matches(row,where={}) {
   return Object.entries(where).every(([key,value])=>{
@@ -307,7 +363,7 @@ function checkoutFixture() {
       return {count:async()=>0,findOne:async()=>({id:1})};
     return query(name);
   };
-  const make=(actor=admin,input=terms)=>setup.issueBusinessInvoice(db,actor,input);
+  const make=(actor=reviewer,input=terms)=>setup.issueBusinessInvoice(db,actor,input);
   const pay=(user=buyer,params=terms)=>deposit.createLiveDeposit(db,user,{...params,nonce:'b'.repeat(32)});
   const view=user=>deposit.liveInvoice(db,user??buyer,state.row.reference);
   const expire=async()=>{
@@ -361,11 +417,13 @@ function signedReport(pair,scope,decision='pass',assessment='d',at=Date.now()){
 
 withPilot('only the exact staffed reservation and fresh issuer terms allow the customer to open payment',
   async({db,actor,review,buyer,deposit,setup,terms,clock,offer,state,make,pay,view,pin})=>{
-  assert.equal((await setup.reviewSetup(db,admin)).canReserve,true);
-  assert.equal((await setup.reviewSetup(db,reviewer)).canReserve,undefined);
-  await assert.rejects(make(reviewer));
+  assert.equal((await setup.reviewSetup(db,reviewer)).canReserve,true);
+  assert.equal((await setup.reviewSetup(db,otherAdmin)).canReserve,undefined);
+  await assert.rejects(setup.reviewSetup(db,former));
+  for(const unauthorised of [former,otherAdmin,{...reviewer,email:otherAdmin.email},
+      {...reviewer,id:otherAdmin.id},{...reviewer,roles:[]}])await assert.rejects(make(unauthorised));
   for(const change of [{quantity:2},{quotedCents:1},{slug:'virtual-card'},{subject:buyer.subject},{address:'fake'}])
-    await assert.rejects(make(admin,{...terms,...change}));
+    await assert.rejects(make(reviewer,{...terms,...change}));
   await assert.rejects(pay());
   state.quote=null;
   await assert.rejects(make());
@@ -381,35 +439,40 @@ withPilot('only the exact staffed reservation and fresh issuer terms allow the c
   assert.equal(state.checks,2);
   const stored=await invoices.reservedInvoice(db);
   assert.equal(stored.owner,owner);
+  assert.equal(stored.operator,reviewer.id);
   assert.equal(stored.addressIndex,10);
   assert.equal(stored.destinationHash,invoices.digest('fixture-10'));
   assert.ok(!JSON.stringify(stored).includes('fixture-10'));
-  assert.equal((await setup.reviewSetup(db,admin)).canOpen,undefined);
+  assert.equal((await setup.reviewSetup(db,reviewer)).canOpen,undefined);
   assert.equal((await setup.reviewSetup(db,reviewer)).enrollmentOwner,owner);
   assert.equal(await deposit.businessPilotPrice(db,buyer),null);
   await assert.rejects(pay());
-  await assert.rejects(make(admin,{...terms,reference:summary.reference}));
+  await assert.rejects(make(reviewer,{...terms,reference:summary.reference}));
   const {grant}=await pin();
-  const operator=await setup.reviewSetup(db,admin);
+  const operator=await setup.reviewSetup(db,reviewer);
   assert.equal(operator.issuerTopUpBps,200);
   assert.equal(operator.canOpen,true);
-  const otherAdmin={...admin,id:3};
+  assert.equal(operator.registration.role,'operator_reviewer');
+  assert.equal(operator.device.spki,grant.spki);
   assert.equal((await setup.reviewSetup(db,otherAdmin)).canOpen,undefined);
   await assert.rejects(make(otherAdmin,{...terms,reference:summary.reference}));
   await assert.rejects(setup.reviewSetup(db,buyer));
   await assert.rejects(make(buyer,{...terms,reference:summary.reference}));
-  const pending=await setup.reviewSetup(db,reviewer);
-  assert.equal(pending.canOpen,undefined);
+  const pending=await setup.reviewSetup(db,otherAdmin);
+  assert.equal(pending.registration.role,'operator');
   assert.deepEqual(pending.invoice,summary);
-  assert.equal(pending.issuerTopUpBps,undefined);
+  assert.equal(pending.signer,undefined);
+  assert.equal(pending.device,undefined);
+  assert.equal(pending.enrollmentOwner,undefined);
   assert.equal((await review.customerReview(db,{...buyer,email:'other@example.invalid'}))?.reference,undefined);
   await assert.rejects(pay({...buyer,email:'other@example.invalid'}));
   await assert.rejects(pay({...buyer,subject:'surf-account-7'}));
   await assert.rejects(pay(buyer,{...terms,quotedCents:499}));
-  await assert.rejects(make(admin,{...terms,reference:'live-'+'0'.repeat(32)}));
-  await assert.rejects(make(reviewer,{...terms,reference:summary.reference}));
+  await assert.rejects(make(reviewer,{...terms,reference:'live-'+'0'.repeat(32)}));
+  await assert.rejects(make({...reviewer,email:otherAdmin.email},{...terms,reference:summary.reference}));
+  await assert.rejects(make(former,{...terms,reference:summary.reference}));
   actor.roles=[];
-  assert.equal((await setup.reviewSetup(db,admin)).canOpen,undefined);
+  assert.equal((await setup.reviewSetup(db,reviewer)).canOpen,undefined);
   await assert.rejects(pay());
   actor.roles=reviewer.roles;
   clock.xpub='changed';
@@ -509,14 +572,15 @@ withPilot('operator renewal leaves the window closed and a late receipt blocks t
   await pin();
   const request={...terms,renew:reference};
   await pay();
-  await assert.rejects(make(admin,request));
-  const old=await expire();
-  assert.equal((await setup.reviewSetup(db,admin)).canRenew,true);
   await assert.rejects(make(reviewer,request));
-  await assert.rejects(make({...admin,id:3},request));
-  await assert.rejects(make(admin,{...request,renew:'live-'+'0'.repeat(32)}));
-  await assert.rejects(make(admin,{...request,quotedCents:501}));
-  const next=await make(admin,request);
+  const old=await expire();
+  assert.equal((await setup.reviewSetup(db,reviewer)).canRenew,true);
+  await assert.rejects(make(former,request));
+  await assert.rejects(make(otherAdmin,request));
+  await assert.rejects(make({...reviewer,email:otherAdmin.email},request));
+  await assert.rejects(make(reviewer,{...request,renew:'live-'+'0'.repeat(32)}));
+  await assert.rejects(make(reviewer,{...request,quotedCents:501}));
+  const next=await make(reviewer,request);
   assert.deepEqual(next,{reference:next.reference,network:'TRON',asset:'USDT',amountCents:500});
   assert.notEqual(next.reference,reference);
   assert.equal((await invoices.reservedInvoice(db)).reference,next.reference);
@@ -524,14 +588,14 @@ withPilot('operator renewal leaves the window closed and a late receipt blocks t
   assert.equal(old.amlDetails.manual.supersededBy,next.reference);
   assert.equal(old.paymentState,'expired');
   assert.equal((await view()).address,null);
-  const staged=await setup.reviewSetup(db,admin);
+  const staged=await setup.reviewSetup(db,reviewer);
   assert.equal(staged.canOpen,true);
   assert.equal(staged.quoteReady,true);
   assert.equal(staged.payment,undefined);
   assert.equal(staged.canRenew,undefined);
-  assert.equal((await setup.reviewSetup(db,reviewer)).quoteReady,undefined);
+  assert.equal((await setup.reviewSetup(db,otherAdmin)).quoteReady,undefined);
   state.quote=null;
-  assert.equal((await setup.reviewSetup(db,admin)).quoteReady,undefined);
+  assert.equal((await setup.reviewSetup(db,reviewer)).quoteReady,undefined);
   state.quote=offer;
   state.history[old.address]=['late'];
   await assert.rejects(pay());
@@ -566,7 +630,7 @@ withPilot('renewal rejects the settlement grace period, nonempty history, claims
   const old=await expire();
   const blocked=async()=>{
     await assert.rejects(pay());
-    await assert.rejects(make(admin,{...terms,renew:old.reference}));
+    await assert.rejects(make(reviewer,{...terms,renew:old.reference}));
     assert.equal((await invoices.reservedInvoice(db)).reference,old.reference);
     assert.equal(state.rows.length,1);
     assert.equal(state.row.amlDetails.manual.supersededBy,undefined);
@@ -607,7 +671,7 @@ withPilot('a previous enrollment, hold, or missing Worker binding cannot silentl
   const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const proof=prove(pair);
   const grant=await setup.createBusinessMandate(db,reviewer,proof);
-  assert.equal((await setup.reviewSetup(db,admin)).canOpen,undefined);
+  assert.equal((await setup.reviewSetup(db,reviewer)).canOpen,undefined);
   await assert.rejects(pay());
   const scope=evidence.scopeOf(evidence.admissionFacts(evidence.readMandate(grant),'fixture-treasury'));
   const report=signedReport(pair,scope,'hold');
@@ -667,7 +731,7 @@ withPilot('a key can be registered on an unpaid legacy window without opening, e
   assert.equal((await view()).qr,'testQR-fixture-10');
   env.SURF_BUSINESS_AML_MANDATE=JSON.stringify({...grant,...prove()});
   assert.equal((await view()).address,null);
-  assert.equal((await setup.reviewSetup(db,admin)).checks.enrolled,false);
+  assert.equal((await setup.reviewSetup(db,reviewer)).checks.enrolled,false);
   assert.deepEqual(state.row,before);
 });
 
@@ -680,10 +744,10 @@ withPilot('a pre-bound reviewer can handle a renewed Business receipt only after
   const previous=await expire();
   const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   assert.equal((await setup.reviewSetup(db,reviewer)).enrollmentOwner,owner);
-  assert.equal((await setup.reviewSetup(db,admin)).registration.keyId,null);
+  assert.equal((await setup.reviewSetup(db,reviewer)).registration.keyId,null);
   const grant=await setup.createBusinessMandate(db,reviewer,prove(pair));
   const keyId=createHash('sha256').update(grant.spki).digest('hex').slice(0,16);
-  for(const [who,role] of [[admin,'operator'],[reviewer,'reviewer']]){
+  for(const [who,role] of [[otherAdmin,'operator'],[reviewer,'operator_reviewer']]){
     const status=await setup.reviewSetup(db,who);
     assert.equal(status.registration.role,role);
     assert.ok(Number.isFinite(Date.parse(status.registration.checkedAt)));
@@ -702,10 +766,10 @@ withPilot('a pre-bound reviewer can handle a renewed Business receipt only after
   await assert.rejects(pay());
   env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
   assert.equal(await quote(),5);
-  const next=await make(admin,{...terms,renew:previous.reference});
+  const next=await make(reviewer,{...terms,renew:previous.reference});
   assert.notEqual(next.reference,previous.reference);
   assert.equal(state.rows.length,1);
-  assert.equal((await setup.reviewSetup(db,admin)).quoteReady,true);
+  assert.equal((await setup.reviewSetup(db,reviewer)).quoteReady,true);
   assert.equal((await review.businessReview(db,reviewer)).state,'awaiting_transfer');
   actor.roles=[];
   assert.equal(await quote(),null);
@@ -721,11 +785,20 @@ withPilot('a pre-bound reviewer can handle a renewed Business receipt only after
   await observe();
   const payer=await inspect();
   assert.equal(payer.state,'payer');
+  assert.equal(payer.facts.reviewer,reviewer.id);
+  for(const other of [otherAdmin,former,{...reviewer,email:otherAdmin.email},{...reviewer,roles:[]}]){
+    await assert.rejects(review.businessReview(db,other));
+    await assert.rejects(review.submitBusinessReview(db,other,signedReport(pair,payer.scope)));
+  }
+  assert.equal(await review.payerReview(db,buyer.subject),undefined);
   await assert.rejects(submit(signedReport(pair,payer.scope,'pass','d',state.transfer.at-1)));
   await submit(signedReport(pair,payer.scope));
   assert.equal(evidence.manualCleared(state.row),false);
   const transfer=await inspect();
   assert.equal(transfer.state,'transfer');
+  assert.equal(transfer.facts.reviewer,reviewer.id);
+  await assert.rejects(review.submitBusinessReview(db,otherAdmin,signedReport(pair,transfer.scope,'pass','e')));
+  assert.equal(evidence.manualCleared(state.row),false);
   assert.equal(transfer.facts.reference,next.reference);
   assert.equal(transfer.facts.txId,state.transfer.id);
   await submit(signedReport(pair,transfer.scope,'pass','e'));
@@ -737,9 +810,10 @@ withPilot('a pre-bound reviewer can handle a renewed Business receipt only after
 withPilot('the reserving operator gets only a read-only TRX status for the current destination',
   async({db,make,setup,state,clock})=>{
   await make();
-  const check=async(actor=admin)=>(await setup.reviewSetup(db,actor)).collection;
-  assert.equal(await check(reviewer),undefined);
-  assert.equal(await check({...admin,id:3}),undefined);
+  const check=async(actor=reviewer)=>(await setup.reviewSetup(db,actor)).collection;
+  await assert.rejects(check(former));
+  assert.equal(await check(otherAdmin),undefined);
+  assert.equal(await check({...reviewer,email:otherAdmin.email}),undefined);
   assert.equal(state.resourceReads,undefined);
   assert.equal(await check(),'funded');
   assert.equal(state.resourcePath,'walletsolidity/getaccount');
@@ -799,12 +873,12 @@ withPilot('the confirmed held deposit needs a signed payer decision, pinned key 
   async({make,db,review,setup,terms,state,view,observe,pin,legacy})=>{
   const {reference}=await make();
   await pin();
-  const open=()=>make(admin,{...terms,reference});
+  const open=()=>make(reviewer,{...terms,reference});
   assert.deepEqual(await open(),{reference});
   assert.deepEqual(await open(),{reference});
   assert.equal(state.row.reference,reference);
   assert.equal((await view()).state,'awaiting');
-  const operator=await setup.reviewSetup(db,admin);
+  const operator=await setup.reviewSetup(db,reviewer);
   assert.equal(operator.canOpen,undefined);
   assert.equal(operator.payment.qrReady,true);
   assert.equal(operator.payment.state,'awaiting');
@@ -824,14 +898,14 @@ withPilot('the confirmed held deposit needs a signed payer decision, pinned key 
   assert.equal(row.issuerState,'not_requested');
   assert.equal(state.claim.orderSlot,reference+':deposit');
   assert.equal((await view()).state,'aml_pending');
-  assert.equal((await setup.reviewSetup(db,admin)).payment.qrReady,false);
+  assert.equal((await setup.reviewSetup(db,reviewer)).payment.qrReady,false);
   assert.equal((await view()).address,null);
   assert.equal(evidence.manualCleared(row),false);
   const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   const proof=prove(pair);
   const {intake}=await setup.reviewSetup(db,reviewer);
   assert.equal(intake.facts.stage,'payer');
-  assert.equal((await setup.reviewSetup(db,admin)).intake,undefined);
+  assert.equal((await setup.reviewSetup(db,otherAdmin)).intake,undefined);
   const submitPayer=report=>setup.createBusinessMandate(db,reviewer,{...proof,report});
   const payer=signedReport(pair,intake.scope);
   await assert.rejects(submitPayer(signedReport(pair,intake.scope,'pass','d',state.transfer.at-1)));
@@ -843,7 +917,7 @@ withPilot('the confirmed held deposit needs a signed payer decision, pinned key 
   await assert.rejects(submitPayer({...payer,decision:'hold'}));
   const grant=await submitPayer(payer);
   await assert.rejects(submitPayer(payer));
-  assert.equal((await setup.reviewSetup(db,admin)).awaitingBinding,true);
+  assert.equal((await setup.reviewSetup(db,reviewer)).awaitingBinding,true);
   const inspect=()=>review.businessReview(db,reviewer);
   const submit=report=>review.submitBusinessReview(db,reviewer,report);
   assert.equal((await inspect()).state,'unassigned');
@@ -877,7 +951,7 @@ withPilot('the confirmed held deposit needs a signed payer decision, pinned key 
   assert.equal(evidence.manualCleared(row),false);
 });
 
-test('only the active, dedicated reviewer receives a personalized signer',async()=>{
+test('only the active, pinned operator receives enrollment and signing privileges',async()=>{
   const owner=createHash('sha256').update('surf-account-6\npilot@example.invalid').digest('hex');
   const result=await reviewSetup(app(reviewer),reviewer);
   assert.equal(result.checks.enrolled,false);
@@ -885,12 +959,19 @@ test('only the active, dedicated reviewer receives a personalized signer',async(
   assert.equal(result.enrollmentOwner,owner);
   assert.equal(result.signer,undefined);
   assert.ok(!JSON.stringify(result).includes(env.SURF_BUSINESS_PILOT_EMAIL));
-  const status=await reviewSetup(app(reviewer),admin);
+  const status=await reviewSetup(app(reviewer),otherAdmin);
   assert.deepEqual(Object.keys(status),['checks']);
   assert.deepEqual(status.checks,result.checks);
-  await assert.rejects(reviewSetup(app(null),reviewer));
-  await assert.rejects(reviewSetup(app(admin),reviewer));
-  await assert.rejects(reviewSetup(app(reviewer),{...reviewer,id:3}));
+  for (const row of [null,former,otherAdmin,{...reviewer,email:otherAdmin.email},{...reviewer,roles:[]}]){
+    const stale=await reviewSetup(app(row),reviewer);
+    assert.equal(stale.checks.assigned,false);
+    assert.equal(stale.enrollmentOwner,undefined);
+    assert.equal(stale.intake,undefined);
+    assert.equal(stale.signer,undefined);
+    await assert.rejects(createBusinessMandate(app(row),reviewer,prove()));
+  }
+  assert.equal((await reviewSetup(app(reviewer),{...reviewer,id:otherAdmin.id})).enrollmentOwner,undefined);
+  await assert.rejects(reviewSetup(app(reviewer),former));
   await assert.rejects(reviewSetup(app(reviewer),{...reviewer,roles:[]}));
   env.SURF_BUSINESS_PILOT_SUBJECT='surf-account-999';
   assert.equal((await reviewSetup(app(reviewer),reviewer)).enrollmentOwner,undefined);

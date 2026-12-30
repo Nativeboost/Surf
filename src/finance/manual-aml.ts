@@ -9,7 +9,7 @@ import { receivingConfig } from './receiving-wallet';
 import { mainnetTransfers } from './tron-mainnet';
 import { addressHex } from './nile';
 import { admissionFacts, authentic, belongs, mandate, manualCleared, manualProvider,
-  pilotScope, readMandate, reservedIntake, reviewDay, scopeOf, transferFacts, validAdmission, type Mandate, type Report } from './manual-aml-evidence';
+  pilotReviewerEmailHash, pilotReviewerId, pilotScope, readMandate, reservedIntake, reviewDay, scopeOf, transferFacts, validAdmission, type Mandate, type Report } from './manual-aml-evidence';
 
 const uid = 'api::live-deposit.live-deposit';
 // Store the decision in an owner-specific, write-once slot. A hold survives
@@ -52,11 +52,12 @@ export function manualMode() {
     !process.env.SCORECHAIN_MIN_SCORE;
 }
 
-// Strapi-generated role code, pinned to the invited support account. The
-// mandate still independently binds the reviewer ID and verification key.
-export function supportReviewer(actor: Actor & {roles?: {code:string}[]}) {
-  return actor?.id === 2 && actor.email?.trim().toLowerCase() === 'support@surf.cards' &&
-    actor.roles?.length === 1 && actor.roles[0].code === 'surf-business-aml-reviewer-my6pqw25';
+// The Business reviewer is the named operator, never any administrator
+// merely holding the same role. Also check the persisted active account.
+export function pilotReviewer(actor: Actor & {roles?: {code:string}[]}) {
+  return actor?.id===pilotReviewerId && typeof actor.email==='string' &&
+    digest(actor.email.trim().toLowerCase())===pilotReviewerEmailHash &&
+    actor.roles?.length===1 && actor.roles[0].code==='strapi-super-admin';
 }
 
 async function assignedReviewer(app: Core.Strapi, c: Pick<Mandate,'reviewer'|'email'|'subject'>) {
@@ -65,8 +66,8 @@ async function assignedReviewer(app: Core.Strapi, c: Pick<Mandate,'reviewer'|'em
     populate:{roles:{select:['code']}},
   });
   if (!actor || !isReviewer(c,actor)) return false;
-  return c.subject === 'surf-account-6' || actor.email.trim().toLowerCase() === 'support@surf.cards'
-    ? supportReviewer(actor)
+  return c.subject === 'surf-account-6'
+    ? pilotReviewer(actor)
     : !!actor.roles?.some((r:{code:string}) => r.code === 'strapi-super-admin');
 }
 
@@ -134,7 +135,7 @@ export async function heldCheckout(app:Core.Strapi,buyer:Buyer,treasury:string) 
       !businessKeyStatus().businessKeyBound || !paidKeyAllows('apple-google-pay',buyer.subject,buyer.email) ||
       !await reservedReviewer(app,buyer)) return false;
   const invoice=await reservedInvoice(app);
-  return !!invoice && invoice.owner===buyerDigest(buyer) && invoice.treasuryHash===digest(treasury) &&
+  return !!invoice && invoice.operator===pilotReviewerId && invoice.owner===buyerDigest(buyer) && invoice.treasuryHash===digest(treasury) &&
     !await payerReview(app,buyer.subject);
 }
 
@@ -149,7 +150,8 @@ export async function heldOrder(app:Core.Strapi,row:Order) {
       !manualMode() || !businessKeyStatus().businessKeyBound ||
       !paidKeyAllows(row.productSlug,row.customerRef,row.customerEmail)) return false;
   const invoice=await reservedInvoice(app);
-  return !!invoice && invoice.reference===row.reference && invoice.addressIndex===row.addressIndex &&
+  return !!invoice && invoice.operator===pilotReviewerId && invoice.reference===row.reference &&
+    invoice.addressIndex===row.addressIndex &&
     invoice.owner===buyerDigest({subject:row.customerRef,email:row.customerEmail}) &&
     invoice.destinationHash===digest(row.address) && invoice.treasuryHash===digest(row.treasuryAddress) &&
     (await receivingConfig(app))?.treasury===row.treasuryAddress &&
@@ -252,7 +254,8 @@ function isReviewer(c: Pick<Mandate,'reviewer'|'email'>, actor: Actor) {
 }
 
 function authorize(c: Mandate, actor: Actor) {
-  if (!isReviewer(c,actor)) throw new errors.ForbiddenError();
+  if (!isReviewer(c,actor) || (c.subject==='surf-account-6' && !pilotReviewer(actor)))
+    throw new errors.ForbiddenError();
 }
 
 async function inspect(app: Core.Strapi, c: Mandate) {
@@ -299,6 +302,8 @@ async function inspect(app: Core.Strapi, c: Mandate) {
 export async function businessReview(app: Core.Strapi, actor: Actor) {
   const c = mandate();
   if (app.db.dialect.client !== 'postgres') return {state:'unassigned'};
+  if (process.env.SURF_BUSINESS_PILOT_SUBJECT==='surf-account-6' && !pilotReviewer(actor))
+    throw new errors.ForbiddenError();
   const request = await ticket(app);
   if (!c) return {state:'unassigned',request};
   authorize(c,actor);
