@@ -218,6 +218,7 @@ test('local fingerprints identify actual bytes without names and do not preselec
   assert.ok(docs[0].text.includes(a) && docs[1].text.includes(b));
   assert.doesNotMatch(JSON.stringify(docs),/not-for-upload|file A|file B/);
   for(const file of [new File([],'empty.pdf'),new File(['secret'],'reviewer-private.json'),
+    new File(['secret'],'surf-receiving-keystore (1).json'),new File(['public'],'mandate.json'),
     new File(['report'],'Surf-live-abcdef-payer.json'),{size:52428801}])
     await assert.rejects(api.evidenceFingerprint(file));
 });

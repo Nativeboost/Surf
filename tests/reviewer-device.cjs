@@ -42,6 +42,84 @@ const owner=digest('surf-account-6\npilot@example.invalid');
 const key=load('reviewerKey');
 const device=rows=>load('reviewerDevice',{'./reviewerKey':key},memoryDB(rows));
 
+test('checking the device and downloading a validated copy are local, read-only and sign no decision',async()=>{
+  const rows=new Map(),api=device(rows);
+  const password=randomBytes(24).toString('hex');
+  const {spki,backup}=await api.enrollOnDevice(owner,password);
+  const before=[...rows];
+  const input={owner,spki};
+  const copies=[];
+  const save=file=>copies.push(file);
+  assert.equal(await api.inspectReviewerKey(input),'device');
+  assert.equal(await api.checkReviewerKey(input,'short',save),'short');
+  assert.equal(await api.checkReviewerKey(input,password+'!',save),'locked');
+  assert.equal(copies.length,0);
+  assert.equal(await api.checkReviewerKey(input,password,save),'verified');
+  assert.equal(copies.length,1);
+  assert.equal(copies[0].name,'reviewer-private.json');
+  assert.equal(await copies[0].text(),await backup.text());
+  assert.deepEqual([...rows],before);
+  const empty=new Map(),other=device(empty);
+  assert.equal(await other.inspectReviewerKey(input),'missing');
+  assert.equal(await other.checkReviewerKey(input,password),'missing');
+  assert.equal(await other.checkReviewerKey({...input,backup},password),'verified');
+  assert.equal(empty.size,0);
+});
+
+test('wallet, mandate and incorrect or corrupt copies never fall back to a working device',async()=>{
+  const rows=new Map(),api=device(rows);
+  const password=randomBytes(24).toString('hex');
+  const {spki,backup}=await api.enrollOnDevice(owner,password);
+  const original=JSON.parse(await backup.text());
+  const cases=[
+    [{name:'surf-receiving-keystore (2).json',text(){assert.fail();}},'wallet'],
+    [{name:'mandate.json',text(){assert.fail();}},'public'],
+    [new File(['{'],'broken.json'),'invalid'],
+    [new File([JSON.stringify({...original,owner:digest('different')})],'other.json'),'mismatch'],
+    [new File([JSON.stringify({...original,sealed:'AA=='})],'damaged.json'),'locked'],
+  ];
+  const before=[...rows];
+  for (const [file,result] of cases){
+    const input={owner,spki,backup:file};
+    assert.equal(await api.checkReviewerKey(input,password,()=>assert.fail()),result);
+    await assert.rejects(api.signOnDevice({...input,password,scope:digest('scope'),decision:'hold',
+      files:['one','two','three'].map(t=>new File([t],t))}));
+  }
+  assert.deepEqual([...rows],before);
+});
+
+test('a pinned encrypted backup takes precedence over stale storage without overwriting it',async()=>{
+  const password=randomBytes(24).toString('hex');
+  const {spki,backup}=await device(new Map()).enrollOnDevice(owner,password);
+  const rows=new Map(),api=device(rows);
+  await api.enrollOnDevice(owner,password+'-other');
+  const before=[...rows];
+  const unavailable=load('reviewerDevice',{'./reviewerKey':key},{open(){throw Error();}});
+  const scope=digest('case'),files=['one','two','three'].map(t=>new File([t],t));
+  assert.equal(await api.inspectReviewerKey({owner,spki}),'mismatch');
+  assert.equal(await unavailable.inspectReviewerKey({owner,spki}),'storage');
+  for(const client of [api,unavailable]) {
+    const input={owner,spki,backup};
+    assert.equal(await client.inspectReviewerKey(input),'backup');
+    assert.equal(await client.checkReviewerKey(input,password),'verified');
+    const signed=await client.signOnDevice({...input,password,files,scope,decision:'hold'});
+    assert.equal(signed.spki,spki);
+    assert.equal(signed.report.decision,'hold');
+    await key.verifyProof(owner,spki,signed.proof);
+  }
+  assert.deepEqual([...rows],before);
+  const old=JSON.parse(await backup.text());
+  delete old.owner;
+  const legacy=new File([JSON.stringify({...old,untrusted:'ignore'})],'legacy.json');
+  const empty=new Map(),next=device(empty);
+  const input={owner,spki,backup:legacy,files,scope,decision:'hold'};
+  await assert.rejects(next.signOnDevice({...input,password:password+'!'}));
+  assert.equal(empty.size,0);
+  await next.signOnDevice({...input,password});
+  assert.equal(await next.inspectReviewerKey({owner,spki}),'device');
+  assert.equal([...empty.values()][0],await backup.text());
+});
+
 test('device enrollment proves possession and reuses the encrypted key after a wrong password or reload',async()=>{
   const previous=JSON.stringify([key.pilot,2,owner]);
   const rows=new Map([[previous,'previous reviewer vault']]);
