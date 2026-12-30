@@ -12,7 +12,7 @@ button{background:#5035cc;color:white;border:none;border-radius:10px;padding:12p
 pre{white-space:pre-wrap;overflow-wrap:anywhere}output{position:sticky;bottom:0;display:block;background:#171e32;color:white;padding:12px}
 </style>
 <h1>Surf · Business / 5 USDT</h1>
-<p>Аккаунт surf-account-6. Проверяющий — support@surf.cards · Strapi ID 2. Откройте сохранённый файл на доверенном устройстве. Данные обрабатываются локально. Документы и ключи храните вне репозитория.</p>
+<p>Аккаунт surf-account-6. Оператор и проверяющий · Strapi ID 1. Откройте сохранённый файл на доверенном устройстве. Данные обрабатываются локально. Документы и ключи храните вне репозитория.</p>
 <section><h2>1. Ключ проверяющего</h2>
 <label id="document" hidden>Утверждённый регламент AML<input id="policy" type="file"></label>
 <label>Пароль ключа, минимум 16 символов<input type="password" id="password" autocomplete="off"></label>
@@ -75,7 +75,7 @@ async function unlock(){
 async function sign(){
  const {key,pub,mandate:m}=await unlock();
  const {facts:f,scope}=JSON.parse(el('facts').value);
- const expected={provider:'manual_business_v1',stage:f.stage,owner:ownerDigest,...m,reviewer:2,
+ const expected={provider:'manual_business_v1',stage:f.stage,owner:ownerDigest,...m,reviewer:1,
  product:'apple-google-pay',quantity:1,network:'TRON-mainnet',contract,units:'5000000',treasury:f.treasury};
  const addr=x=>/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(x);
  const digest=x=>/^[a-f0-9]{64}$/.test(x);

@@ -1,5 +1,6 @@
 // Browser-only vault format shared with tools/business-review.html.
 export const pilot = 'surf-business-pilot-tron-5-v1';
+export const reviewerId = 1;
 const curve = {name:'ECDSA',namedCurve:'P-256'};
 const algorithm = {name:'ECDSA',hash:'SHA-256'};
 const bytes = (s:string)=>new TextEncoder().encode(s);
@@ -30,7 +31,7 @@ export async function createVault(password:string) {
 
 function statement(owner:string,spki:string) {
   if (!/^[a-f0-9]{64}$/.test(owner)) throw Error();
-  return bytes(JSON.stringify([pilot,owner,2,spki]));
+  return bytes(JSON.stringify([pilot,owner,reviewerId,spki]));
 }
 
 export async function verifyProof(owner:string,spki:string,proof:string) {

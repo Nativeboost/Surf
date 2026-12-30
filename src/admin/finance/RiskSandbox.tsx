@@ -67,16 +67,13 @@ export default function RiskSandbox() {
       set(data);
     } catch { fail(true); } finally { setBusy(false); }
   }
-  const roles = useAuth('SurfRisk', state => state.user?.roles);
-  if (!roles?.some(r => r.code === 'strapi-super-admin')) {
-    return <SurfPage className="sf-page">
-      {roles?.some(r => r.code === 'surf-business-aml-reviewer-my6pqw25')
-        ? <BusinessReview /> : <p>Нет доступа к проверке Business.</p>}
-    </SurfPage>;
+  const user = useAuth('SurfRisk', state => state.user);
+  if (!user?.roles?.some(r => r.code === 'strapi-super-admin')) {
+    return <SurfPage className="sf-page"><p>Нет доступа к проверке Business.</p></SurfPage>;
   }
   return <SurfPage className="sf-page">
     <h1>Risk &amp; Compliance</h1>
-    <BusinessReview />
+    <BusinessReview key={user.id} />
     <ScorechainStatus />
     <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,display:'grid',gap:18,lineHeight:1.5,overflowWrap:'anywhere'}}>
       <h2>Sandbox · USDT TRC-20 · $5</h2>

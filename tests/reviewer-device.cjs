@@ -43,15 +43,17 @@ const key=load('reviewerKey');
 const device=rows=>load('reviewerDevice',{'./reviewerKey':key},memoryDB(rows));
 
 test('device enrollment proves possession and reuses the encrypted key after a wrong password or reload',async()=>{
-  const rows=new Map();
+  const previous=JSON.stringify([key.pilot,2,owner]);
+  const rows=new Map([[previous,'previous reviewer vault']]);
   const password=randomBytes(24).toString('hex');
   const first=await device(rows).enrollOnDevice(owner,password);
   assert.deepEqual(Object.keys(first).sort(),['backup','proof','spki']);
   await key.verifyProof(owner,first.spki,first.proof);
   assert.ok(first.backup instanceof File);
   const backup=await first.backup.text();
-  assert.equal(rows.size,1);
-  assert.equal(rows.get(JSON.stringify([key.pilot,2,owner])),backup);
+  assert.equal(rows.size,2);
+  assert.equal(rows.get(JSON.stringify([key.pilot,1,owner])),backup);
+  assert.equal(rows.get(previous),'previous reviewer vault');
   assert.equal(backup.includes(password),false);
   assert.equal((await key.openVault(first.backup,password,owner)).spki,first.spki);
   await assert.rejects(device(rows).enrollOnDevice(owner,password+'x'));
@@ -59,7 +61,7 @@ test('device enrollment proves possession and reuses the encrypted key after a w
   await key.verifyProof(owner,again.spki,again.proof);
   assert.equal(again.spki,first.spki);
   assert.equal(await again.backup.text(),backup);
-  assert.equal(rows.size,1);
+  assert.equal(rows.size,2);
 });
 
 test('a separate hold decision uses the enrolled device key without importing a file',async()=>{

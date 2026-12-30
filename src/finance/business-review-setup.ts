@@ -7,13 +7,12 @@ import { join } from 'node:path';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { businessKeyStatus } from './issuers/paid-key';
-import { existingBusinessOrder, heldCheckout, manualMode, pendingReservation, reviewableReceipt, payerReview, recordPayerReport, supportReviewer } from './manual-aml';
-import { admissionFacts, mandate, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
+import { existingBusinessOrder, heldCheckout, manualMode, pendingReservation, reviewableReceipt, payerReview, recordPayerReport, pilotReviewer } from './manual-aml';
+import { admissionFacts, mandate, pilotReviewerId as reviewer, pilotReviewerEmailHash, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
 import { issuanceConfig, paidWebhookSecret, topUpLimits } from './paid-card-policy';
 import { receivingConfig } from './receiving-wallet';
 
 type Actor = {id:number; email:string; roles?:{code:string}[]};
-const reviewer = 2;
 const subject = 'surf-account-6';
 const slot = 'pilot-enrollment-v1-' + subject;
 const cases = (app:Core.Strapi) => app.store({type:'core',name:'surf-business-aml'});
@@ -33,10 +32,10 @@ async function enrollment(app: Core.Strapi) {
     where:{id:reviewer,isActive:true,blocked:false},select:['id','email'],
     populate:{roles:{select:['code']}},
   });
-  const assigned = !!current && supportReviewer(current);
+  const assigned = !!current && pilotReviewer(current);
   const email = process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase() ?? '';
   const pinned = businessKeyStatus().businessKeyBound &&
-    subject === process.env.SURF_BUSINESS_PILOT_SUBJECT && email !== 'support@surf.cards';
+    subject === process.env.SURF_BUSINESS_PILOT_SUBJECT && !!email && digest(email.trim())!==pilotReviewerEmailHash;
   const owner = createHash('sha256').update(subject+'\n'+email).digest('hex');
   return {assigned,pinned,owner};
 }
@@ -52,9 +51,9 @@ async function unused(app:Core.Strapi,allowReceipt=false,keyOnly=false) {
 // Only the reserving operator can open this invoice for the pinned customer.
 // The QR and address stay in the authenticated customer view.
 export async function issueBusinessInvoice(app:Core.Strapi, actor:Actor, input:unknown) {
-  if (!actor?.roles?.some(role=>role.code==='strapi-super-admin') ||
-      !Number.isSafeInteger(actor.id) || actor.id===reviewer || app.db.dialect.client!=='postgres')
-    throw new errors.ForbiddenError();
+  if (!pilotReviewer(actor) || app.db.dialect.client!=='postgres') throw new errors.ForbiddenError();
+  const account=await enrollment(app);
+  if (!account.assigned || !account.pinned) throw new errors.ForbiddenError();
   const body = input as Record<string,unknown>;
   const keys = body && Object.keys(body).sort().join(',');
   const open = keys==='quantity,quotedCents,reference,slug';
@@ -89,7 +88,7 @@ export async function issueBusinessInvoice(app:Core.Strapi, actor:Actor, input:u
 // A public enrollment is a proposal for the operator, never an authorization.
 // Only the independently installed Worker binding is trusted for signing.
 export async function createBusinessMandate(app:Core.Strapi, actor:Actor, body:unknown) {
-  if (!supportReviewer(actor) || app.db.dialect.client!=='postgres') throw new errors.ForbiddenError();
+  if (!pilotReviewer(actor) || app.db.dialect.client!=='postgres') throw new errors.ForbiddenError();
   if (!body || typeof body!=='object') throw unavailable();
   const fields = Object.keys(body).sort().join(',');
   if (fields!=='proof,spki' && fields!=='proof,report,spki') throw unavailable();
@@ -100,7 +99,7 @@ export async function createBusinessMandate(app:Core.Strapi, actor:Actor, body:u
     const {assigned,pinned,owner} = await enrollment(app);
     if (!assigned || !pinned || !manualMode() || !await unused(app,true,fields==='proof,spki')) throw unavailable();
     const reserved=await reservedInvoice(app);
-    if (reserved && reserved.owner!==owner) throw unavailable();
+    if (reserved && (reserved.owner!==owner || reserved.operator!==reviewer)) throw unavailable();
     const proposal:PilotGrant = {pilot:pilotScope,owner,reviewer,spki,proof};
     const candidate = readMandate(proposal);
     if (!candidate || candidate.pilot!==pilotScope) throw unavailable();
@@ -128,10 +127,10 @@ export async function createBusinessMandate(app:Core.Strapi, actor:Actor, body:u
 // to the assigned reviewer. No private signing material leaves the device.
 export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   const operator = actor?.roles?.some(r=>r.code==='strapi-super-admin');
-  if (!operator && !supportReviewer(actor)) throw new errors.ForbiddenError();
+  if (!operator) throw new errors.ForbiddenError();
+  const combined = pilotReviewer(actor);
   if (app.db.dialect.client !== 'postgres') return {checks:null};
   const {assigned,pinned,owner} = await enrollment(app);
-  if (!operator && !assigned) throw new errors.ForbiddenError();
   const config = mandate();
   const wallet = await receivingConfig(app);
   const checks = {
@@ -149,53 +148,54 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
       config.key.export({type:'spki',format:'der'}).toString('base64')!==proposal.spki));
   if (invalid) return {checks:{...checks,enrolled:false},conflict:true};
   const reserved = await reservedInvoice(app);
-  if (reserved && (reserved.owner!==owner || (config && !proposal)))
+  if (reserved && (reserved.owner!==owner || reserved.operator!==reviewer || (config && !proposal)))
     return {checks:{...checks,enrolled:false},conflict:true};
   const buyer={subject,email:process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase() ?? ''};
   const order=reserved ? await existingBusinessOrder(app,buyer) : null;
   if (order && (order.reference!==reserved?.reference || order.customerRef!==subject ||
       order.customerEmail!==buyer.email)) return {checks,conflict:true};
-  const invoice = reserved ? {invoice:invoiceSummary(reserved),
-    registration:{
-      checkedAt:new Date().toISOString(),
-      role:operator ? 'operator' : 'reviewer',
-      // A display-only identifier. Decisions and bindings always use the full key.
-      keyId:proposal ? digest(proposal.spki).slice(0,16) : null,
-    },
-    ...(operator ? {issuerTopUpBps:reserved.issuerTopUpBps,
-      ...(reserved.operator===actor.id && (!order || ['allocating','awaiting','received'].includes(order.paymentState))
-        ? {collection:await businessCollectionStatus(app)} : {})} : {})} : {};
-  if (operator && reserved && order) {
+  const registration={
+    checkedAt:new Date().toISOString(),
+    role:combined ? 'operator_reviewer' : 'operator',
+    keyId:proposal ? digest(proposal.spki).slice(0,16) : null,
+  };
+  const invoice = reserved ? {invoice:invoiceSummary(reserved),issuerTopUpBps:reserved.issuerTopUpBps,
+    ...(combined && (!order || ['allocating','awaiting','received'].includes(order.paymentState))
+      ? {collection:await businessCollectionStatus(app)} : {})} : {};
+  if (reserved && order) {
     const current=await liveInvoice(app,buyer,reserved.reference);
     const qrReady=!!current && current.state==='awaiting' && !!current.address && !!current.qr &&
       current.totalCents===500 && digest(current.address)===reserved.destinationHash &&
       new Date(current.expiresAt).getTime()>Date.now();
     Object.assign(invoice,{payment:{state:current?.state,expiresAt:current?.expiresAt,qrReady}});
   }
+  const overview={checks,...invoice,...(reserved || combined || proposal ? {registration} : {}),
+    ...(proposal ? {proposal} : {})};
   if (proposal && !config && (order || await payerReview(app,subject)))
-    return {checks,proposal,awaitingBinding:true,...invoice};
-  if (operator) {
-    const canReserve = !reserved && checks.receiving && checks.issue && checks.hook && checks.limits && await unused(app);
-    const canOpen = reserved && !order && reserved.operator===actor.id && wallet && checks.issue &&
-      checks.hook && checks.limits && await heldCheckout(app,buyer,wallet.treasury);
-    const canRenew = reserved && order?.paymentState==='expired' && reserved.operator===actor.id &&
-      checks.issue && checks.hook && checks.limits && await renewableOrder(app,buyer);
-    const quoteReady=canOpen && await businessPilotPrice(app,buyer).catch(()=>null)===5;
-    return {checks,...invoice,...(proposal ? {proposal} : {}),...(canReserve ? {canReserve:true} : {}),
-      ...(canRenew ? {canRenew:true} : {}),...(quoteReady ? {quoteReady:true} : {}),
-      ...(canOpen ? {canOpen:true} : {})};
-  }
+    return {...overview,awaitingBinding:true};
+  if (!combined) return overview;
+
+  // A single response drives the two panels. Never skip the key setup or
+  // the signed case simply because the reviewer is also the operator.
+  const ready = checks.receiving && checks.issue && checks.hook && checks.limits;
+  const canReserve = !reserved && ready && await unused(app);
+  const canOpen = reserved && !order && wallet && ready && await heldCheckout(app,buyer,wallet.treasury);
+  const canRenew = reserved && order?.paymentState==='expired' && ready && await renewableOrder(app,buyer);
+  const quoteReady=canOpen && await businessPilotPrice(app,buyer).catch(()=>null)===5;
+  const panel={...overview,...(canReserve ? {canReserve:true} : {}),
+    ...(canRenew ? {canRenew:true} : {}),...(quoteReady ? {quoteReady:true} : {}),
+    ...(canOpen ? {canOpen:true} : {})};
   if (!config) {
     // Register a public key first. This step does not solicit or accept an
     // early transfer assessment, disclose an address or start the clock.
     if (reserved && (!order || await pendingReservation(app,order))) {
       if (!await unused(app,false,true)) return {checks,conflict:true};
-      return {checks,...invoice,proposal,enrollmentOwner:owner,waitingForReceipt:true};
+      return {...panel,enrollmentOwner:owner,waitingForReceipt:true};
     }
-    if (order && !await reviewableReceipt(app,order)) return {checks,...invoice,waitingForReceipt:true};
+    if (order && !await reviewableReceipt(app,order)) return {...panel,waitingForReceipt:true};
     if (!await unused(app,true)) return {checks,conflict:true};
     const facts = wallet?.treasury ? admissionFacts({owner,reviewer,pilot:pilotScope},wallet.treasury) : undefined;
-    return {checks,proposal,...invoice,enrollmentOwner:owner,
+    return {...panel,enrollmentOwner:owner,
       ...(facts ? {intake:{facts,scope:scopeOf(facts)}} : {})};
   }
   const template = await readFile(join(process.cwd(),'tools','business-review.html'),'utf8');
@@ -203,7 +203,7 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
     .replace('__ENROLLMENT_MODE__',config.pilot ?? 'document')
     .replace('__REVIEWER_SPKI__',config.key.export({type:'spki',format:'der'}).toString('base64'));
   if (!signer.includes(owner)) throw new Error('Invalid reviewer template');
-  return {checks,proposal,...invoice,signer,...(config.pilot===pilotScope ? {device:{
+  return {...panel,signer,...(config.pilot===pilotScope ? {device:{
     owner,spki:config.key.export({type:'spki',format:'der'}).toString('base64')
   }} : {})};
 }

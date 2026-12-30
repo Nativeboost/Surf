@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {signOnDevice} from './reviewerDevice';
-import {pilot} from './reviewerKey';
+import {pilot,reviewerId} from './reviewerKey';
 
 type Props = {
   owner:string;
@@ -18,7 +18,7 @@ function canonical({facts:f,owner,scope,spki}:Props) {
   if (!hash(owner) || !hash(scope) || !address(f.treasury) ||
       (spki!==undefined && !/^[A-Za-z0-9+/]{122}==$/.test(spki)) ||
       (f.stage!=='payer' && f.stage!=='transfer')) return null;
-  const expected = {provider:'manual_business_v1',stage:f.stage,owner,pilot,reviewer:2,
+  const expected = {provider:'manual_business_v1',stage:f.stage,owner,pilot,reviewer:reviewerId,
     product:'apple-google-pay',quantity:1,network:'TRON-mainnet',
     contract:'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',units:'5000000',treasury:f.treasury};
   if (f.stage==='transfer') {
@@ -119,7 +119,7 @@ function ReviewStage(props:Props & {text:string}) {
 
   return <div style={{display:'grid',gap:12,overflowWrap:'anywhere'}}>
     <strong>{transfer ? '2. Перевод' : '1. Плательщик'} · surf-account-6 · Business · 5 USDT</strong>
-    <p>Проверяющий — support@surf.cards · Strapi ID 2</p>
+    <p>Оператор и проверяющий · Strapi ID {reviewerId}</p>
     <div>
       <p>TRON Mainnet · USDT TRC-20 · {String(facts.contract)}</p>
       <p>Кошелёк Surf · {String(facts.treasury)}</p>
