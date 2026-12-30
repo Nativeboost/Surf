@@ -1726,10 +1726,21 @@ def check(browser, width, height):
     business_expiry = '2000-01-01T00:00:00Z'
     page.reload()
     expect(page.get_by_text('Checking final blocks',exact=True)).to_be_visible()
+    final_check = page.get_by_role('status').filter(has_text='Checking final blocks')
+    expect(final_check).to_contain_text('Payment window closed. Do not send funds.')
+    expect(final_check).to_contain_text('at least 15 minutes after expiry')
+    expect(final_check).to_contain_text('Last checked at')
     expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
     expect(page.get_by_text(business_address,exact=True)).to_have_count(0)
     new_invoice = page.get_by_role('button',name='New invoice · 5.00 USDT',exact=True)
     expect(new_invoice).to_have_count(0)
+    # Even after the minimum wait, only the server can confirm an unpaid expiry.
+    business_state = 'checking'
+    page.reload()
+    expect(final_check).to_contain_text('Do not send funds.')
+    expect(new_invoice).to_have_count(0)
+    expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
     for business_state in ['aml_pending', 'issuer_pending', 'issued']:
         page.get_by_role('button',name='Check payment',exact=True).click()
         expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
@@ -1782,6 +1793,7 @@ def check(browser, width, height):
     page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
     expect(status).to_contain_text('Your previous invoice expired.')
     expect(status).to_contain_text('A new invoice is not available yet. Last checked at')
+    expect(status).to_contain_text('We check availability automatically.')
     expect(support).to_have_attribute('href','/dashboard/support')
     expect(check_status).to_be_enabled()
     with page.expect_response(lambda r: r.url == origin + '/dashboard/account-api/portfolio'):

@@ -1,4 +1,5 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice, saveInvoice } from './business-invoice';
+import { businessCollectionStatus } from './business-collection-status';
 import { existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview, pendingReservation, reservedOrders, reservedReviewer, unpaidReservation } from './manual-aml';
 import { manualProvider, mandate, reservedIntake, validAdmission } from './manual-aml-evidence';
 import { cardMailReady } from '../customer/pilot-mail';
@@ -223,8 +224,16 @@ export async function renewBusinessInvoice(app:Core.Strapi,buyer:Buyer,reference
   });
 }
 
-export async function businessPilotPrice(app: Core.Strapi, buyer: Buyer) {
-  return await businessIssueOffer(app, buyer) ? pilotIssueCents / 100 : null;
+export async function businessPilotPrice(app: Core.Strapi, buyer: Buyer, purpose:'customer'|'operator'='customer') {
+  if (!await businessIssueOffer(app,buyer)) return null;
+  // The operator needs issuer terms to prepare a fresh destination. Funds
+  // on an expired destination must never qualify its successor for payment.
+  if (purpose==='customer' && buyer.subject==='surf-account-6') {
+    const invoice=await reservedInvoice(app);
+    if (invoice && (await existingBusinessOrder(app,buyer) ||
+        (await businessCollectionStatus(app,invoice.reference)).collection!=='funded')) return null;
+  }
+  return pilotIssueCents / 100;
 }
 
 export async function createLiveDeposit(
@@ -275,6 +284,7 @@ export async function createLiveDeposit(
   if (topup ? !load || load.creditCents !== input.creditCents : !issueQuote || issueQuote.totalCents !== input.quotedCents)
     throw new errors.ValidationError('Review the updated price.');
   await checkMainnetReader();
+  let readyReference:string|undefined;
   if (pinned && offer) {
     const rows=await reservedOrders(app,buyer.subject);
     for (const past of rows) {
@@ -282,6 +292,12 @@ export async function createLiveDeposit(
     }
     const expired=rows.find(row=>unpaidReservation(row));
     if (expired) await renewBusinessInvoice(app,buyer,expired.reference,offer);
+    // Both admin and customer opens use this path. Keep a new reservation
+    // without an order or running clock while Surf prepares network fees.
+    const current=await reservedInvoice(app);
+    if (!current || (await businessCollectionStatus(app,current.reference)).collection!=='funded')
+      throw new errors.ValidationError('Surf is preparing the payment address. Do not send funds.');
+    readyReference=current.reference;
   }
   const first = await deriveTronAddress(config.xpub,0);
   const destination = config.treasury;
@@ -315,6 +331,8 @@ export async function createLiveDeposit(
     if (!pool || first.address===destination) throw new errors.ValidationError('Mainnet receiving account is not configured.');
     const reserved = await reservedInvoice(app);
     const activate = business && !topup && buyer.subject==='surf-account-6' ? reserved : null;
+    if ((pinned || activate) && (!readyReference || activate?.reference!==readyReference))
+      throw new errors.ValidationError('Business invoice changed.');
     const index = activate?.addressIndex ?? Math.max(await lastIndex(app),reserved?.addressIndex ?? 0)+1;
     const address = await dedicatedAddress(app,config.xpub,index);
     if (activate && (!businessKeyStatus().businessKeyBound || activate.owner!==buyerDigest(buyer) ||

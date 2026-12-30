@@ -322,8 +322,8 @@ function checkoutFixture() {
       }},
     './scorechain':{scorechainPolicy:()=>({state:'off'})}};
   const review=modules['./manual-aml']=load('manual-aml',modules);
-  const deposit=load('live-deposit',modules);
   modules['./business-collection-status']=load('business-collection-status',modules);
+  const deposit=load('live-deposit',modules);
   const setup=load('business-review-setup',{...modules,'./live-deposit':deposit});
   const db=app(actor);
   const query=db.db.query;
@@ -536,7 +536,7 @@ withPilot('returning after expiry opens one new held invoice and keeps the old a
   assert.deepEqual(await pay(),first);
   state.row.nextCheckAt=new Date();
   const old=await expire();
-  assert.equal(await deposit.businessPilotPrice(db,buyer),5);
+  assert.equal(await deposit.businessPilotPrice(db,buyer),null);
   assert.equal((await invoices.reservedInvoice(db)).reference,old.reference);
   const replacement=await pay();
   assert.notEqual(replacement.reference,old.reference);
@@ -765,8 +765,9 @@ withPilot('a pre-bound reviewer can handle a renewed Business receipt only after
   assert.equal(await quote(),null);
   await assert.rejects(pay());
   env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
-  assert.equal(await quote(),5);
+  assert.equal(await quote(),null);
   const next=await make(reviewer,{...terms,renew:previous.reference});
+  assert.equal(await quote(),5);
   assert.notEqual(next.reference,previous.reference);
   assert.equal(state.rows.length,1);
   assert.equal((await setup.reviewSetup(db,reviewer)).quoteReady,true);
@@ -838,6 +839,69 @@ withPilot('the reserving operator gets only a read-only TRX status for the curre
   assert.equal(await check(),'unknown');
   assert.equal(state.resourceReads,4);
   assert.equal(state.rows.length,0);
+});
+
+withPilot('only the bound operator can prepare TRX before the clock and both opens require confirmed resources',
+  async({db,make,setup,state,pin,pay,buyer,deposit,terms,view,offer})=>{
+  const {reference}=await make();
+  await pin();
+  const check=()=>setup.reviewSetup(db,reviewer);
+  const quote=()=>deposit.businessPilotPrice(db,buyer);
+  for(const [resources,expected] of [[{},'inactive'],[{address:'fixture-10',balance:99},'low'],
+    [{address:'fixture-11',balance:100},'unknown'],[{address:'fixture-10',balance:-1},'unknown']]){
+    state.resources=resources;
+    const status=await check();
+    assert.equal(status.quoteReady,true);
+    assert.equal(status.canOpen,undefined);
+    assert.equal(status.collection,expected);
+    assert.equal(status.trxFundingAddress,expected==='unknown' ? undefined : 'fixture-10');
+    assert.equal(status.payment,undefined);
+    assert.doesNotMatch(JSON.stringify(await setup.reviewSetup(db,otherAdmin)),/fixture-10|trxFundingAddress/);
+    assert.equal(await quote(),null);
+    await assert.rejects(pay());
+    await assert.rejects(make(reviewer,{...terms,reference}));
+    assert.equal(state.rows.length,0);
+  }
+  state.resources={};
+  state.quote=null;
+  assert.equal((await check()).trxFundingAddress,undefined);
+  state.quote=offer;
+  state.resources=undefined;
+  assert.equal((await check()).canOpen,true);
+  assert.equal((await check()).trxFundingAddress,undefined);
+  assert.equal(await quote(),5);
+  assert.deepEqual(await pay(),{reference});
+  assert.equal((await view()).qr,'testQR-fixture-10');
+  state.resources={};
+  assert.equal((await check()).trxFundingAddress,undefined);
+  assert.deepEqual(await pay(),{reference});
+  assert.equal(state.rows.length,1);
+});
+
+withPilot('expired invoice funds never start the next clock and retries retain the prepared destination',
+  async({db,make,setup,state,pin,pay,buyer,deposit,expire,view})=>{
+  await make();
+  await pin();
+  await pay();
+  const old=await expire();
+  state.resources={};
+  await assert.rejects(pay());
+  const next=await invoices.reservedInvoice(db);
+  assert.notEqual(next.reference,old.reference);
+  assert.equal((await setup.reviewSetup(db,reviewer)).trxFundingAddress,'fixture-11');
+  assert.equal(await deposit.businessPilotPrice(db,buyer),null);
+  state.resources={address:old.address,balance:100};
+  await assert.rejects(pay());
+  assert.equal((await invoices.reservedInvoice(db)).reference,next.reference);
+  assert.equal(state.rows.length,1);
+  state.resources=undefined;
+  assert.equal(await deposit.businessPilotPrice(db,buyer),5);
+  state.history[old.address]=['late'];
+  await assert.rejects(pay());
+  state.history={};
+  assert.equal((await pay()).reference,next.reference);
+  assert.equal((await view()).qr,'testQR-fixture-11');
+  assert.equal(state.rows.length,2);
 });
 
 withPilot('a flagged sender cannot enter the normal review or settlement queue',

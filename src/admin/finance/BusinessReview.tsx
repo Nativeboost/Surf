@@ -38,7 +38,7 @@ type Setup = {
   invoice?:{reference:string;amountCents:500;network:'TRON';asset:'USDT'};
   issuerTopUpBps?:number;
   collection?:'funded'|'inactive'|'low'|'unknown';
-  collectionLimitSun?:number; collectionBalanceSun?:number;
+  collectionLimitSun?:number; collectionBalanceSun?:number; trxFundingAddress?:string;
   intake?:{facts:Record<string,unknown>;scope:string};
   device?:{owner:string;spki:string};
 };
@@ -67,21 +67,25 @@ export function BusinessReview() {
   const [busy,wait] = useState(false);
   const [error,fail] = useState(false);
   const [copyMessage,setCopyMessage] = useState('');
+  const [trxCopyMessage,setTrxCopyMessage] = useState('');
   const [unconfirmed,setUnconfirmed] = useState(false);
   const reading=useRef(false);
   const enrolling=useRef(false);
   const [enrollmentBusy,setEnrollmentBusy]=useState(false);
   const reviewer=canReview(setup);
+  const canOpen=reviewer && setup?.checks?.enrolled && !setup.payment && setup.canOpen &&
+    setup.quoteReady && setup.collection==='funded';
   const canReserve = setup?.canReserve===true && !setup.invoice && !setup.conflict;
   async function read(file?:File, reserve=false, open=false, renew=false) {
     if (reading.current || enrolling.current || (reserve && (!canReserve || file)) ||
         (renew && (!setup?.canRenew || !reserved(setup.invoice) || file || reserve || open)) ||
-        (open && (!setup?.canOpen || !reserved(setup.invoice) || file || reserve))) return;
+        (open && (!canOpen || !reserved(setup?.invoice) || file || reserve))) return;
     if (open && !window.confirm('Открыть оплату 5 USDT для surf-account-6 на 30 минут? Списание и выпуск не выполняются.')) return;
     reading.current=true;
     wait(true); fail(false);
     setUnconfirmed(false);
     setCopyMessage('');
+    setTrxCopyMessage('');
     try {
       if (file) {
         if (!reviewer || !data?.scope || file.size>4096) throw Error();
@@ -133,7 +137,7 @@ export function BusinessReview() {
   useEffect(()=>{
     // Revalidate an idle registration when a tab returns, without unmounting
     // an assessment, interrupting a file picker or replaying any operation.
-    if (busy || enrollmentBusy || currentCase || setup?.checks?.enrolled) return;
+    if (busy || enrollmentBusy || currentCase || (setup?.checks?.enrolled && !setup.trxFundingAddress)) return;
     function resume() {
       if (document.visibilityState==='visible') void read();
     }
@@ -178,8 +182,22 @@ export function BusinessReview() {
           {setup.collectionBalanceSun<setup.collectionLimitSun &&
             <> До лимита не хватает {trx(setup.collectionLimitSun-setup.collectionBalanceSun)}. Сеть оплачивает Surf. Сумма для клиента остаётся 5 USDT.</>}
         </p>}
-      {setup.quoteReady && <p>Котировка 5 USDT доступна. Окно оплаты длится 30 минут.</p>}
-      {setup.canOpen && <button type="button" disabled={busy} onClick={()=>read(undefined,false,true)}
+      {!busy && reviewer && setup.checks?.enrolled && setup.quoteReady && !setup.payment && !setup.canOpen &&
+        (setup.collection==='inactive' || setup.collection==='low') && setup.trxFundingAddress &&
+        /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(setup.trxFundingAddress) &&
+        <div style={{display:'grid',gap:10}}>
+          <strong>Только TRX от Surf · TRON Mainnet</strong>
+          <p>Пополните резерв комиссии с кошелька Surf. USDT пока не отправляйте. Таймер оплаты не запущен.</p>
+          <code style={{userSelect:'all'}}>{setup.trxFundingAddress}</code>
+          <button type="button" onClick={async()=>{
+            try { await navigator.clipboard.writeText(setup.trxFundingAddress!);setTrxCopyMessage('Адрес для TRX скопирован.'); }
+            catch {setTrxCopyMessage('Выделите и скопируйте адрес вручную.');}
+          }}>Скопировать адрес для TRX</button>
+          <small role="status">{trxCopyMessage}</small>
+          <small>После зачисления TRX нажмите «Проверить статус».</small>
+        </div>}
+      {canOpen && <p>Котировка 5 USDT доступна. Окно оплаты длится 30 минут.</p>}
+      {canOpen && <button type="button" disabled={busy} onClick={()=>read(undefined,false,true)}
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
         Открыть оплату на 30 минут
       </button>}

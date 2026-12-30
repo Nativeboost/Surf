@@ -49,7 +49,7 @@ async function unused(app:Core.Strapi,allowReceipt=false,keyOnly=false) {
 }
 
 // Only the reserving operator can open this invoice for the pinned customer.
-// The QR and address stay in the authenticated customer view.
+// The payment QR stays in the authenticated customer view.
 export async function issueBusinessInvoice(app:Core.Strapi, actor:Actor, input:unknown) {
   if (!pilotReviewer(actor) || app.db.dialect.client!=='postgres') throw new errors.ForbiddenError();
   const account=await enrollment(app);
@@ -159,9 +159,11 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
     role:combined ? 'operator_reviewer' : 'operator',
     keyId:proposal ? digest(proposal.spki).slice(0,16) : null,
   };
-  const invoice = reserved ? {invoice:invoiceSummary(reserved),issuerTopUpBps:reserved.issuerTopUpBps,
-    ...(combined && (!order || ['allocating','awaiting','received'].includes(order.paymentState))
-      ? await businessCollectionStatus(app) : {})} : {};
+  const resources = reserved && combined && (!order || ['allocating','awaiting','received'].includes(order.paymentState))
+    ? await businessCollectionStatus(app,reserved.reference,!order && checks.enrolled) : null;
+  // A TRX destination never belongs to the shared overview.
+  const {trxFundingAddress,...diagnostic}=resources ?? {trxFundingAddress:undefined};
+  const invoice = reserved ? {invoice:invoiceSummary(reserved),issuerTopUpBps:reserved.issuerTopUpBps,...diagnostic} : {};
   if (reserved && order) {
     const current=await liveInvoice(app,buyer,reserved.reference);
     const qrReady=!!current && current.state==='awaiting' && !!current.address && !!current.qr &&
@@ -179,11 +181,24 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   // the signed case simply because the reviewer is also the operator.
   const ready = checks.receiving && checks.issue && checks.hook && checks.limits;
   const canReserve = !reserved && ready && await unused(app);
-  const canOpen = reserved && !order && wallet && ready && await heldCheckout(app,buyer,wallet.treasury);
+  const staged = reserved && !order && wallet && ready && checks.enrolled && await heldCheckout(app,buyer,wallet.treasury);
   const canRenew = reserved && order?.paymentState==='expired' && ready && await renewableOrder(app,buyer);
-  const quoteReady=canOpen && await businessPilotPrice(app,buyer).catch(()=>null)===5;
+  const quoteReady=staged && await businessPilotPrice(app,buyer,'operator').catch(()=>null)===5;
+  // The remote reads can outlive the reservation or race a customer opening it.
+  if (quoteReady && reserved && wallet) {
+    const current=await reservedInvoice(app);
+    if (!current || current.reference!==reserved.reference || current.operator!==actor.id ||
+        current.owner!==owner || current.destinationHash!==reserved.destinationHash ||
+        current.treasuryHash!==reserved.treasuryHash || current.addressIndex!==reserved.addressIndex ||
+        !await heldCheckout(app,buyer,wallet.treasury) || await existingBusinessOrder(app,buyer))
+      return {checks};
+  }
+  const canOpen=quoteReady && resources?.collection==='funded';
+  const showFunding=quoteReady && trxFundingAddress && reserved && digest(trxFundingAddress)===reserved.destinationHash &&
+    (resources?.collection==='inactive' || resources?.collection==='low');
   const panel={...overview,...(canReserve ? {canReserve:true} : {}),
     ...(canRenew ? {canRenew:true} : {}),...(quoteReady ? {quoteReady:true} : {}),
+    ...(showFunding ? {trxFundingAddress} : {}),
     ...(canOpen ? {canOpen:true} : {})};
   if (!config) {
     // Register a public key first. This step does not solicit or accept an
