@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { readFileSync } = require('node:fs');
-const { createHash,generateKeyPairSync,sign,verify } = require('node:crypto');
+const { createHash,generateKeyPairSync,randomUUID,sign,verify } = require('node:crypto');
 const ts = require('typescript');
 const reviewer={id:1,email:'operator@example.invalid',roles:[{code:'strapi-super-admin'}]};
 const otherAdmin={id:3,email:'other-admin@example.invalid',roles:[{code:'strapi-super-admin'}]};
@@ -309,7 +309,7 @@ function checkoutFixture() {
     }},
     './tron-public-address':{deriveTronAddress:async(key,i)=>({address:key+'-'+i})},
     './customer-invoice':{invoiceQr:addr=>'testQR-'+addr},
-    './payment-events':{recordEvent:async()=>{},transferClaims:'claims',transferKey,events:'events',
+    './payment-events':{recordEvent:async()=>{},transferClaims:'claims',transferKey,txHash:/^[a-f0-9]{64}$/,events:'events',
       transition:async(app,id,event,{where,data},details,claim)=>{
         const row=state.rows.find(item=>item.id===id);
         if(!row || !matches(row,where))return {count:0};
@@ -320,7 +320,7 @@ function checkoutFixture() {
         }
         Object.assign(row,data);
         const {reference,paymentState,txId,transferIndex,receivedUnits,receivedAt}=row;
-        state.events.push({reference,eventKind:event,createdAt:new Date().toISOString(),
+        state.events.push({documentId:randomUUID().replaceAll('-',''),reference,eventKind:event,createdAt:new Date().toISOString(),
           details:{paymentState,txId,transferIndex,receivedUnits,receivedAt:receivedAt?.toISOString(),...details}});
         return {count:1};
       }},
@@ -357,11 +357,14 @@ function checkoutFixture() {
         return {count:rows.length};
       },
     };
-    if(name==='events')return {findMany:async({where,limit})=>state.events.filter(row=>matches(row,where)).slice(0,limit)};
-    if(name==='claims')return {findOne:async({where})=>{
-      if(state.claim && Object.keys(where).length!==1)assert.deepEqual(where,state.claim);
-      return state.claim && matches(state.claim,where) ? state.claim : null;
-    }};
+    if(name==='events'||name==='claims'){
+      const rows=name==='events'?state.events:[state.claim,...(state.extraClaims??[])].filter(Boolean);
+      return {
+        findOne:async({where})=>rows.find(row=>matches(row,where))??null,
+        findMany:async({where,limit,select})=>rows.filter(row=>matches(row,where)).slice(0,limit)
+          .map(row=>select?Object.fromEntries(select.map(key=>[key,row[key]])):row),
+      };
+    }
     if(name==='api::card-product.card-product')return {findOne:async()=>({name:'Business',priceUsd:99})};
     if(name==='api::flex-pilot-card.flex-pilot-card')return {count:async()=>0,findOne:async()=>null};
     if(name==='api::nile-receiver.nile-receiver'||name==='api::treasury-wallet.treasury-wallet')
@@ -753,8 +756,10 @@ withPilot('both reviews show the same verified receipt, without disclosing extra
   const payer=await inspect();
   const expected={reference:state.row.reference,address:state.row.address,txId:state.transfer.id,
     index:state.transfer.index,receivedAt:state.transfer.at,sender:'41'+state.transfer.from,
-    units:'5000000',tatumSender:'not_listed',screenedAt:Date.parse(event.createdAt)};
+    units:'5000000',tatumSender:'not_listed',screenedAt:Date.parse(event.createdAt),
+    screeningEventId:event.documentId,transferKey:state.claim.transferKey};
   assert.deepEqual(payer.receipt,expected);
+  assert.equal(payer.receipt.transferKey,`tron-mainnet:${state.transfer.id}:${state.transfer.index}`);
   assert.equal(payer.scope,evidence.scopeOf(payer.facts));
   assert.equal((await view()).receipt,undefined);
   const report=signedReport(pair,payer.scope);
@@ -775,20 +780,41 @@ withPilot('both reviews show the same verified receipt, without disclosing extra
   event.details=original;
   const events=state.events;
   for(const changed of [[],[event,event],[event,{...event,eventKind:'tatum_sender_hold'}],
+    [{...event,documentId:undefined}],[{...event,documentId:'invalid'}],
     [{...event,createdAt:'invalid'}],[{...event,reference:'other-invoice'}]]){
     state.events=changed;
     assert.equal((await inspect()).receipt,null);
     await assert.rejects(submit(report));
   }
   state.events=events;
+  const claim=state.claim;
+  for(const changed of [null,{...claim,orderReference:'other'},{...claim,orderSlot:'other:deposit'},
+    {...claim,transferKey:'tron-mainnet:'+state.transfer.id+':0'}]){
+    state.claim=changed;
+    assert.equal((await inspect()).state,'hold');
+    await assert.rejects(submit(report));
+  }
+  state.claim=claim;
+  for(const conflict of [claim,{...claim,orderSlot:'other:deposit',orderReference:'other'},
+    {...claim,transferKey:'tron-mainnet:'+state.transfer.id+':0'}]){
+    state.extraClaims=[conflict];
+    assert.equal((await inspect()).state,'hold');
+    await assert.rejects(submit(report));
+  }
+  state.extraClaims=[];
   state.transfer.index++;
   assert.equal((await inspect()).receipt,null);
   await assert.rejects(submit(report));
   state.transfer.index--;
   await submit(report);
   const transfer=await inspect();
-  assert.deepEqual(transfer.receipt,expected);
+  assert.deepEqual(transfer.receipt,{...expected,payerReports:{sanctions:report.sanctions,source:report.source}});
+  assert.equal(transfer.scope,evidence.scopeOf(transfer.facts));
   assert.equal(transfer.facts.sender,expected.sender);
+  const key='payer-v1-surf-account-6';
+  await db.store().set({key,value:{...report,source:'a'.repeat(64)}});
+  assert.equal((await inspect()).state,'hold');
+  await db.store().set({key,value:report});
   state.events=[];
   assert.equal((await inspect()).receipt,null);
   await assert.rejects(submit(signedReport(pair,transfer.scope,'pass','e')));

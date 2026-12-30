@@ -4,7 +4,7 @@ import { errors } from '@strapi/utils';
 import { randomBytes } from 'node:crypto';
 import { businessKeyStatus, paidKeyAllows } from './issuers/paid-key';
 import type { Buyer } from '../customer/invoice';
-import { events, transition, transferClaims, transferKey } from './payment-events';
+import { events, transition, transferClaims, transferKey, txHash } from './payment-events';
 import { receivingConfig } from './receiving-wallet';
 import { mainnetTransfers } from './tron-mainnet';
 import { addressHex } from './nile';
@@ -159,16 +159,33 @@ export async function heldOrder(app:Core.Strapi,row:Order) {
     (await existingBusinessOrder(app,{subject:row.customerRef}))?.id===row.id;
 }
 
-export async function reviewableReceipt(app:Core.Strapi,row:Order) {
+// Both the log and the deposit slot must identify one and the same allocation.
+async function allocatedDeposit(app:Core.Strapi,row:Order): Promise<string|null> {
+  if (typeof row.txId!=='string' || !txHash.test(row.txId) ||
+      !Number.isSafeInteger(row.transferIndex) || row.transferIndex<0) return null;
+  const key=transferKey(row.txId,row.transferIndex);
+  const slot=row.reference+':deposit';
+  const claims=await app.db.query(transferClaims).findMany({
+    where:{$or:[{transferKey:key},{orderSlot:slot}]},
+    select:['orderReference','orderSlot','transferKey'],limit:2,
+  });
+  const claim=claims[0];
+  return claims.length===1 && claim.orderReference===row.reference && claim.orderSlot===slot &&
+    claim.transferKey===key ? claim.transferKey : null;
+}
+
+async function reviewableDeposit(app:Core.Strapi,row:Order) {
   if (!await heldOrder(app,row) || row.paymentState!=='received' || row.amlStatus!=='pending' ||
-      row.sweepState!=='waiting' || row.receivedUnits!=='5000000' || !row.txId ||
-      !Number.isSafeInteger(row.transferIndex) || row.transferIndex<0 || row.amlDetails.manual.admission ||
-      row.amlDetails.manual.transfer || row.amlDetails.manual.sender) return false;
+      row.sweepState!=='waiting' || row.receivedUnits!=='5000000' || row.amlDetails.manual.admission ||
+      row.amlDetails.manual.transfer || row.amlDetails.manual.sender) return null;
   const at=new Date(row.receivedAt).getTime();
-  return at>=new Date(row.openedAt).getTime() && at<=new Date(row.expiresAt).getTime() &&
-    at<=Date.now() && at+reviewDay>=Date.now() &&
-    !!await app.db.query(transferClaims).findOne({where:{orderReference:row.reference,
-      orderSlot:row.reference+':deposit',transferKey:transferKey(row.txId,row.transferIndex)}});
+  if (!(at>=new Date(row.openedAt).getTime() && at<=new Date(row.expiresAt).getTime() &&
+      at<=Date.now() && at+reviewDay>=Date.now())) return null;
+  return allocatedDeposit(app,row);
+}
+
+export async function reviewableReceipt(app:Core.Strapi,row:Order) {
+  return !!await reviewableDeposit(app,row);
 }
 
 // Legacy checkouts may already have an unpaid window. Permit public key
@@ -264,10 +281,11 @@ function authorize(c: Mandate, actor: Actor) {
 async function queuedScreening(app:Core.Strapi,row:Order) {
   const entries=await app.db.query(events).findMany({
     where:{reference:row.reference,eventKind:{$in:['aml_queued','tatum_sender_hold']}},
-    select:['eventKind','createdAt','details'],limit:2,
+    select:['documentId','eventKind','createdAt','details'],limit:2,
   });
   if (entries.length!==1 || entries[0].eventKind!=='aml_queued') return null;
-  const {details:d,createdAt}=entries[0];
+  const {details:d,createdAt,documentId}=entries[0];
+  if (typeof documentId!=='string' || !/^[0-9a-f]{32}$/.test(documentId)) return null;
   const screenedAt=new Date(createdAt).getTime();
   const receivedAt=new Date(row.receivedAt).getTime();
   const log=d?.transfers?.[0];
@@ -276,7 +294,7 @@ async function queuedScreening(app:Core.Strapi,row:Order) {
       new Date(d.receivedAt).getTime()!==receivedAt || !(screenedAt>=receivedAt && screenedAt<=Date.now()) ||
       !Array.isArray(d.transfers) || d.transfers.length!==1 || log?.id!==row.txId ||
       log.index!==row.transferIndex || log.units!=='5000000' || log.at!==receivedAt) return null;
-  return screenedAt;
+  return {screenedAt,screeningEventId:documentId};
 }
 
 // The event identifies the log. Recover its sender from the solid TRC-20
@@ -292,12 +310,15 @@ async function confirmedSender(row:Order) {
   return '41'+t.from;
 }
 
-async function reviewReceipt(app:Core.Strapi,row:Order,sender:string|null) {
+async function reviewReceipt(app:Core.Strapi,row:Order,sender:string|null,claimKey:string,payer?:Report) {
   if (!sender) return null;
-  const screenedAt=await queuedScreening(app,row);
-  if (!screenedAt) return null;
+  const screening=await queuedScreening(app,row);
+  if (!screening) return null;
+  // Trace references for the reviewer only. Keep the signed facts and decision separate.
   return {reference:row.reference,address:row.address,txId:row.txId,index:row.transferIndex,
-    receivedAt:new Date(row.receivedAt).getTime(),sender,units:'5000000',tatumSender:'not_listed',screenedAt} as const;
+    receivedAt:new Date(row.receivedAt).getTime(),sender,units:'5000000',tatumSender:'not_listed',
+    ...screening,transferKey:claimKey,
+    ...(payer ? {payerReports:{sanctions:payer.sanctions,source:payer.source}} : {})} as const;
 }
 
 async function inspect(app: Core.Strapi, c: Mandate) {
@@ -314,11 +335,12 @@ async function inspect(app: Core.Strapi, c: Mandate) {
   if (row.amlDetails?.manual?.intake===reservedIntake && !row.amlDetails.manual.admission) {
     if (!await reservedReviewer(app,c)) return {state:'hold'} as const;
     if (!r && await pendingReservation(app,row)) return {state:'awaiting_transfer'} as const;
-    if (!await reviewableReceipt(app,row)) return {state:'hold'} as const;
+    const claim=await reviewableDeposit(app,row);
+    if (!claim) return {state:'hold'} as const;
     if (!r) {
       const sender=await confirmedSender(row).catch(()=>null);
       return {state:'payer',facts:admissionFacts(c,cfg.treasury),
-        receipt:await reviewReceipt(app,row,sender)} as const;
+        receipt:await reviewReceipt(app,row,sender,claim)} as const;
     }
     // Keep the receipt pending until both genuine signatures can be committed together.
     row={...row,amlDetails:{manual:{intake:reservedIntake,admission:r}}};
@@ -330,13 +352,14 @@ async function inspect(app: Core.Strapi, c: Mandate) {
     return {state:'awaiting_transfer'} as const;
   if (row.paymentState !== 'received' || row.amlStatus !== 'pending' ||
       row.sweepState !== 'waiting' || row.issuerState !== 'not_requested' || row.amlDetails.manual.transfer ||
-      row.receivedUnits !== '5000000' || row.paymentReviewReason || row.treasuryTxId || row.signedSweep ||
-      !await app.db.query(transferClaims).findOne({where:{orderReference:row.reference,
-        orderSlot:row.reference + ':deposit',transferKey:transferKey(row.txId,row.transferIndex)}}))
+      row.receivedUnits !== '5000000' || row.paymentReviewReason || row.treasuryTxId || row.signedSweep)
     return {state:'hold'} as const;
+  const claim=await allocatedDeposit(app,row);
+  if (!claim) return {state:'hold'} as const;
   const sender=await confirmedSender(row);
   if (!sender) return {state:'hold'} as const;
-  const receipt=row.amlDetails.manual.intake===reservedIntake ? await reviewReceipt(app,row,sender) : undefined;
+  const receipt=row.amlDetails.manual.intake===reservedIntake
+    ? await reviewReceipt(app,row,sender,claim,row.amlDetails.manual.admission) : undefined;
   return {state:'transfer',facts:transferFacts(c,row,sender),row,receipt} as const;
 }
 

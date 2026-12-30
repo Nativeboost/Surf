@@ -3,6 +3,8 @@
 export type ReviewReceipt = {
   reference:string; address:string; txId:string; index:number; sender:string;
   receivedAt:number; units:'5000000'; tatumSender:'not_listed'; screenedAt:number;
+  screeningEventId:string; transferKey:string;
+  payerReports?:{sanctions:string;source:string};
 };
 export type Findings = {
   sanctionsRef:string; sourceRef:string; rationale:string;
@@ -16,11 +18,17 @@ type Case = {
   facts:Record<string,unknown>; scope:string; receipt:ReviewReceipt;
   reference:string; generatedAt:number;
 };
+export type EvidenceKey = 'sanctionsRef'|'sourceRef';
+const hex=(s:unknown)=>typeof s==='string' && /^[a-f0-9]{64}$/.test(s);
 
 export function matchesReceipt({facts:f,receipt:r,reference,generatedAt}:Case, now:number) {
   return !!r && (f.stage==='payer' || f.stage==='transfer') && r.reference===reference &&
     typeof reference==='string' && /^live-[a-f0-9]{32}$/.test(reference) &&
-    typeof r.txId==='string' && /^[a-f0-9]{64}$/.test(r.txId) &&
+    hex(r.txId) && r.transferKey==='tron-mainnet:'+r.txId+':'+r.index &&
+    typeof r.screeningEventId==='string' && /^[a-f0-9]{32}$/.test(r.screeningEventId) &&
+    (f.stage==='payer' ? r.payerReports===undefined :
+      !!r.payerReports && hex(r.payerReports.sanctions) && hex(r.payerReports.source) &&
+      r.payerReports.sanctions!==r.payerReports.source) &&
     typeof r.sender==='string' && /^41[a-f0-9]{40}$/.test(r.sender) && !/^410{40}$/.test(r.sender) &&
     typeof r.address==='string' && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(r.address) && r.address!==f.treasury &&
     Number.isSafeInteger(r.index) && r.index>=0 && r.units==='5000000' && r.units===f.units &&
@@ -34,10 +42,57 @@ export function matchesReceipt({facts:f,receipt:r,reference,generatedAt}:Case, n
 
 const clean=(s:string)=>s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g,' ').trim();
 const date=(n:number)=>new Date(n).toISOString();
-export function readyToSign(v:Findings,decision:Decision) {
+const fingerprintPattern=/^SHA-256:[a-f0-9]{64}$/;
+// This identifies an original file in the protected dossier. The reviewer
+// still needs to inspect its contents and confirm the finding separately.
+export async function evidenceFingerprint(file:File) {
+  if (!file.size || file.size>52428800 || /^(reviewer-private.*\.json|Surf-live-.*\.json)$/i.test(file.name))
+    throw Error('Выберите исходный документ до 50 МБ.');
+  const bytes=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  return 'SHA-256:'+Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+}
+
+// Keep only file fingerprints for a refresh in this tab. The payer scope
+// alone is insufficient to distinguish a replacement invoice.
+export function evidenceSession(packet:Case,spki:string|undefined,now:number) {
+  if (!matchesReceipt(packet,now)) return null;
+  const {receipt:r,scope,facts}=packet;
+  const key='surf-review-file-v1:'+JSON.stringify([scope,spki,facts.stage,r.reference,r.screeningEventId,r.transferKey]);
+  function read(k:EvidenceKey) {
+    try {
+      const saved=sessionStorage.getItem(key+k);
+      if (saved && fingerprintPattern.test(saved)) return saved;
+    } catch { /* Storage is optional on locked-down devices. */ }
+    return '';
+  }
+  function save(k:EvidenceKey,value:string) {
+    try {
+      if (fingerprintPattern.test(value)) sessionStorage.setItem(key+k,value);
+      else sessionStorage.removeItem(key+k);
+    } catch { /* The active review stays usable without storage. */ }
+  }
+  return {read,save};
+}
+
+export function evidenceError(v:Findings,packet?:Case) {
+  const r=packet?.receipt;
+  const refs=[clean(v.sanctionsRef),clean(v.sourceRef)];
+  const reserved=[r?.txId,r?.transferKey,r?.reference,r?.screeningEventId,r?.sender,r?.address,
+    r?.payerReports?.sanctions,r?.payerReports?.source,packet?.scope,packet?.facts.prior]
+    .map(value=>typeof value==='string'?value.toLowerCase():undefined);
+  const normalized=refs.map(ref=>ref.toLowerCase().replace(/^sha-256:/,''));
+  if (normalized.some(ref=>reserved.includes(ref)))
+    return 'Данные платежа и подписи уже добавлены. Выберите отдельное подтверждение из досье.';
+  if (normalized[0] && normalized[0]===normalized[1]) return 'Для двух проверок выберите разные документы.';
+  if (refs.some(ref=>/^sha-256:/i.test(ref) && !fingerprintPattern.test(ref))) return 'Ошибка отпечатка документа.';
+  return '';
+}
+
+export function readyToSign(v:Findings,decision:Decision,packet?:Case) {
   if (!clean(v.rationale)) return false;
-  return decision==='hold' || (decision==='pass' && v.sanctionsChecked && v.sourceChecked &&
-    v.riskChecked && !!clean(v.sanctionsRef) && !!clean(v.sourceRef));
+  if (decision==='hold') return true;
+  return decision==='pass' && v.sanctionsChecked && v.sourceChecked && v.riskChecked &&
+    !!clean(v.sanctionsRef) && !!clean(v.sourceRef) && !evidenceError(v,packet);
 }
 
 // Use identical language in the checkbox and the signed review.
@@ -58,7 +113,7 @@ export function reviewStatements(transfer:boolean) {
 export function buildReports(packet:Case,v:Findings,decision:Decision,now=Date.now()) {
   const {facts:f,receipt:r,scope,generatedAt}=packet;
   if (!matchesReceipt(packet,now)) throw Error('Платёж не подтверждён или срок проверки истёк.');
-  if (decision && !readyToSign(v,decision)) throw Error('Проверка не завершена.');
+  if (decision && !readyToSign(v,decision,packet)) throw Error('Проверка не завершена.');
   const transfer=f.stage==='transfer';
   const stage=transfer ? 'Перевод' : 'Плательщик';
   const result=decision==='pass' ? 'Одобрить' : decision==='hold' ? 'Приостановить' : 'Не выбрано';
@@ -80,11 +135,15 @@ export function buildReports(packet:Case,v:Findings,decision:Decision,now=Date.n
   const risk=checked(v.riskChecked,labels.risk);
   const docs=[
     ['Санкционная проверка',
+      'Запись Surf о проверке адреса в Tatum · '+r.screeningEventId,
+      ...(r.payerReports ? ['Подписанный отчёт по плательщику · SHA-256 '+r.payerReports.sanctions] : []),
       'Tatum · GET /v3/security/address/{address} · запись Surf от '+date(r.screenedAt),
       'Адрес отправителя не найден в проверенных списках (not_listed).',
       'Проверка адреса не устанавливает личность и не оценивает риск всей транзакции.',
       'Материалы проверки в защищённом досье — '+(clean(v.sanctionsRef)||'не указаны'),sanctions],
     ['Источник средств',
+      'Запись Surf о поступлении TRON · '+r.transferKey,
+      ...(r.payerReports ? ['Подписанный отчёт по плательщику · SHA-256 '+r.payerReports.source] : []),
       'Подтверждённое событие Transfer сверено с данными счёта. Сумма и получатель совпадают.',
       'Данные сети не устанавливают владельца кошелька и происхождение средств.',
       'Материалы проверки в защищённом досье — '+(clean(v.sourceRef)||'не указаны'),source],
