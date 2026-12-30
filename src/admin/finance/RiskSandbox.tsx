@@ -68,11 +68,37 @@ export default function RiskSandbox() {
     } catch { fail(true); } finally { setBusy(false); }
   }
   const user = useAuth('SurfRisk', state => state.user);
+  const loading = useAuth('SurfRisk', state => state.isLoading);
+  const logout = useAuth('SurfRisk', state => state.logout);
+  const [leaving,setLeaving] = useState(false);
+  const [logoutFailed,setLogoutFailed] = useState(false);
+  if (loading) return <SurfPage className="sf-page"><p role="status">Проверяем профиль Strapi…</p></SurfPage>;
+  const identity = user && <p style={{overflowWrap:'anywhere'}}>
+    Strapi · {user.email} · {user.roles?.map(role=>role.name || role.code).join(', ') || 'Роль не назначена'}
+  </p>;
   if (!user?.roles?.some(r => r.code === 'strapi-super-admin')) {
-    return <SurfPage className="sf-page"><p>Нет доступа к проверке Business.</p></SurfPage>;
+    return <SurfPage className="sf-page">
+      <h1>Risk &amp; Compliance</h1>
+      <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,display:'grid',gap:14}}>
+        {identity}
+        <p role="alert">{user ? 'У этого профиля нет роли Super Admin. Войдите в Strapi под назначенным администратором Business.' :
+          'Не удалось загрузить профиль Strapi. Обновите страницу или войдите заново.'}</p>
+        <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
+          <button type="button" disabled={leaving} onClick={async()=>{
+            setLeaving(true); setLogoutFailed(false);
+            try { await logout(); } catch { setLogoutFailed(true); } finally { setLeaving(false); }
+          }} style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
+            {leaving ? 'Выходим…' : 'Сменить аккаунт Strapi'}
+          </button>
+          <button type="button" disabled={leaving} onClick={()=>window.location.reload()}>Обновить профиль</button>
+        </div>
+        {logoutFailed && <p role="alert">Не удалось выйти. Откройте меню профиля и выберите Log out.</p>}
+      </section>
+    </SurfPage>;
   }
   return <SurfPage className="sf-page">
     <h1>Risk &amp; Compliance</h1>
+    {identity}
     <BusinessReview key={user.id} />
     <ScorechainStatus />
     <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,display:'grid',gap:18,lineHeight:1.5,overflowWrap:'anywhere'}}>
