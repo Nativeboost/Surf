@@ -8,6 +8,9 @@ type Props={
 };
 export function ReviewDocuments({receipt:r,transfer,addressReview=false,docs,findings:v,draft,update,busy,linkEvidence}:Props) {
   const labels=reviewStatements(transfer,addressReview);
+  function observe(sourceObservation:Findings['sourceObservation']) {
+    update({...v,sourceObservation,sourceChecked:false,riskChecked:false});
+  }
   function evidence(key:EvidenceKey) {
     const screening=key==='sanctionsRef';
     const signed=r.payerReports?.[screening?'sanctions':'source'];
@@ -24,25 +27,29 @@ export function ReviewDocuments({receipt:r,transfer,addressReview=false,docs,fin
       {record}
       <p>Отчёт по адресу сформирован автоматически. Сверьте адрес с переводом и проверьте применимые ограничения. При сомнениях приостановите обработку.</p>
     </>;
+    const signedSource=addressReview && transfer && !screening && !!signed;
+    const canObserve=addressReview && !transfer && !screening && !v.sourceRef.trim();
+    const note=v.sourceObservation;
+    if (canObserve && note) return <>
+      {record}
+      <strong>Проверка по защищённому досье</strong>
+      <p>Опишите только факты из проверенной записи. Заявления плательщика и данных сети недостаточно. Не вводите ФИО, реквизиты или пароли. Описание останется в подписанном отчёте на устройстве.</p>
+      {([['record','Какую запись вы изучили и за какой период?'],
+        ['ownership','Как запись подтверждает право плательщика распоряжаться средствами?'],
+        ['origin','Какие операции подтверждают происхождение этих средств?']] as const).map(([fieldName,label])=>
+        <label key={fieldName}>{label}
+          <textarea rows={3} value={note[fieldName]} maxLength={600} autoComplete="off" spellCheck={false}
+            style={field} onChange={e=>observe({...note,[fieldName]:e.target.value})}/>
+        </label>)}
+      <small>При исправлении описания подтвердите источник средств и риски заново.</small>
+      <button type="button" onClick={()=>observe(undefined)}>Удалить описание и выбрать документ или номер записи</button>
+    </>;
     const reference=<label>{addressReview ? 'Или укажите номер существующей записи в досье без персональных данных' :
       'Номер записи для '+label+' без персональных данных'}
       <input type="text" value={v[key]} autoComplete="off" maxLength={160} style={field}
         onChange={e=>linkEvidence(key,e.target.value)}/>
     </label>;
-    return <>
-      {record}
-      {addressReview ? <>
-        <p>{transfer ? 'Сверьте выписку или историю вывода с аккаунта плательщика с отправителем, суммой и временем этого перевода.' :
-          'Сверьте происхождение средств и право плательщика ими распоряжаться. Подойдёт, например, именная выписка с историей покупки и вывода USDT.'}</p>
-        <strong role="status">{linked ? 'Документ привязан.' : v[key].trim() ? 'Номер указан. Сверьте запись с досье.' :
-          'Нужен документ или номер записи в досье.'}</strong>
-        <small>TXID и запись Tatum не подтверждают происхождение средств. При смене документа или номера две отметки сбрасываются. Заново подтвердите источник средств и оценку рисков.</small>
-      </> : <p>{screening ? transfer ?
-        'Сверьте отчёт о санкционной проверке участников этого перевода.' :
-        'Сверьте датированный отчёт о проверке плательщика по санкционным спискам.' :
-        transfer ? 'Сверьте подтверждение отправки с кошелька плательщика с этой транзакцией.' :
-        'Сверьте досье плательщика с документами о происхождении денег, например с именной выпиской и историей операций.'}</p>}
-      {linked ? <>
+    const inputs=linked ? <>
         <p>Отпечаток документа · {v[key]}</p>
         <button type="button" onClick={()=>linkEvidence(key,'')}>Убрать привязку</button>
       </> : <>
@@ -61,7 +68,28 @@ export function ReviewDocuments({receipt:r,transfer,addressReview=false,docs,fin
           <summary style={{cursor:'pointer',color:'var(--link)'}}>Уже есть номер записи в досье</summary>
           {reference}
         </details>}
-      </>}
+      </>;
+    return <>
+      {record}
+      {addressReview ? <>
+        <p>{transfer ? 'Сверьте выписку или историю вывода с аккаунта плательщика с отправителем, суммой и временем этого перевода.' :
+          'Сверьте происхождение средств и право плательщика ими распоряжаться. Подойдёт, например, именная выписка с историей покупки и вывода USDT.'}</p>
+        <strong role="status">{linked ? 'Документ привязан.' : v[key].trim() ? 'Номер указан. Сверьте запись с досье.' :
+          signedSource ? 'Подписанный отчёт об источнике средств уже привязан к этому счёту. Повторно выбирать документ не нужно.' :
+          'Выберите документ, укажите номер записи или опишите проверку по досье.'}</strong>
+        <small>TXID и запись Tatum не подтверждают происхождение средств. При смене документа или номера две отметки сбрасываются. Заново подтвердите источник средств и оценку рисков.</small>
+      </> : <p>{screening ? transfer ?
+        'Сверьте отчёт о санкционной проверке участников этого перевода.' :
+        'Сверьте датированный отчёт о проверке плательщика по санкционным спискам.' :
+        transfer ? 'Сверьте подтверждение отправки с кошелька плательщика с этой транзакцией.' :
+        'Сверьте досье плательщика с документами о происхождении денег, например с именной выпиской и историей операций.'}</p>}
+      {signedSource ? <details open={linked || undefined}>
+        <summary style={{cursor:'pointer',color:'var(--link)'}}>Дополнительный документ или номер записи (необязательно)</summary>
+        {inputs}
+      </details> : inputs}
+      {canObserve && <button type="button" onClick={()=>observe({record:'',ownership:'',origin:''})}>
+        Описать проверку по досье
+      </button>}
     </>;
   }
   function check(key:'sanctionsChecked'|'sourceChecked'|'riskChecked',label:string) {

@@ -51,7 +51,7 @@ function app(row,order=false) {
   db:{dialect:{client:'postgres'},transaction:fn=>fn({trx:{raw:async()=>{}}}),query(name){
     if(name==='strapi::core-store')return {count:async({where})=>{
       const key=where.key.slice('core_surf-business-aml_'.length);
-      assert.match(key,/^(pilot-enrollment-v1-surf-account-6|signing-access-v1-live-[0-9a-f]{32})$/);
+      assert.match(key,/^((pilot-enrollment|payer)-v1-surf-account-6|signing-(access|rotation|activated)-v1-live-[0-9a-f]{32})$/);
       assert.deepEqual(where,{key:'core_surf-business-aml_'+key,environment:null,tag:null});
       return slots.get(key)==null ? 0 : 1;
     }};
@@ -577,6 +577,139 @@ withPilot('signing access incidents preserve the registration, receipt, deadline
   await review.submitBusinessReview(db,reviewer,signedReport(pair,stage.scope,'hold'));
   await assert.rejects(request());
   assert.equal((await review.businessReview(db,reviewer)).state,'hold');
+});
+
+function replacement(grant,reference,incidentId){
+  const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+  const {spki,proof}=prove(pair);
+  const message=['surf-business-reviewer-rotation-v1',owner,reference,incidentId,grant.spki,spki];
+  const rotationProof=sign('sha256',Buffer.from(JSON.stringify(message)),
+    {key:pair.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64');
+  const prepare={reference,incidentId,action:'prepare',spki,proof,rotationProof};
+  return {pair,prepare,activate:{action:'activate',reference,incidentId,spki}};
+}
+
+withPilot('an unpaid, unbound, unauthenticated or mismatched request cannot change a signing key',
+  async({make,pin,pay,observe,db,setup,state,actor})=>{
+  const {reference}=await make();
+  const {grant}=await pin();
+  const request=(body,who=reviewer)=>setup.rotateSigningKey(db,who,body);
+  const fake=replacement(grant,reference,'KR-'+'4'.repeat(24));
+  await pay();
+  await assert.rejects(request(fake.prepare));
+  await observe();
+  await assert.rejects(request(fake.prepare));
+  const record=await setup.requestSigningRecovery(db,reviewer,{reference,keyId:invoices.digest(grant.spki).slice(0,16)});
+  const {prepare,activate}=replacement(grant,reference,record.id);
+  for(const who of [otherAdmin,former,{...reviewer,roles:[]}])await assert.rejects(request(prepare,who));
+  actor.roles=[];
+  await assert.rejects(request(prepare));
+  actor.roles=reviewer.roles;
+  for (const bad of [null,{},[],activate,{...prepare,reference:'live-'+'e'.repeat(32)},
+    {...prepare,incidentId:fake.prepare.incidentId},{...fake.prepare,incidentId:record.id},
+    {...prepare,rotationProof:prepare.proof},{...prepare,...prove()},{...prepare,password:'reject'},
+    {...prepare,decision:'pass'},{...prepare,proof:grant.proof},{...prepare,spki:grant.spki},
+    {...prepare,action:'activate'}]) await assert.rejects(request(bad));
+  for (const patch of [{receivedUnits:'1'},{receivedAt:new Date(+state.row.receivedAt+1)},
+    {refundTxId:'refund'},{issuerAttemptAt:new Date()},{additionalPaymentReview:true},
+    {paymentState:'review'},{amlStatus:'review'},{sweepState:'waiting_gas'}]){
+    const current=state.row;
+    state.row={...current,...patch};
+    await assert.rejects(request(prepare));
+    state.row=current;
+  }
+  const q=db.db.query;
+  db.db.query=name=>name==='strapi::core-store' ? {count:async args=>
+    args.where.key.includes('_payer-v1-')?1:q(name).count(args)}:q(name);
+  await assert.rejects(request(prepare));
+  db.db.query=q;
+  const panel=await setup.reviewSetup(db,reviewer);
+  assert.equal(panel.canRotate,true);
+  assert.equal(panel.rotation,undefined);
+  assert.deepEqual(panel.proposal,grant);
+});
+
+withPilot('rotation requires the independent pin, preserves the paid receipt and still needs two decisions',
+  async({make,pin,pay,observe,db,setup,review,state})=>{
+  const {reference}=await make();
+  const {grant,pair:old}=await pin();
+  await pay();
+  await observe();
+  const before=JSON.stringify([state.rows,state.claim,state.events]);
+  const snap=()=>setup.reviewSetup(db,reviewer);
+  const inspect=()=>review.businessReview(db,reviewer);
+  const submit=report=>review.submitBusinessReview(db,reviewer,report);
+  const rotate=(body,who=reviewer)=>setup.rotateSigningKey(db,who,body);
+  const record=await setup.requestSigningRecovery(db,reviewer,{reference,keyId:invoices.digest(grant.spki).slice(0,16)});
+  const {pair,prepare,activate}=replacement(grant,reference,record.id);
+  const pending=await rotate(prepare);
+  assert.equal(pending.ready,false);
+  assert.deepEqual(await rotate(prepare),pending);
+  assert.deepEqual((await snap()).rotation,pending);
+  assert.equal((await setup.reviewSetup(db,otherAdmin)).rotation,undefined);
+  await assert.rejects(rotate(replacement(grant,reference,record.id).prepare));
+  await assert.rejects(rotate(activate));
+  const payer=await inspect();
+  await assert.rejects(submit(signedReport(pair,payer.scope)));
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify({...grant,...prove()});
+  assert.equal((await snap()).conflict,true);
+  await assert.rejects(rotate(activate));
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(pending.replacement);
+  const ready=await snap();
+  assert.equal(ready.rotation.ready,true);
+  assert.equal(ready.checks.enrolled,false);
+  assert.equal(ready.device,undefined);
+  assert.equal((await inspect()).state,'hold');
+  await assert.rejects(rotate(activate,otherAdmin));
+  await assert.rejects(rotate({...activate,spki:prove().spki}));
+  const result=await rotate(activate);
+  assert.equal(result.activated,true);
+  assert.equal(result.keyId,pending.keyId);
+  await assert.rejects(rotate(activate));
+  const panel=await snap();
+  assert.equal(panel.checks.enrolled,true);
+  assert.equal(panel.rotation,undefined);
+  assert.equal(panel.registration.keyId,pending.keyId);
+  assert.equal(panel.signingIncident.id,record.id);
+  assert.deepEqual(panel.proposal,pending.replacement);
+  const history=await db.store().get({key:'signing-rotation-v1-'+reference});
+  assert.deepEqual(history.previous,grant);
+  assert.deepEqual(history.replacement,pending.replacement);
+  assert.equal(JSON.stringify([state.rows,state.claim,state.events]),before);
+  assert.equal(await review.payerReview(db,'surf-account-6'),undefined);
+  assert.equal(evidence.manualCleared(state.row),false);
+  assert.equal((await inspect()).state,'payer');
+  await assert.rejects(submit(signedReport(old,payer.scope)));
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(grant);
+  assert.equal((await snap()).conflict,true);
+  await assert.rejects(submit(signedReport(old,payer.scope)));
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(pending.replacement);
+  await submit(signedReport(pair,payer.scope));
+  const transfer=await inspect();
+  assert.equal(transfer.state,'transfer');
+  assert.equal(evidence.manualCleared(state.row),false);
+  await assert.rejects(submit(signedReport(old,transfer.scope,'pass','e')));
+  await submit(signedReport(pair,transfer.scope,'pass','e'));
+  assert.equal(evidence.manualCleared(state.row),true);
+  assert.equal(state.row.issuerState,'not_requested');
+});
+
+for(const decision of ['pass','hold'])withPilot('a prepared key cannot supersede a signed '+decision,
+  async({make,pin,pay,observe,db,setup,review})=>{
+  const {reference}=await make();
+  const {grant,pair}=await pin();
+  await pay();
+  await observe();
+  const record=await setup.requestSigningRecovery(db,reviewer,{reference,keyId:invoices.digest(grant.spki).slice(0,16)});
+  const {prepare,activate}=replacement(grant,reference,record.id);
+  const pending=await setup.rotateSigningKey(db,reviewer,prepare);
+  const payer=await review.businessReview(db,reviewer);
+  const signed=signedReport(pair,payer.scope,decision);
+  await review.submitBusinessReview(db,reviewer,signed);
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify(pending.replacement);
+  await assert.rejects(setup.rotateSigningKey(db,reviewer,activate));
+  assert.deepEqual(await review.payerReview(db,'surf-account-6'),signed);
+  assert.deepEqual(await db.store().get({key:'pilot-enrollment-v1-surf-account-6'}),grant);
 });
 
 withPilot('returning after expiry opens one new held invoice and keeps the old address private',

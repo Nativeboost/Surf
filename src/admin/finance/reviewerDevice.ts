@@ -5,16 +5,21 @@ type SigningInput={
   files:[File,File,File];backup?:File;
 };
 const hex64=/^[a-f0-9]{64}$/;
+const publicKey=/^[A-Za-z0-9+/]{122}==$/;
 const table='encryptedKeys';
 const walletName=/^surf-receiving-keystore.*\.json$/i;
 const publicName=/^mandate.*\.json$/i;
+
+async function sha256(data:BufferSource) {
+  const digest=await crypto.subtle.digest('SHA-256',data);
+  return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+}
 
 async function fingerprint(file:File) {
   if (!(file instanceof File) || !file.size || file.size>50*1024*1024 ||
     walletName.test(file.name) || publicName.test(file.name) || /^reviewer-private.*\.json$/i.test(file.name))
     throw Error('Проверьте файл отчёта.');
-  const digest=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
-  return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+  return sha256(await file.arrayBuffer());
 }
 
 function database() {
@@ -40,33 +45,45 @@ function slot(db:IDBDatabase,id:string,candidate?:string) {
   });
 }
 
-function backupFile(text:string) {
-  return new File([text],'reviewer-private.json',{type:'application/json'});
+function backupFile(text:string,name='reviewer-private.json') {
+  return new File([text],name,{type:'application/json'});
+}
+
+async function replacementName(spki:string) {
+  const digest=await sha256(new TextEncoder().encode(spki));
+  return 'reviewer-private-'+digest.slice(0,16)+'.json';
 }
 
 type BoundKey={owner:string;spki:string;backup?:File};
 type KeyProblem='missing'|'storage'|'invalid'|'mismatch'|'wallet'|'public'|'insecure';
 type KeySource={status:'device'|'backup';file:File}|{status:KeyProblem};
-const slotId=(owner:string)=>JSON.stringify([pilot,reviewerId,owner]);
 
-async function localVault(owner:string,candidate?:string) {
+async function localVault(owner:string,{spki,candidate}:{spki?:string;candidate?:string}={}) {
+  const id=JSON.stringify(spki===undefined ? [pilot,reviewerId,owner] : [pilot,reviewerId,owner,spki]);
   const db=await database();
-  try {return await slot(db,slotId(owner),candidate);}
+  try {return await slot(db,id,candidate);}
   finally {db.close();}
 }
 
 // Inspect only the requested source. A public match alone never authorizes signing.
 async function boundSource({owner,spki,backup}:BoundKey):Promise<KeySource> {
   if (!globalThis.isSecureContext) return {status:'insecure'};
-  if (!hex64.test(owner) || !/^[A-Za-z0-9+/]{122}==$/.test(spki)) return {status:'invalid'};
+  if (!hex64.test(owner) || !publicKey.test(spki)) return {status:'invalid'};
   let text:string|undefined;
+  let replacement=false;
   if (backup) {
     if (walletName.test(backup.name)) return {status:'wallet'};
     if (publicName.test(backup.name)) return {status:'public'};
     if (!backup.size || backup.size>4096) return {status:'invalid'};
+    replacement=/^reviewer-private-[a-f0-9]{16}(?: \(\d+\))?\.json$/i.test(backup.name);
     try {text=await backup.text();} catch {return {status:'invalid'};}
   } else {
-    try {text=await localVault(owner);} catch {return {status:'storage'};}
+    try {
+      // Fall back to the original slot only when no matching replacement exists.
+      text=await localVault(owner,{spki});
+      replacement=text!==undefined;
+      if (!replacement) text=await localVault(owner);
+    } catch {return {status:'storage'};}
     if (text===undefined) return {status:'missing'};
   }
   try {
@@ -79,7 +96,8 @@ async function boundSource({owner,spki,backup}:BoundKey):Promise<KeySource> {
     // Older offline backups omit owner. Device slots always require it.
     if (raw.spki!==spki || (raw.owner!==owner && !(backup && raw.owner===undefined)))
       return {status:'mismatch'};
-    return {status:backup?'backup':'device',file:backupFile(JSON.stringify({version,salt,iv,spki,sealed,owner}))};
+    const name=replacement ? await replacementName(spki) : undefined;
+    return {status:backup?'backup':'device',file:backupFile(JSON.stringify({version,salt,iv,spki,sealed,owner}),name)};
   } catch {return {status:'invalid'};}
 }
 
@@ -116,7 +134,10 @@ async function deviceKey({owner,spki,password,backup}:Pick<SigningInput,'owner'|
     if (backup) {
       // Cache only into an empty slot. A stale record or disabled storage
       // must never replace a verified file as the source for this decision.
-      try {await localVault(owner,await source.file.text());} catch { /* use the file for this stage */ }
+      try {
+        await localVault(owner,{candidate:await source.file.text(),
+          spki:source.file.name==='reviewer-private.json' ? undefined : spki});
+      } catch { /* use the file for this stage */ }
     }
     return {signer,newBackup:undefined};
   }
@@ -124,7 +145,7 @@ async function deviceKey({owner,spki,password,backup}:Pick<SigningInput,'owner'|
   let saved=await localVault(owner);
   if (saved===undefined) {
     const vault=await createVault(password);
-    await localVault(owner,JSON.stringify({...vault,owner}));
+    await localVault(owner,{candidate:JSON.stringify({...vault,owner})});
     saved=await localVault(owner);
   }
   if (!saved || typeof saved!=='string' || JSON.parse(saved).owner!==owner) throw Error('Ключ не сохранён.');
@@ -138,6 +159,31 @@ export async function enrollOnDevice(owner:string,password:string) {
   const {signer,newBackup}=await deviceKey({owner,password});
   if (!newBackup) throw Error();
   return {spki:signer.spki,proof:signer.proof,backup:newBackup};
+}
+
+// Prepare a separate encrypted key for one paid case. The old device slot
+// remains available until the new public key has been independently bound.
+export async function prepareReplacement(owner:string,oldSpki:string,password:string,reference:string,incidentId:string) {
+  if (!globalThis.isSecureContext || typeof owner!=='string' || !hex64.test(owner) ||
+      typeof password!=='string' || password.length<16 || typeof oldSpki!=='string' || !publicKey.test(oldSpki) ||
+      typeof reference!=='string' || !/^live-[a-f0-9]{32}$/.test(reference) ||
+      typeof incidentId!=='string' || !/^KR-[A-F0-9]{24}$/.test(incidentId)) throw Error();
+  const previous=await crypto.subtle.importKey('spki',Uint8Array.from(atob(oldSpki),c=>c.charCodeAt(0)),
+    {name:'ECDSA',namedCurve:'P-256'},true,['verify']);
+  if (btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('spki',previous))))!==oldSpki)
+    throw Error();
+  const vault=await createVault(password);
+  const {spki}=vault;
+  if (spki===oldSpki) throw Error();
+  const candidate=JSON.stringify({...vault,owner});
+  if (await localVault(owner,{spki,candidate})!==undefined || await localVault(owner,{spki})!==candidate)
+    throw Error('Новый ключ не сохранён.');
+  const backup=backupFile(candidate,await replacementName(spki));
+  const signer=await openVault(backup,password,owner);
+  const rotationProof=await signer.sign(JSON.stringify([
+    'surf-business-reviewer-rotation-v1',owner,reference,incidentId,oldSpki,spki,
+  ]));
+  return {spki,proof:signer.proof,rotationProof,backup};
 }
 
 export async function signOnDevice(params:SigningInput) {
