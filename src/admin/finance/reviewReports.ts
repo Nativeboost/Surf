@@ -74,16 +74,25 @@ export function evidenceSession(packet:Case,spki:string|undefined,now:number) {
   return {read,save};
 }
 
-export function readyToSign(v:Findings,decision:Decision,r?:ReviewReceipt) {
-  if (!clean(v.rationale)) return false;
-  if (decision==='hold') return true;
+export function evidenceError(v:Findings,packet?:Case) {
+  const r=packet?.receipt;
   const refs=[clean(v.sanctionsRef),clean(v.sourceRef)];
   const reserved=[r?.txId,r?.transferKey,r?.reference,r?.screeningEventId,r?.sender,r?.address,
-    r?.payerReports?.sanctions,r?.payerReports?.source].map(value=>value?.toLowerCase());
+    r?.payerReports?.sanctions,r?.payerReports?.source,packet?.scope,packet?.facts.prior]
+    .map(value=>typeof value==='string'?value.toLowerCase():undefined);
   const normalized=refs.map(ref=>ref.toLowerCase().replace(/^sha-256:/,''));
+  if (normalized.some(ref=>reserved.includes(ref)))
+    return 'Данные платежа и подписи уже добавлены. Выберите отдельное подтверждение из досье.';
+  if (normalized[0] && normalized[0]===normalized[1]) return 'Для двух проверок выберите разные документы.';
+  if (refs.some(ref=>/^sha-256:/i.test(ref) && !fingerprintPattern.test(ref))) return 'Ошибка отпечатка документа.';
+  return '';
+}
+
+export function readyToSign(v:Findings,decision:Decision,packet?:Case) {
+  if (!clean(v.rationale)) return false;
+  if (decision==='hold') return true;
   return decision==='pass' && v.sanctionsChecked && v.sourceChecked && v.riskChecked &&
-    normalized[0]!==normalized[1] && normalized.every(ref=>!!ref && !reserved.includes(ref)) &&
-    refs.every(ref=>!/^sha-256:/i.test(ref) || fingerprintPattern.test(ref));
+    !!clean(v.sanctionsRef) && !!clean(v.sourceRef) && !evidenceError(v,packet);
 }
 
 // Use identical language in the checkbox and the signed review.
@@ -104,7 +113,7 @@ export function reviewStatements(transfer:boolean) {
 export function buildReports(packet:Case,v:Findings,decision:Decision,now=Date.now()) {
   const {facts:f,receipt:r,scope,generatedAt}=packet;
   if (!matchesReceipt(packet,now)) throw Error('Платёж не подтверждён или срок проверки истёк.');
-  if (decision && !readyToSign(v,decision,r)) throw Error('Проверка не завершена.');
+  if (decision && !readyToSign(v,decision,packet)) throw Error('Проверка не завершена.');
   const transfer=f.stage==='transfer';
   const stage=transfer ? 'Перевод' : 'Плательщик';
   const result=decision==='pass' ? 'Одобрить' : decision==='hold' ? 'Приостановить' : 'Не выбрано';

@@ -78,7 +78,8 @@ test('real trace IDs and prior reports are automatic but cannot stand in for dos
     assert.equal(docs[0].text.includes(digest('sanctions')),stage==='transfer');
     assert.equal(docs[1].text.includes(digest('source')),stage==='transfer');
     const invalid=[receipt.screeningEventId,receipt.transferKey,receipt.reference,receipt.txId,receipt.sender,
-      'SHA-256:'+receipt.txId,complete.sourceRef,'SHA-256:bad',...Object.values(p.receipt.payerReports||{})];
+      'SHA-256:'+receipt.txId,complete.sourceRef,'SHA-256:bad',p.scope,...Object.values(p.receipt.payerReports||{})];
+    if(stage==='transfer') invalid.push(p.facts.prior);
     for(const ref of invalid)
       assert.throws(()=>buildReports(p,{...complete,sanctionsRef:ref},'pass'));
   }

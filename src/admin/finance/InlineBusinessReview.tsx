@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {ReviewDocuments} from './ReviewDocuments';
 import {initialFindings,buildReports,matchesReceipt,readyToSign,reportFiles,evidenceSession,
-  evidenceFingerprint,type EvidenceKey,type ReviewReceipt} from './reviewReports';
+  evidenceFingerprint,evidenceError,type EvidenceKey,type ReviewReceipt} from './reviewReports';
 import {signOnDevice} from './reviewerDevice';
 import {pilot,reviewerId} from './reviewerKey';
 
@@ -95,8 +95,9 @@ function ReviewStage(props:Props & {text:string}) {
 
   const now=Date.now();
   const automatic=packet && matchesReceipt(packet,now) ? packet : null;
-  const confirmed=readyToSign(findings,decision,automatic?.receipt);
-  const canApprove=readyToSign(findings,'pass',automatic?.receipt);
+  const confirmed=readyToSign(findings,decision,automatic??undefined);
+  const canApprove=readyToSign(findings,'pass',automatic??undefined);
+  const issue=automatic && evidenceError(findings,automatic);
   const docs=automatic ? buildReports(automatic,findings,confirmed?decision:'',now) : null;
   // A missing event cannot become a pass, but the original document
   // workflow must still allow the reviewer to record a signed hold.
@@ -110,7 +111,13 @@ function ReviewStage(props:Props & {text:string}) {
     const changed={...findings,[key]:'',[key==='sanctionsRef'?'sanctionsChecked':'sourceChecked']:false,riskChecked:false};
     session?.save(key,'');
     choose(''); notify('');
-    if (typeof input==='string') return update({...changed,[key]:input});
+    if (typeof input==='string') {
+      if (/^sha-256:/i.test(input.trim())) {
+        update(changed);
+        return notify('Для расчёта отпечатка выберите исходный файл. Вручную можно указать номер записи в досье.');
+      }
+      return update({...changed,[key]:input});
+    }
     update(changed);
     setReading(true);
     try {
@@ -216,7 +223,8 @@ function ReviewStage(props:Props & {text:string}) {
         <option value="pass" disabled={holdOnly || (reserved && !canApprove)}>Одобрить</option>
       </select>
     </label>
-    {automatic && !canApprove && <small>Для одобрения нужны два разных подтверждения из досье, все отметки и обоснование. При нехватке сведений можно приостановить обработку с указанием причины.</small>}
+    {issue && <p role="alert">{issue}</p>}
+    {automatic && !canApprove && !issue && <small>Для одобрения нужны два разных подтверждения из досье, все отметки и обоснование. При нехватке сведений можно приостановить обработку с указанием причины.</small>}
     {decision && <p>{effect}.</p>}
     {spki ? <details><summary>На другом устройстве или после очистки браузера</summary>
       <label>Зашифрованная копия reviewer-private.json
