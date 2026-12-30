@@ -1,13 +1,14 @@
 import {useEffect,useRef,useState} from 'react';
 import {ReviewDocuments} from './ReviewDocuments';
 import {initialFindings,buildReports,matchesReceipt,readyToSign,reportFiles,evidenceSession,
-  evidenceFingerprint,evidenceError,draftRationale,missingForApproval,
+  evidenceFingerprint,evidenceError,draftRationale,missingForApproval,usesPilotAddressScreening,
   type EvidenceKey,type Findings,type ReviewReceipt} from './reviewReports';
 import {signOnDevice} from './reviewerDevice';
 import {pilot,reviewerId} from './reviewerKey';
 
 type Props = {
   owner:string;
+  subject?:string;
   spki?:string;
   facts:Record<string,unknown>;
   scope:string;
@@ -59,7 +60,7 @@ export function InlineBusinessReview(props:Props) {
   const text=canonical(props);
   if (!text) return <p role="alert">Данные не соответствуют условиям пилота или срок перевода истёк. Обновите статус.</p>;
   // Never carry evidence, a password or a decision over to the next case.
-  return <ReviewStage key={JSON.stringify([props.scope,props.spki,text,props.reference,props.receipt])} {...props} text={text}/>;
+  return <ReviewStage key={JSON.stringify([props.scope,props.spki,text,props.subject,props.reference,props.receipt])} {...props} text={text}/>;
 }
 
 function ReviewStage(props:Props & {text:string}) {
@@ -75,13 +76,14 @@ function ReviewStage(props:Props & {text:string}) {
   const [generatedAt]=useState(()=>Date.now());
   const reserved=props.receipt!==undefined;
   const packet=props.receipt && props.reference ?
-    {receipt:props.receipt,reference:props.reference,scope,facts,generatedAt} : null;
+    {subject:props.subject,receipt:props.receipt,reference:props.reference,scope,facts,generatedAt} : null;
+  const addressReview=usesPilotAddressScreening(packet??undefined,generatedAt);
   const [session]=useState(()=>packet ? evidenceSession(packet,spki,generatedAt) : null);
   // ReviewStage is keyed by the receipt, stage, scope and reviewer key. Seed
   // once so later field changes and file reads never overwrite reviewer edits.
   const [draft]=useState(()=>packet ? draftRationale(packet,generatedAt) : '');
   const [findings,update]=useState<Findings>(()=>({...initialFindings,rationale:draft,
-    sanctionsRef:session?.read('sanctionsRef')||'',sourceRef:session?.read('sourceRef')||''}));
+    sanctionsRef:addressReview ? '' : session?.read('sanctionsRef')||'',sourceRef:session?.read('sourceRef')||''}));
   const [reading,setReading]=useState(false);
   const [verified,verify]=useState<boolean>();
   const [busy,wait]=useState(false);
@@ -99,8 +101,8 @@ function ReviewStage(props:Props & {text:string}) {
 
   const now=Date.now();
   const automatic=packet && matchesReceipt(packet,now) ? packet : null;
-  const confirmed=readyToSign(findings,decision,automatic??undefined);
-  const canApprove=readyToSign(findings,'pass',automatic??undefined);
+  const confirmed=readyToSign(findings,decision,automatic??undefined,now);
+  const canApprove=readyToSign(findings,'pass',automatic??undefined,now);
   const issue=automatic && evidenceError(findings,automatic);
   const docs=automatic ? buildReports(automatic,findings,confirmed?decision:'',now) : null;
   // A missing event cannot become a pass, but the original document
@@ -111,7 +113,7 @@ function ReviewStage(props:Props & {text:string}) {
     transfer ? 'Разрешить расчёты и выпуск карты после остальных проверок' :
       'Подтвердить плательщика. Перевод потребуется проверить отдельно';
   async function linkEvidence(key:EvidenceKey,input:File|string) {
-    if (!automatic || busy || reading) return;
+    if (!automatic || busy || reading || (addressReview && key==='sanctionsRef')) return;
     const changed={...findings,[key]:'',[key==='sanctionsRef'?'sanctionsChecked':'sourceChecked']:false,
       riskChecked:false,holdReason:''};
     session?.save(key,'');
@@ -209,7 +211,7 @@ function ReviewStage(props:Props & {text:string}) {
       <p role="alert">Не удалось сверить платёж и результат Tatum или срок проверки истёк. Нажмите «Проверить статус». При повторной ошибке передайте дело ответственному за AML.</p>}
     {(!reserved || docs || holdOnly) && <>
     {automatic && docs ? <ReviewDocuments receipt={automatic.receipt} transfer={transfer} docs={docs}
-      draft={draft} findings={findings} linkEvidence={linkEvidence} busy={busy || reading}
+      addressReview={addressReview} draft={draft} findings={findings} linkEvidence={linkEvidence} busy={busy || reading}
       update={next=>{update(next);if(decision==='pass')choose('');notify('');}}/> : <>
     {holdOnly && <strong>Доступна только приостановка с документами из досье.</strong>}
     <p>{transfer ? 'Сверьте отправителя с плательщиком и оцените именно этот перевод.' :
@@ -237,7 +239,7 @@ function ReviewStage(props:Props & {text:string}) {
       automatic && !canApprove && <div role="status" style={{lineHeight:1.55}}>
         <strong>Что ещё нужно для одобрения</strong>
         <ul style={{listStyle:'disc',paddingLeft:20}}>
-          {missingForApproval(findings).map(item=><li key={item}>{item}</li>)}
+          {missingForApproval(findings,automatic,now).map(item=><li key={item}>{item}</li>)}
         </ul>
       </div>}
     {decision && <p>{effect}.</p>}

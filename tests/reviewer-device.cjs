@@ -121,3 +121,46 @@ test('automatic reports sign the final edited rationale and only digests leave t
   assert.ok(verify('sha256',Buffer.from(payload),{key:Buffer.from(spki,'base64'),
     type:'spki',format:'der',dsaEncoding:'ieee-p1363'},Buffer.from(report.signature,'base64')));
 });
+
+test('both pilot reports from the device verify against the server facts with Tatum address evidence',async()=>{
+  const {createPublicKey}=require('node:crypto');
+  const contract='TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+  const server=load('../../finance/manual-aml-evidence',{
+    'node:crypto':require('node:crypto'),'./custody':{mainnets:{TRON:{tokens:{USDT:contract}}}},
+    './issuers/paid-key':{},
+  });
+  const ui=load('reviewReports');
+  const rows=new Map();
+  const password=randomBytes(24).toString('hex');
+  const {spki}=await device(rows).enrollOnDevice(owner,password);
+  const c={owner,subject:'surf-account-6',email:'pilot@example.invalid',reviewer:key.reviewerId,pilot:key.pilot,
+    key:createPublicKey({key:Buffer.from(spki,'base64'),type:'spki',format:'der'})};
+  const now=Date.now(),txId=digest('isolated deposit'),sender='41'+'c'.repeat(40);
+  const row={amlProvider:server.manualProvider,customerRef:c.subject,customerEmail:c.email,checkoutKind:'paid_izipay',
+    issuerProvider:'izipay',productSlug:'apple-google-pay',totalCents:500,reference:'live-'+'e'.repeat(32),
+    address:'T'+'a'.repeat(33),treasuryAddress:'T'+'b'.repeat(33),txId,transferIndex:0,
+    openedAt:new Date(now-300000),receivedAt:new Date(now-90000),expiresAt:new Date(now+300000),
+    amlDetails:{manual:{intake:server.reservedIntake}}};
+  const receipt={reference:row.reference,address:row.address,txId,index:0,sender,
+    receivedAt:row.receivedAt.getTime(),units:'5000000',tatumSender:'not_listed',screenedAt:now-60000,
+    screeningEventId:'f'.repeat(32),transferKey:'tron-mainnet:'+txId+':0'};
+  async function review(facts){
+    const scope=server.scopeOf(facts);
+    const packet={facts,scope,subject:c.subject,reference:row.reference,receipt,generatedAt:Date.now()};
+    const v={...ui.initialFindings,sourceRef:'fixture-'+facts.stage,rationale:ui.draftRationale(packet),
+      sanctionsChecked:true,sourceChecked:true,riskChecked:true};
+    const docs=ui.buildReports(packet,v,'pass');
+    const {report}=await device(rows).signOnDevice({owner,spki,scope,decision:'pass',password,files:ui.reportFiles(docs)});
+    assert.equal(report.sanctions,digest(docs[0].text));
+    assert.equal(server.authentic(c,facts,report),true);
+    assert.equal(server.authentic(c,facts,{...report,sanctions:digest('replacement')}),false);
+    return report;
+  }
+  const admission=await review(server.admissionFacts(c,row.treasuryAddress));
+  row.amlDetails.manual.admission=admission;
+  assert.equal(server.validAdmission(c,row),true);
+  receipt.payerReports={sanctions:admission.sanctions,source:admission.source};
+  const transfer=await review(server.transferFacts(c,row,sender));
+  assert.notEqual(transfer.assessment,admission.assessment);
+  assert.equal(server.authentic(c,server.transferFacts(c,{...row,transferIndex:1},sender),transfer),false);
+});

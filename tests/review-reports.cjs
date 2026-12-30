@@ -27,6 +27,73 @@ function packet(stage) {
 const complete={sanctionsChecked:true,sourceChecked:true,riskChecked:true,sanctionsRef:'S-1',
   sourceRef:'F-2',rationale:'Isolated test assessment.'};
 
+function pilotPacket(stage) {
+  const p=packet(stage);
+  const {reference,sender,address,txId,index,receivedAt,units}=p.receipt;
+  const facts={provider:'manual_business_v1',stage,owner:digest('isolated pilot customer'),
+    pilot:'surf-business-pilot-tron-5-v1',reviewer:1,product:'apple-google-pay',quantity:1,
+    network:'TRON-mainnet',contract:'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',units,treasury:p.facts.treasury,
+    ...(stage==='transfer'?{prior:p.facts.prior,reference,sender,address,txId,index,receivedAt}:{})};
+  return {...p,subject:'surf-account-6',facts,scope:digest(JSON.stringify(facts))};
+}
+
+const unsupportedNameCheck=/Личность плательщика проверена по применимым санкционным спискам|Санкционные риски участников перевода проверены|(?:поиск|проверка) по ФИО (?:проведён|выполнен)/i;
+
+test('pilot address evidence requires a verified event, source evidence and all three reviewer findings',()=>{
+  for(const stage of ['payer','transfer']){
+    const p=pilotPacket(stage);
+    const v={...complete,sanctionsRef:'',rationale:draftRationale(p,now)};
+    assert.equal(api.usesPilotAddressScreening(p,now),true);
+    assert.deepEqual(missingForApproval(v,p),[]);
+    assert.equal(readyToSign(v,'pass',p),true);
+    const docs=buildReports(p,v,'pass',now);
+    for(const fact of ['Tatum','not_listed',p.receipt.screeningEventId,p.receipt.sender])
+      assert.ok(docs[0].text.includes(fact),fact);
+    assert.ok(docs[1].text.includes(v.sourceRef));
+    for(const doc of docs) assert.doesNotMatch(doc.text,unsupportedNameCheck);
+    for(const key of ['sanctionsChecked','sourceChecked','riskChecked','rationale','sourceRef']){
+      const absent={...v,[key]:typeof v[key]==='string'?'  ':false};
+      assert.equal(missingForApproval(absent,p).length,1,key);
+      assert.equal(readyToSign(absent,'pass',p),false,key);
+      assert.throws(()=>buildReports(p,absent,'pass',now));
+    }
+    const r=p.receipt;
+    for(const sourceRef of [p.scope,r.reference,r.transferKey,r.screeningEventId,r.address,r.sender,
+      r.txId,'SHA-256:'+r.txId,...Object.values(r.payerReports||{}),...(stage==='transfer'?[p.facts.prior]:[])]){
+      assert.equal(readyToSign({...v,sourceRef},'pass',p),false);
+      assert.throws(()=>buildReports(p,{...v,sourceRef},'pass',now));
+    }
+  }
+});
+
+test('address-only screening never applies outside this pilot or to unverified receipts',()=>{
+  for(const stage of ['payer','transfer']){
+    const p=pilotPacket(stage);
+    const v={...complete,sanctionsRef:''};
+    const changes={provider:'other',stage:'unknown',owner:'missing',pilot:'other',reviewer:2,
+      product:'other',quantity:2,network:'TRON-nile',contract:'other',units:'4999999',
+      policy:digest('separate mandate'),...(stage==='transfer'?{prior:'invalid'}:{})};
+    const otherFacts=Object.entries(changes).map(([field,value])=>{
+      const facts={...p.facts,[field]:value};
+      return {...p,facts,scope:digest(JSON.stringify(facts))};
+    });
+    const badReceipts=[{screeningEventId:undefined},{tatumSender:'unavailable'},{tatumSender:'flagged'},
+      {transferKey:receipt.transferKey+'1'},{screenedAt:now+1},{reference:'live-'+'2'.repeat(32)}];
+    for(const other of [packet(stage),{...p,subject:'surf-account-7'},{...p,subject:undefined},
+      {...p,scope:'invalid'},...otherFacts,{...p,receipt:null},
+      ...badReceipts.map(patch=>({...p,receipt:{...p.receipt,...patch}}))]){
+      assert.equal(api.usesPilotAddressScreening(other,now),false);
+      assert.ok(missingForApproval(v,other).length>0);
+      assert.equal(readyToSign(v,'pass',other),false);
+      assert.throws(()=>buildReports(other,v,'pass',now));
+    }
+    const expired=p.receipt.receivedAt+86400000;
+    assert.equal(api.usesPilotAddressScreening(p,expired),false);
+    assert.equal(readyToSign(v,'pass',p,expired),false);
+    assert.throws(()=>buildReports(p,v,'pass',expired));
+  }
+});
+
 test('address list result pre-fills facts, never identity, source or approval',()=>{
   const payer=packet('payer');
   const docs=buildReports(payer,initialFindings,'');
@@ -226,5 +293,27 @@ test('reviewer sees three previews, automatic references and two optional local 
     assert.equal(html.match(/type="file"/g).length,2);
     assert.ok(html.includes(receipt.screeningEventId) && html.includes(receipt.transferKey));
     assert.doesNotMatch(html,/required=""|checked=""|Одобрить|<form/);
+  }
+});
+
+test('pilot reviewer sees one source file picker and a recorded address screening without a name-screening claim',()=>{
+  const {renderToStaticMarkup}=require('react-dom/server');
+  const {createElement}=require('react');
+  const ui={};
+  Function('exports','require',compile('ReviewDocuments',true))(ui,name=>name==='./reviewReports'?api:require(name));
+  for(const transfer of [false,true]){
+    const p=pilotPacket(transfer?'transfer':'payer');
+    const draft=draftRationale(p,now);
+    const findings={...initialFindings,rationale:draft};
+    const html=renderToStaticMarkup(createElement(ui.ReviewDocuments,{
+      receipt:p.receipt,transfer,addressReview:true,docs:buildReports(p,findings,'',now),
+      findings,draft,update:()=>{},busy:false,
+    }));
+    assert.equal(html.match(/type="file"/g)?.length,1);
+    assert.match(html,/<input[^>]*type="file"[^>]*источника средств/);
+    assert.equal(html.match(/type="checkbox"/g)?.length,3);
+    assert.ok(html.includes(p.receipt.screeningEventId) && html.includes('Tatum'));
+    assert.doesNotMatch(html,unsupportedNameCheck);
+    assert.doesNotMatch(html,/checked=""|Одобрить|Документ для проверки санкционных рисков/);
   }
 });

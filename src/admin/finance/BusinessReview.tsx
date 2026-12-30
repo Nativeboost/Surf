@@ -238,7 +238,7 @@ export function BusinessReview() {
       </button>)}
     </div>}
     {currentCase && !busy && !error && <InlineBusinessReview key={currentCase.scope}
-      {...currentCase} reference={setup?.invoice?.reference}
+      {...currentCase} reference={setup?.invoice?.reference} subject={intake ? undefined : data?.subject}
       receipt={intake ? undefined : data?.receipt ?? (setup?.invoice ? null : undefined)}
       onArchive={file=>keep(previous=>[...previous,file])} submit={async ({spki,proof,report})=>{
         if (report.scope!==currentCase.scope || (currentCase.spki && currentCase.spki!==spki)) throw Error();
