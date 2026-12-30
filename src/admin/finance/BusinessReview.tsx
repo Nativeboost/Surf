@@ -38,9 +38,14 @@ type Setup = {
   invoice?:{reference:string;amountCents:500;network:'TRON';asset:'USDT'};
   issuerTopUpBps?:number;
   collection?:'funded'|'inactive'|'low'|'unknown';
+  collectionLimitSun?:number; collectionBalanceSun?:number;
   intake?:{facts:Record<string,unknown>;scope:string};
   device?:{owner:string;spki:string};
 };
+
+function trx(sun:number) {
+  return (sun/1_000_000).toLocaleString('ru-RU',{maximumFractionDigits:6})+' TRX';
+}
 
 function reserved(invoice:Setup['invoice']) {
   return invoice?.amountCents===500 && invoice.network==='TRON' && invoice.asset==='USDT' &&
@@ -167,6 +172,12 @@ export function BusinessReview() {
         low:'TRX меньше лимита комиссии. Проверьте делегированные ресурсы или запас TRX до оплаты.',
         unknown:'Не удалось подтвердить запас TRX на адресе счёта. Проверьте его до оплаты.',
       }[setup.collection]}</p>}
+      {setup.collection && setup.collection!=='unknown' && typeof setup.collectionBalanceSun==='number' &&
+        typeof setup.collectionLimitSun==='number' && setup.collectionLimitSun>0 && <p>
+          Баланс адреса · {trx(setup.collectionBalanceSun)}. Лимит комиссии Surf · {trx(setup.collectionLimitSun)}.
+          {setup.collectionBalanceSun<setup.collectionLimitSun &&
+            <> До лимита не хватает {trx(setup.collectionLimitSun-setup.collectionBalanceSun)}. Сеть оплачивает Surf. Сумма для клиента остаётся 5 USDT.</>}
+        </p>}
       {setup.quoteReady && <p>Котировка 5 USDT доступна. Окно оплаты длится 30 минут.</p>}
       {setup.canOpen && <button type="button" disabled={busy} onClick={()=>read(undefined,false,true)}
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
