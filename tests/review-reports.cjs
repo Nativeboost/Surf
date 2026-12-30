@@ -86,12 +86,16 @@ test('reviewer sees three previews with no document uploads or preselected findi
   const {renderToStaticMarkup}=require('react-dom/server');
   const {createElement}=require('react');
   const ui={};
-  Function('exports','require',compile('ReviewDocuments',true))(ui,require);
+  Function('exports','require',compile('ReviewDocuments',true))(ui,name=>name==='./reviewReports'?api:require(name));
   for(const transfer of [false,true]){
     const docs=buildReports(packet(transfer?'transfer':'payer'),initialFindings,'');
     const html=renderToStaticMarkup(createElement(ui.ReviewDocuments,
       {receipt,transfer,docs,findings:initialFindings,update:()=>{},busy:false}));
     assert.equal(html.match(/Текст отчёта/g).length,3);
+    const approved=buildReports(packet(transfer?'transfer':'payer'),complete,'pass');
+    for(const text of Object.values(api.reviewStatements(transfer))){
+      assert.ok(html.includes(text) && approved[2].text.includes(text));
+    }
     assert.ok(html.includes('https://tronscan.org/#/transaction/'+receipt.txId));
     assert.doesNotMatch(html,/type="file"|checked=""|Одобрить/);
   }

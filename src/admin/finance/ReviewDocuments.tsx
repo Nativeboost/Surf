@@ -1,4 +1,4 @@
-import {type Findings, type ReviewReceipt, type buildReports} from './reviewReports';
+import {reviewStatements, type Findings, type ReviewReceipt, type buildReports} from './reviewReports';
 
 const field={display:'block',width:'100%',marginTop:6};
 type Props={
@@ -6,6 +6,7 @@ type Props={
   findings:Findings; update:(next:Findings)=>void; busy:boolean;
 };
 export function ReviewDocuments({receipt:r,transfer,docs,findings:v,update,busy}:Props) {
+  const labels=reviewStatements(transfer);
   function evidence(key:'sanctionsRef'|'sourceRef',label:string) {
     return <label>{label}
       <input type="text" value={v[key]} autoComplete="off" maxLength={160} style={field}
@@ -24,6 +25,7 @@ export function ReviewDocuments({receipt:r,transfer,docs,findings:v,update,busy}
       <p>Поступление · {new Date(r.receivedAt).toLocaleString('ru-RU')} · событие {r.index}</p>
       <a style={{color:'var(--link)',textDecoration:'underline'}}
         href={'https://tronscan.org/#/transaction/'+r.txId} target="_blank" rel="noreferrer">Сверить перевод в TRONSCAN ↗</a>
+      <p>TXID · {r.txId}</p>
       <p>Отправитель (hex) · {r.sender}</p>
       <p>Адрес счёта · {r.address}</p>
       <strong>Tatum · адрес не найден в проверенных списках</strong>
@@ -35,15 +37,12 @@ export function ReviewDocuments({receipt:r,transfer,docs,findings:v,update,busy}
       <strong>{i+1}. {title}</strong>
       {i===0 ? <>
         {evidence('sanctionsRef','Номер записи о санкционной проверке')}
-        {check('sanctionsChecked',transfer ? 'Участники перевода проверены по санкционным спискам. Совпадения разобраны.' :
-          'Плательщик проверен по санкционным спискам. Совпадения разобраны.')}
+        {check('sanctionsChecked',labels.sanctions)}
       </> : i===1 ? <>
         {evidence('sourceRef',transfer ? 'Номер подтверждения перевода в досье' : 'Номер записи о личности и происхождении средств')}
-        {check('sourceChecked',transfer ? 'Связь отправителя с плательщиком и источник перевода подтверждены.' :
-          'Личность, право распоряжения и происхождение средств подтверждены.')}
+        {check('sourceChecked',labels.source)}
       </> : <>
-        {check('riskChecked',transfer ? 'Оценены прямые и косвенные риски перевода. Нерешённых вопросов нет.' :
-          'Риски плательщика оценены. Нерешённых вопросов нет.')}
+        {check('riskChecked',labels.risk)}
         <label>Обоснование решения
           <textarea value={v.rationale} rows={3} maxLength={1500} autoComplete="off"
             style={{...field,padding:10,borderRadius:6,border:'1px solid var(--line)',font:'inherit',color:'inherit',background:'var(--panel)'}}

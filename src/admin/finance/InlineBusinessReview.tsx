@@ -93,18 +93,21 @@ function ReviewStage(props:Props & {text:string}) {
   const automatic=packet && matchesReceipt(packet,now) ? packet : null;
   const confirmed=readyToSign(findings,decision);
   const docs=automatic ? buildReports(automatic,findings,confirmed?decision:'',now) : null;
-  const ready=reserved ? !!docs && confirmed : !!decision;
+  // A missing event cannot become a pass, but the original document
+  // workflow must still allow the reviewer to record a signed hold.
+  const holdOnly=props.receipt===null;
+  const ready=holdOnly ? decision==='hold' : reserved ? !!docs && confirmed : !!decision;
   const effect=decision==='hold' ? (transfer ? 'Остановить обработку перевода и выпуск карты' : 'Остановить обработку счёта') :
     transfer ? 'Разрешить расчёты и выпуск карты после остальных проверок' :
       'Подтвердить плательщика. Перевод потребуется проверить отдельно';
   async function sign() {
     if (busy || !verified || !decision || !ready) return;
-    const fresh=()=>canonical(props)===text && (!reserved || (!!automatic && matchesReceipt(automatic,Date.now())));
+    const fresh=()=>canonical(props)===text && (!reserved || (holdOnly && decision==='hold') || (!!automatic && matchesReceipt(automatic,Date.now())));
     let files:[File,File,File];
     if (docs) files=reportFiles(docs);
     else {
       const a=sanctions.current?.files?.[0], b=source.current?.files?.[0], c=assessment.current?.files?.[0];
-      if (reserved || !a || !b || !c || [a,b,c].some(f=>!f.size || f.size>52428800))
+      if ((reserved && !holdOnly) || !a || !b || !c || [a,b,c].some(f=>!f.size || f.size>52428800))
         return notify('Выберите три разных документа по этому этапу, каждый до 50 МБ.');
       files=[a,b,c];
     }
@@ -166,17 +169,18 @@ function ReviewStage(props:Props & {text:string}) {
     <details><summary>Данные для сверки и SHA-256</summary>
       <pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify({facts,scope},null,2)}</pre>
     </details>
-    {reserved && (!automatic || !docs) ?
-      <p role="alert">Не удалось сверить платёж и результат Tatum или срок проверки истёк. Нажмите «Проверить статус». При повторной ошибке передайте дело ответственному за AML.</p> :
-    automatic && docs ? <ReviewDocuments receipt={automatic.receipt} transfer={transfer} docs={docs}
+    {reserved && (!automatic || !docs) &&
+      <p role="alert">Не удалось сверить платёж и результат Tatum или срок проверки истёк. Нажмите «Проверить статус». При повторной ошибке передайте дело ответственному за AML.</p>}
+    {(!reserved || docs || holdOnly) && <>
+    {automatic && docs ? <ReviewDocuments receipt={automatic.receipt} transfer={transfer} docs={docs}
       findings={findings} update={next=>{update(next);if(decision==='pass')choose('');notify('');}} busy={busy}/> : <>
+    {holdOnly && <strong>Доступна только приостановка с документами из досье.</strong>}
     <p>{transfer ? 'Сверьте отправителя с плательщиком и оцените именно этот перевод.' :
       'Проверьте личность плательщика и происхождение средств.'} Сохраните три документа у себя. В Strapi поступят только их отпечатки, подписанное решение и подтверждение ключа.</p>
     <label>Санкционный отчёт<input ref={sanctions} type="file" required disabled={busy} style={field}/></label>
     <label>Подтверждение источника средств<input ref={source} type="file" required disabled={busy} style={field}/></label>
     <label>Оценка рисков и решение по этому этапу<input ref={assessment} type="file" required disabled={busy} style={field}/></label>
     </>}
-    {(!reserved || docs) && <>
     <label>Решение
       <select value={decision} disabled={busy} style={field} required onChange={e=>{
         const value=e.target.value;
@@ -184,7 +188,7 @@ function ReviewStage(props:Props & {text:string}) {
       }}>
         <option value="">Выберите решение</option>
         <option value="hold">Приостановить</option>
-        <option value="pass" disabled={reserved && !readyToSign(findings,'pass')}>Одобрить</option>
+        <option value="pass" disabled={holdOnly || (reserved && !readyToSign(findings,'pass'))}>Одобрить</option>
       </select>
     </label>
     {automatic && !readyToSign(findings,'pass') && <small>Для одобрения подтвердите проверки, укажите обе записи и обоснование. При нехватке сведений можно приостановить обработку с указанием причины.</small>}

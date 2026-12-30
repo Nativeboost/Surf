@@ -40,6 +40,21 @@ export function readyToSign(v:Findings,decision:Decision) {
     v.riskChecked && !!clean(v.sanctionsRef) && !!clean(v.sourceRef));
 }
 
+// Use identical language in the checkbox and the signed review.
+export function reviewStatements(transfer:boolean) {
+  return {
+    sanctions:transfer ?
+      'Санкционные риски участников перевода проверены, неразрешённых совпадений нет.' :
+      'Личность плательщика проверена по применимым санкционным спискам, неразрешённых совпадений нет.',
+    source:transfer ?
+      'Связь отправителя с плательщиком и источник этого перевода подтверждены.' :
+      'Личность, право распоряжения средствами и их происхождение подтверждены.',
+    risk:transfer ?
+      'Проверены прямые и косвенные риски перевода. Нерешённых вопросов нет.' :
+      'Риски плательщика оценены. Нерешённых вопросов нет.',
+  };
+}
+
 export function buildReports(packet:Case,v:Findings,decision:Decision,now=Date.now()) {
   const {facts:f,receipt:r,scope,generatedAt}=packet;
   if (!matchesReceipt(packet,now)) throw Error('Платёж не подтверждён или срок проверки истёк.');
@@ -59,15 +74,10 @@ export function buildReports(packet:Case,v:Findings,decision:Decision,now=Date.n
     'Отпечаток этапа '+scope,
   ];
   const checked=(yes:boolean,text:string)=>yes ? 'Проверяющий подтверждает. '+text : 'Требуется проверка';
-  const sanctions=checked(v.sanctionsChecked,transfer ?
-    'Санкционные риски участников перевода проверены, неразрешённых совпадений нет.' :
-    'Личность плательщика проверена по применимым санкционным спискам, неразрешённых совпадений нет.');
-  const source=checked(v.sourceChecked,transfer ?
-    'Связь отправителя с плательщиком и источник этого перевода подтверждены.' :
-    'Личность, право распоряжения средствами и их происхождение подтверждены.');
-  const risk=checked(v.riskChecked,transfer ?
-    'Проверены прямые и косвенные риски перевода. Нерешённых вопросов нет.' :
-    'Риски плательщика оценены. Нерешённых вопросов нет.');
+  const labels=reviewStatements(transfer);
+  const sanctions=checked(v.sanctionsChecked,labels.sanctions);
+  const source=checked(v.sourceChecked,labels.source);
+  const risk=checked(v.riskChecked,labels.risk);
   const docs=[
     ['Санкционная проверка',
       'Tatum · GET /v3/security/address/{address} · запись Surf от '+date(r.screenedAt),
