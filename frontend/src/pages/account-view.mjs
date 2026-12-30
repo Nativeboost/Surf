@@ -26,6 +26,13 @@ function openIssueOrders(account, cents, slug) {
       'issuing','issuer_review','issuer_failed','review','payment_received','issued'].includes(p.state));
 }
 
+function businessStatus(order) {
+  if (order.state === 'aml_pending' && order.productSlug === 'apple-google-pay' &&
+      order.purpose !== 'topup' && order.totalCents === 500)
+    return '5.00 USDT received · Verifying payment (manual review)';
+  return invoiceStatus(order.state);
+}
+
 const transferNotice = 'Surf holds your transfer until review is complete. Refunds are not automatic.';
 
 function BusinessTransfer({React, C, invoice, seconds}) {
@@ -363,8 +370,27 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     refreshInvoice.current = update;
     update();
     document.addEventListener('visibilitychange',visibility);
-    return () => {refreshInvoice.current = null; ac.abort(); clearTimeout(poll); document.removeEventListener('visibilitychange',visibility);};
+    window.addEventListener('pageshow',update);
+    window.addEventListener('online',update);
+    return () => {
+      refreshInvoice.current = null; ac.abort(); clearTimeout(poll);
+      document.removeEventListener('visibilitychange',visibility);
+      window.removeEventListener('pageshow',update);
+      window.removeEventListener('online',update);
+    };
   }, [api, invoiceId, page, reload, onAccountChanged]);
+  // The invoice and portfolio are separate reads. A receipt must refresh
+  // Cards and Home even when it was already present on the first invoice read.
+  React.useEffect(() => {
+    if (!managed || !account?.liveOnly || !invoiceId || invoice?.reference !== invoiceId ||
+        invoice.mode !== 'tron_mainnet' || invoice.productSlug !== 'apple-google-pay' ||
+        invoice.purpose === 'topup' || invoice.totalCents !== 500 ||
+        !['received','aml_pending','treasury_pending','issuer_pending','issuing'].includes(invoice.state) ||
+        settled.current === invoiceId+invoice.state ||
+        issueOrders(account,500).some(p=>p.reference===invoiceId && p.state===invoice.state)) return;
+    settled.current = invoiceId+invoice.state;
+    onAccountChanged?.();
+  }, [account,invoice,invoiceId,managed,onAccountChanged]);
   React.useEffect(() => {
     if (!account || !['issued','simulated_active'].includes(invoice?.state) || invoice.reference !== invoiceId ||
         account.liveCards?.some(card => card.reference === invoiceId) || settled.current === invoiceId+'issued') return;
@@ -839,21 +865,22 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     invoice.state === 'expired' && invoice.productSlug === 'apple-google-pay' && invoice.purpose !== 'topup' &&
     invoice.quantity === 1 && invoice.totalCents === 500 && invoice.network === 'TRON' && invoice.asset === 'USDT');
   const checkPrices = portfolio?.refetch;
-  React.useEffect(() => {
-    if (!checkPrices || !(invoiceId ? expiredBusiness : buy) || !account?.liveOnly || page !== 'cards') return;
-    const refresh = () => { if (!document.hidden) checkPrices(); };
-    refresh();
-    document.addEventListener('visibilitychange',refresh);
-    return () => document.removeEventListener('visibilitychange',refresh);
-  }, [buy, invoiceId, expiredBusiness, page, account?.liveOnly, checkPrices]);
+  const businessOrders = account?.liveOnly ? openIssueOrders(account,500) : [];
+  const businessOrder = businessOrders.length === 1 ? businessOrders[0] : null;
+  const watchOrder = !!businessOrder && businessOrder.state !== 'issued' && !funding &&
+    (page==='home' || (page==='cards' && (invoiceId ? expiredBusiness : !buy || buy==='apple-google-pay')));
+  const refreshOfferOnReturn = page==='cards' && account?.liveOnly && (invoiceId ? expiredBusiness : !!buy);
   const waitingForQuote = account?.liveOnly && account.businessInvitation?.priceUsd > 0 &&
     account.paidBusinessPriceUsd == null;
   React.useEffect(() => {
-    if (!checkPrices || page !== 'cards' || !(invoiceId ? expiredBusiness : buy === 'apple-google-pay') ||
-        !waitingForQuote) return;
-    const timer = setInterval(() => { if (!document.hidden) checkPrices(); }, 60000);
-    return () => clearInterval(timer);
-  }, [checkPrices,page,buy,invoiceId,expiredBusiness,waitingForQuote]);
+    if (!checkPrices || !(watchOrder || refreshOfferOnReturn)) return;
+    const refresh = () => { if (!document.hidden) checkPrices(); };
+    refresh();
+    const pollQuote = waitingForQuote && (expiredBusiness || buy==='apple-google-pay');
+    const timer = watchOrder || pollQuote ? setInterval(refresh,watchOrder ? 30000 : 60000) : null;
+    document.addEventListener('visibilitychange',refresh);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange',refresh); };
+  }, [buy,expiredBusiness,checkPrices,watchOrder,refreshOfferOnReturn,waitingForQuote]);
   // Only the plan button starts a direct order. Visiting a URL, refreshing
   // the portfolio or mounting a component never opens a payment window.
   function openPlan(slug, price) {
@@ -1044,7 +1071,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           h('input',{type:'radio',name:'paymentMethod',value:mainnet.id,checked:true,readOnly:true})),
         expired && !resume && h('p',{className:C.paymentNote,role:'status'},expiryNote),
         existing ? h('p',{className:C.paymentNote,role:'status'},
-          existing.state==='checking' ? finalCheck(checkedAt) : invoiceStatus(existing.state)) :
+          existing.state==='checking' ? finalCheck(checkedAt) : businessStatus(existing)) :
           pending && status && h('p',{className:C.paymentNote,role:'status'},status),
         !existing && paid && h('p',{className:C.paymentNote},transferNotice),
         action,
@@ -1082,6 +1109,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           expired ? h('span',{className:C.paymentNote},expiryNote) :
           businessInvoice && state==='checking' ? finalCheck(invoiceCheckedAt) :
           businessInvoice && state==='awaiting' && !awaiting ? 'Check payment details before sending funds.' :
+          businessInvoice && state==='aml_pending' && invoice.asset==='USDT' && invoice.network==='TRON' ? businessStatus(invoice) :
           state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state)),
         businessInvoice && ['received','aml_pending','review'].includes(state) &&
           h('p',{className:C.paymentNote},'Your transfer is on hold for review. Do not send another payment.'),
@@ -1124,8 +1152,11 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         act('Retry',retry,C.payAction,portfolio?.isFetching)));
     const owned = account?.cards.length ? cardList(account.cards,true) : null;
     const invitation = account?.liveOnly && account.paidBusinessPriceUsd == null ? account.businessInvitation : null;
+    const showOrder = businessOrder && !['awaiting','allocating','issued'].includes(businessOrder.state);
     const catalog = account?.catalog.map(product => {
       const business = product.slug === 'apple-google-pay';
+      if (business && showOrder) return {...product,priceUsd:businessOrder.totalCents/100,
+        pendingAccount:true,singleCardOrder:true};
       const price = business ? account.paidBusinessPriceUsd : account.paidFlexPriceUsd;
       if (sandbox && price == null) return product;
       // Prices shown while setup is pending must never become checkout quotes.
@@ -1141,7 +1172,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const unavailable = !sandbox && catalog && !account.liveCards?.length && !account.livePurchases?.length &&
       !catalog.some(product => product.priceUsd != null);
     const accountRef = invitation?.accountRef || (Number.isSafeInteger(user.id) && 'surf-account-'+user.id);
-    const purchaseNotice = (unavailable || invitation) && !error && h('div',{className:invitation ? C.pendingOffer : C.purchaseNotice},
+    const purchaseNotice = showOrder ? h('div',{className:C.pendingOffer},
+      h('p',{role:'status',className:C.paymentStatus},businessStatus(businessOrder)),
+      link('View order',shop+'?invoice='+businessOrder.reference,C.checkPrice)) :
+      (unavailable || invitation) && !error && h('div',{className:invitation ? C.pendingOffer : C.purchaseNotice},
       h('p',{role:'status',className:C.paymentStatus},
         portfolio?.isFetching ? 'Checking your price…' : invitation ? 'Your offer is pending. Payment is unavailable.' : 'Card orders are unavailable.',
         accountRef && h('span',null,'Account ID · '+accountRef)),
@@ -1160,7 +1194,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       !singlePilotCard && liveCards(),owned);
     if (singlePilotCard) return h(Shell,null,accountFooter);
     return h(Catalog,{catalog,onCheckout:sandbox ? undefined : openPlan,
-      purchaseNotice:(mobile || invitation) && purchaseNotice,accountFooter});
+      purchaseNotice:(mobile || invitation || showOrder) && purchaseNotice,accountFooter});
   }
   let content = null;
   if (account) content = page==='cards' && (invoiceId||buy) ? checkout() : funding ? topup() : home();

@@ -14,7 +14,7 @@ interface Receipt {
   amlStatus?:string; amlDetails?:{uid?:string;score?:number;reason?:string;threshold?:number;
     scorechain?:{id?:string;score?:number;reason?:string}};
   owner?:string; mine?:boolean; sweepTxId?:string; openedAt:string;
-  history?:{id:number;createdAt:string;eventKind:string;details:{actor?:string;reviewer?:string;attemptTx?:string;sweepTxId?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
+  history?:{id:number;createdAt:string;eventKind:string;details:{tatumSender?:'not_listed'|'flagged'|'unavailable';actor?:string;reviewer?:string;attemptTx?:string;sweepTxId?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
   reference:string; productName:string; customerEmail:string; address:string; txId?:string; treasuryTxId?:string; sweepState?:string; treasuryAddress?:string; receivedUnits?:string;
   creditUnits?:string; reviewedBy?:string; reviewedAt?:string; checkoutKind?:string; paymentReviewReason?:string;
   issuerState:string; issuerReviewReason?:string; issuerFeeCents?:number; refundTxId?:string; refundedAt?:string;
@@ -118,6 +118,9 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
               const tx=d.attemptTx || d.treasuryTxId || (eventKind==='signed'?d.sweepTxId:undefined) || d.txId;
               return <p key={id}>{new Date(createdAt).toLocaleString('ru-RU')} · {labels[eventKind] || eventKind}
                 {d.receivedUnits && <><br/>Получено по заказу {units(d.receivedUnits)} USDT</>}
+                {d.tatumSender==='not_listed' && <><br/>Tatum · адрес отправителя не найден в проверенных списках риска</>}
+                {d.tatumSender==='flagged' && <><br/>{labels.tatum_sender_flagged}</>}
+                {d.tatumSender==='unavailable' && <><br/>{labels.tatum_sender_unavailable}</>}
                 {d.creditUnits && <> · Долг {units(d.creditUnits)} USDT</>}
                 {eventKind==='approved' && <> · {d.reviewer}</>}{d.actor && <> · {d.actor}</>}
                 {tx && <a href={'https://tronscan.org/#/transaction/'+tx} target="_blank" rel="noreferrer"> TX ↗</a>}</p>;
@@ -130,8 +133,9 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
         {r.amlStatus!=='review' && r.sweepState==='review' && <div>Проверьте перевод в казначейство</div>}</td>
         <td>{states[r.paymentState]} · {usdt(r.totalCents)}{r.receivedUnits && <div>Получено {units(r.receivedUnits)} USDT</div>}
           {r.amlStatus && r.amlStatus!=='required' && <div>
-            {labels['aml_'+r.amlStatus] || 'Проверка выполняется'}
-            {r.amlProvider==='manual_business_v1' && <div>Ручная проверка · Risk &amp; Compliance</div>}
+            {r.amlProvider==='manual_business_v1' && r.amlStatus==='pending'
+              ? <a href="/admin/surf-risk">Ожидает ручной проверки · Risk &amp; Compliance</a>
+              : labels['aml_'+r.amlStatus] || 'Проверка выполняется'}
             {r.scorechainMinimum != null && <div>Scorechain · {
               r.amlDetails?.scorechain?.score != null ? r.amlDetails.scorechain.score + ' из 100' : 'нет оценки'
             } · минимум {r.scorechainMinimum}

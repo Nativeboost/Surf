@@ -1749,6 +1749,8 @@ def check(browser, width, height):
             expect(page.locator('[aria-current="step"]')).to_have_text('02 Payment')
             expect(page.get_by_role('status')).to_contain_text('Verifying payment' if business_state == 'aml_pending' else 'Waiting for card issuance')
         if business_state == 'aml_pending':
+            expect(page.get_by_role('status')).to_contain_text('5.00 USDT received')
+            expect(page.get_by_role('status')).to_contain_text('manual review')
             expect(page.get_by_text('Your transfer is on hold for review. Do not send another payment.')).to_be_visible()
     expect(page.locator('[aria-current="step"]')).to_have_text('03 Done')
     ready_card = page.get_by_role('heading',name='Your Business card is ready')
@@ -1843,6 +1845,24 @@ def check(browser, width, height):
     expect(new_invoice).to_have_count(0)
     assert len(address_attempts) == 4
     expired_orders.clear()
+    # A confirmed receipt refreshes the cached Cards portfolio, even when
+    # the account is still invited but cannot open a second checkout.
+    business_state = 'awaiting'
+    page.goto(origin + '/dashboard/cards?invoice=' + business_ref)
+    expect(page.get_by_alt_text('Invoice QR')).to_be_visible()
+    business_state = 'aml_pending'
+    with page.expect_response('**/account-api/portfolio'):
+        page.get_by_role('button',name='Check payment',exact=True).click()
+    expect(page.get_by_role('status')).to_contain_text('5.00 USDT received')
+    expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+    page.get_by_role('link',name='Back to cards').click()
+    expect(page.get_by_role('status').filter(has_text='5.00 USDT received')).to_be_visible()
+    expect(proceed_business).to_have_count(0)
+    expect(page.get_by_role('link',name='View order',exact=True)).to_have_attribute('href','/dashboard/cards?invoice=' + business_ref)
+    page.goto(origin + '/dashboard/cards?buy=apple-google-pay&quantity=1')
+    expect(status).to_contain_text('5.00 USDT received')
+    expect(pay).to_have_count(0)
+    assert len(address_attempts) == 4
     # Recheck only the portfolio on this page. An invitation alone must
     # not offer a charge, even when the store omits the Business product.
     business_offer = 'uninvited'
