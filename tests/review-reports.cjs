@@ -11,7 +11,7 @@ function compile(name,jsx=false){
   }}).outputText;
 }
 Function('exports',compile('reviewReports'))(api);
-const {buildReports,reportFiles,initialFindings,readyToSign,matchesReceipt}=api;
+const {buildReports,reportFiles,initialFindings,readyToSign,matchesReceipt,draftRationale,missingForApproval}=api;
 const digest=s=>createHash('sha256').update(s).digest('hex');
 const now=Date.now();
 const receipt={reference:'live-'+'1'.repeat(32),address:'T'+'a'.repeat(33),txId:digest('tx'),index:0,
@@ -46,9 +46,57 @@ test('address list result pre-fills facts, never identity, source or approval',(
   }
   assert.equal(readyToSign(complete,''),false);
   assert.equal(readyToSign(initialFindings,'hold'),false);
-  const hold=buildReports(payer,{...initialFindings,rationale:'Missing evidence'},'hold');
+  const hold=buildReports(payer,{...initialFindings,holdReason:'Missing evidence'},'hold');
   assert.match(hold[2].text,/Приостановить/);
+  assert.match(hold[2].text,/Missing evidence/);
   assert.doesNotMatch(hold[2].text,/Проверяющий подтверждает/);
+});
+
+test('draft describes this receipt and stage without inferring findings or selecting a decision',()=>{
+  for(const [stage,label] of [['payer','Плательщик'],['transfer','Перевод']]){
+    const p=packet(stage);
+    const rationale=draftRationale(p,now);
+    const utc=ms=>new Date(ms).toISOString().slice(0,19).replace('T',' ')+' UTC';
+    for(const fact of [label,'5 USDT','TRON',receipt.txId,'Tatum','not_listed',utc(receipt.receivedAt),utc(receipt.screenedAt)])
+      assert.ok(rationale.includes(fact),fact);
+    assert.ok(rationale.length<=1500);
+    assert.doesNotMatch(rationale,/одобрен|одобрить|рисков нет|проверяющий подтверждает|личность подтверждена/i);
+    const v={...initialFindings,rationale};
+    assert.equal(readyToSign(v,'pass',p),false);
+    assert.throws(()=>buildReports(p,v,'pass',now));
+    const preview=buildReports(p,v,'',now)[2].text;
+    assert.ok(preview.includes(rationale));
+    assert.match(preview,/Не выбрано/);
+    assert.doesNotMatch(preview,/Проверяющий подтверждает/);
+    const approved={...complete,rationale};
+    assert.deepEqual(missingForApproval(approved),[]);
+    const uncheckedDocs={...approved,sanctionsRef:'',sourceRef:''};
+    const missing=missingForApproval(uncheckedDocs);
+    assert.equal(missing.length,2);
+    assert.match(missing.join(' '),/санкцион/);
+    assert.match(missing.join(' '),/источника средств/);
+    assert.equal(readyToSign(uncheckedDocs,'pass',p),false);
+    assert.equal(readyToSign(approved,'pass',p),true);
+    assert.ok(buildReports(p,approved,'pass',now)[2].text.includes(rationale));
+    const edited={...approved,rationale:'Independent assessment of the selected evidence.'};
+    const final=buildReports(p,edited,'pass',now)[2].text;
+    assert.ok(final.includes(edited.rationale) && !final.includes(rationale));
+  }
+});
+
+test('only an explicit hold reason can stop processing and it stays out of an approval',()=>{
+  const p=packet('payer');
+  const rationale=draftRationale(p,now);
+  for(const holdReason of [undefined,'','  ','\u200b']){
+    const v={...complete,rationale,holdReason};
+    assert.equal(readyToSign(v,'hold',p),false);
+    assert.throws(()=>buildReports(p,v,'hold',now));
+  }
+  const holdReason='Missing independent evidence of origin.';
+  const v={...initialFindings,rationale,holdReason};
+  const held=buildReports(p,v,'hold',now)[2].text;
+  assert.ok(held.includes(holdReason) && held.includes(rationale));
+  assert.ok(!buildReports(p,{...complete,rationale,holdReason},'pass',now)[2].text.includes(holdReason));
 });
 
 test('wrong invoice, expired, missing, inconsistent or flagged receipts never generate reports',()=>{
@@ -56,17 +104,22 @@ test('wrong invoice, expired, missing, inconsistent or flagged receipts never ge
     const p=packet(stage);
     assert.ok(matchesReceipt(p,now));
     assert.equal(matchesReceipt(p,receipt.receivedAt+86400000),false);
+    assert.equal(draftRationale(p,receipt.receivedAt+86400000),'');
     const r=p.receipt;
     for(const bad of [null,undefined,{...r,units:'4999999'},{...r,tatumSender:'flagged'},
       {...r,tatumSender:'unavailable'},{...r,screenedAt:now+1},{...r,screenedAt:0},
       {...r,screeningEventId:undefined},{...r,transferKey:receipt.transferKey+'1'},
-      {...r,reference:'live-'+'f'.repeat(32)},{...r,index:-1},{...r,address:p.facts.treasury}])
+      {...r,reference:'live-'+'f'.repeat(32)},{...r,index:-1},{...r,address:p.facts.treasury}]){
+      assert.equal(draftRationale({...p,receipt:bad},now),'');
       assert.throws(()=>buildReports({...p,receipt:bad},complete,'pass'));
+    }
   }
   const p=packet('transfer');
   for(const patch of [{sender:'41'+'d'.repeat(40)},{txId:digest('other')},{index:1},{receivedAt:now-180000},
-    {payerReports:undefined},{payerReports:{sanctions:digest('same'),source:digest('same')}}])
+    {payerReports:undefined},{payerReports:{sanctions:digest('same'),source:digest('same')}}]){
+    assert.equal(draftRationale({...p,receipt:{...p.receipt,...patch}},now),'');
     assert.throws(()=>buildReports({...p,receipt:{...p.receipt,...patch}},complete,'pass'));
+  }
 });
 
 test('real trace IDs and prior reports are automatic but cannot stand in for dossier evidence',()=>{
@@ -152,11 +205,20 @@ test('reviewer sees three previews, automatic references and two optional local 
   const ui={};
   Function('exports','require',compile('ReviewDocuments',true))(ui,name=>name==='./reviewReports'?api:require(name));
   for(const transfer of [false,true]){
-    const docs=buildReports(packet(transfer?'transfer':'payer'),initialFindings,'');
-    const html=renderToStaticMarkup(createElement(ui.ReviewDocuments,
-      {receipt:packet(transfer?'transfer':'payer').receipt,transfer,docs,findings:initialFindings,update:()=>{},busy:false}));
+    const p=packet(transfer?'transfer':'payer');
+    const draft=draftRationale(p,now);
+    const findings={...initialFindings,rationale:draft};
+    const render=v=>renderToStaticMarkup(createElement(ui.ReviewDocuments,
+      {receipt:p.receipt,transfer,docs:buildReports(p,v,''),findings:v,draft,update:()=>{},busy:false}));
+    const html=render(findings);
+    const textarea=markup=>markup.match(/<textarea[^>]*>([\s\S]*?)<\/textarea>/)?.[1];
+    assert.equal(textarea(html),draft);
+    assert.doesNotMatch(html,/Восстановить черновик/);
+    const edited=render({...findings,rationale:complete.rationale});
+    assert.equal(textarea(edited),complete.rationale);
+    assert.match(edited,/Восстановить черновик/);
     assert.equal(html.match(/Текст отчёта/g).length,3);
-    const approved=buildReports(packet(transfer?'transfer':'payer'),complete,'pass');
+    const approved=buildReports(p,complete,'pass');
     for(const text of Object.values(api.reviewStatements(transfer))){
       assert.ok(html.includes(text) && approved[2].text.includes(text));
     }

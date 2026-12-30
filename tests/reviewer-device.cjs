@@ -96,8 +96,8 @@ test('an invalid owner, short password or insecure browser cannot create a key o
   assert.equal(creations,0);
 });
 
-test('automatic reports sign the reviewed bytes and only their digests leave the device',async()=>{
-  const {buildReports,reportFiles,initialFindings}=load('reviewReports');
+test('automatic reports sign the final edited rationale and only digests leave the device',async()=>{
+  const {buildReports,reportFiles,initialFindings,draftRationale}=load('reviewReports');
   const rows=new Map();
   const password=randomBytes(24).toString('hex');
   const {spki}=await device(rows).enrollOnDevice(owner,password);
@@ -107,10 +107,15 @@ test('automatic reports sign the reviewed bytes and only their digests leave the
     screeningEventId:'e'.repeat(32),transferKey:'tron-mainnet:'+digest('tx')+':1',
     sender:'41'+'b'.repeat(40),receivedAt:generatedAt-90000,units:'5000000',tatumSender:'not_listed',screenedAt:generatedAt-1000};
   const facts={stage:'payer',units:receipt.units,contract:'test-contract',reviewer:1};
-  const docs=buildReports({facts,reference:receipt.reference,scope,receipt,generatedAt},
-    {...initialFindings,rationale:'Confidential missing source case'},'hold');
+  const packet={facts,reference:receipt.reference,scope,receipt,generatedAt};
+  const findings={...initialFindings,rationale:draftRationale(packet),holdReason:'Confidential missing source case'};
+  const unedited=buildReports(packet,findings,'hold');
+  const rationale=findings.rationale+' Private reviewer note.';
+  const docs=buildReports(packet,{...findings,rationale},'hold');
+  assert.ok(docs[2].text.includes(rationale) && docs[2].text.includes(findings.holdReason));
   const {report}=await device(rows).signOnDevice({owner,spki,scope,decision:'hold',password,files:reportFiles(docs)});
-  assert.doesNotMatch(JSON.stringify(report),/Confidential|missing source/);
+  assert.doesNotMatch(JSON.stringify(report),/Confidential|missing source|Private reviewer note|not_listed/);
+  assert.notEqual(report.assessment,digest(unedited[2].text));
   assert.deepEqual([report.sanctions,report.source,report.assessment],docs.map(d=>digest(d.text)));
   const payload=JSON.stringify(['manual_business_v1',scope,report.at,'hold',...docs.map(d=>digest(d.text))]);
   assert.ok(verify('sha256',Buffer.from(payload),{key:Buffer.from(spki,'base64'),

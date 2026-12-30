@@ -3,10 +3,10 @@ import {reviewStatements, type Findings, type ReviewReceipt, type buildReports, 
 const field={display:'block',width:'100%',marginTop:6};
 type Props={
   receipt:ReviewReceipt; transfer:boolean; docs:ReturnType<typeof buildReports>;
-  findings:Findings; update:(next:Findings)=>void; busy:boolean;
+  findings:Findings; draft:string; update:(next:Findings)=>void; busy:boolean;
   linkEvidence:(key:EvidenceKey,input:File|string)=>void;
 };
-export function ReviewDocuments({receipt:r,transfer,docs,findings:v,update,busy,linkEvidence}:Props) {
+export function ReviewDocuments({receipt:r,transfer,docs,findings:v,draft,update,busy,linkEvidence}:Props) {
   const labels=reviewStatements(transfer);
   function evidence(key:EvidenceKey) {
     const screening=key==='sanctionsRef';
@@ -80,10 +80,14 @@ export function ReviewDocuments({receipt:r,transfer,docs,findings:v,update,busy,
       </> : <>
         {check('riskChecked',labels.risk)}
         <label>Обоснование решения
-          <textarea value={v.rationale} rows={3} maxLength={1500} autoComplete="off"
-            style={{...field,padding:10,borderRadius:6,border:'1px solid var(--line)',font:'inherit',color:'inherit',background:'var(--panel)'}}
+          <textarea value={v.rationale} rows={9} maxLength={1500} autoComplete="off"
+            style={{...field,padding:10,borderRadius:6,border:'1px solid var(--line)',font:'inherit',
+              lineHeight:1.5,color:'inherit',background:'var(--panel)',resize:'vertical'}}
             onChange={e=>update({...v,rationale:e.target.value})}/>
         </label>
+        {v.rationale===draft ?
+          <small>Черновик составлен по данным TRON и Tatum. Проверьте текст перед подписью и при необходимости дополните его.</small> :
+          <button type="button" onClick={()=>update({...v,rationale:draft})}>Восстановить черновик по данным TRON и Tatum</button>}
       </>}
       <details>
         <summary style={{cursor:'pointer',color:'var(--link)'}}>Текст отчёта</summary>
