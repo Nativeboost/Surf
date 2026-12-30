@@ -6,6 +6,9 @@ require('./issuer-api.cjs');
 require('./izipay-pilot-check.cjs');
 require('./business-key.cjs');
 require('./pilot-mail.cjs');
+require('./business-review-setup.cjs');
+require('./reviewer-device.cjs');
+require('./review-reports.cjs');
 
 test('Business funding accepts every cent in the test range and charges only the retail fee', () => {
   const { liveTopUpAmounts } = require('../dist/src/finance/live-card-topup');

@@ -95,3 +95,23 @@ test('an invalid owner, short password or insecure browser cannot create a key o
   assert.equal(opens,0);
   assert.equal(creations,0);
 });
+
+test('automatic reports sign the reviewed bytes and only their digests leave the device',async()=>{
+  const {buildReports,reportFiles,initialFindings}=load('reviewReports');
+  const rows=new Map();
+  const password=randomBytes(24).toString('hex');
+  const {spki}=await device(rows).enrollOnDevice(owner,password);
+  const scope=digest('isolated case');
+  const generatedAt=Date.now();
+  const receipt={reference:'live-'+'b'.repeat(32),address:'T'+'a'.repeat(33),txId:digest('tx'),index:1,
+    sender:'41'+'b'.repeat(40),receivedAt:generatedAt-90000,units:'5000000',tatumSender:'not_listed',screenedAt:generatedAt-1000};
+  const facts={stage:'payer',units:receipt.units,contract:'test-contract',reviewer:1};
+  const docs=buildReports({facts,reference:receipt.reference,scope,receipt,generatedAt},
+    {...initialFindings,rationale:'Confidential missing source case'},'hold');
+  const {report}=await device(rows).signOnDevice({owner,spki,scope,decision:'hold',password,files:reportFiles(docs)});
+  assert.doesNotMatch(JSON.stringify(report),/Confidential|missing source/);
+  assert.deepEqual([report.sanctions,report.source,report.assessment],docs.map(d=>digest(d.text)));
+  const payload=JSON.stringify(['manual_business_v1',scope,report.at,'hold',...docs.map(d=>digest(d.text))]);
+  assert.ok(verify('sha256',Buffer.from(payload),{key:Buffer.from(spki,'base64'),
+    type:'spki',format:'der',dsaEncoding:'ieee-p1363'},Buffer.from(report.signature,'base64')));
+});

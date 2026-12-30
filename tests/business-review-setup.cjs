@@ -277,7 +277,7 @@ function checkoutFixture() {
     businessSubsidyLimit:()=>500,businessRetailBps:350,liveOrders:'api::live-deposit.live-deposit'};
   const clock={xpub:'fixture',treasury:'fixture-treasury'};
   const offer={issueCents:900,bps:200};
-  const state={rows:[],history:{},quote:offer,checks:0,claim:null,allowLease:true,senderChecks:0,
+  const state={rows:[],events:[],history:{},quote:offer,checks:0,claim:null,allowLease:true,senderChecks:0,
     get row(){return this.rows.at(-1);},
     set row(value){this.rows[this.rows.length-1]=value;}};
   const transferKey=(id,index)=>'tron-mainnet:'+id+':'+index;
@@ -301,6 +301,7 @@ function checkoutFixture() {
       return {overflow:false,ids:new Set(state.history[address])};
     },mainnetTransfers:async address=>{
       assert.ok(state.rows.some(row=>row.address===address));
+      if(state.networkError)throw Error('offline');
       return {overflow:false,transfers:address===state.transferAddress?[state.transfer]:[]};
     },checkTatumSender:async from=>{
       assert.equal(from,state.transfer.from);state.senderChecks++;
@@ -308,7 +309,7 @@ function checkoutFixture() {
     }},
     './tron-public-address':{deriveTronAddress:async(key,i)=>({address:key+'-'+i})},
     './customer-invoice':{invoiceQr:addr=>'testQR-'+addr},
-    './payment-events':{recordEvent:async()=>{},transferClaims:'claims',transferKey,
+    './payment-events':{recordEvent:async()=>{},transferClaims:'claims',transferKey,events:'events',
       transition:async(app,id,event,{where,data},details,claim)=>{
         const row=state.rows.find(item=>item.id===id);
         if(!row || !matches(row,where))return {count:0};
@@ -318,6 +319,9 @@ function checkoutFixture() {
             transferKey:transferKey(claim.id,claim.index)};
         }
         Object.assign(row,data);
+        const {reference,paymentState,txId,transferIndex,receivedUnits,receivedAt}=row;
+        state.events.push({reference,eventKind:event,createdAt:new Date().toISOString(),
+          details:{paymentState,txId,transferIndex,receivedUnits,receivedAt:receivedAt?.toISOString(),...details}});
         return {count:1};
       }},
     './scorechain':{scorechainPolicy:()=>({state:'off'})}};
@@ -353,6 +357,7 @@ function checkoutFixture() {
         return {count:rows.length};
       },
     };
+    if(name==='events')return {findMany:async({where,limit})=>state.events.filter(row=>matches(row,where)).slice(0,limit)};
     if(name==='claims')return {findOne:async({where})=>{
       if(state.claim && Object.keys(where).length!==1)assert.deepEqual(where,state.claim);
       return state.claim && matches(state.claim,where) ? state.claim : null;
@@ -733,6 +738,64 @@ withPilot('a key can be registered on an unpaid legacy window without opening, e
   assert.equal((await view()).address,null);
   assert.equal((await setup.reviewSetup(db,reviewer)).checks.enrolled,false);
   assert.deepEqual(state.row,before);
+});
+
+withPilot('both reviews show the same verified receipt, without disclosing extra data or re-screening',
+  async({db,state,make,pin,pay,observe,review,view})=>{
+  await make();
+  const {pair}=await pin();
+  await pay();
+  await observe();
+  const inspect=()=>review.businessReview(db,reviewer);
+  const submit=report=>review.submitBusinessReview(db,reviewer,report);
+  const event=state.events.find(e=>e.eventKind==='aml_queued');
+  event.details.privateProviderData='do not expose';
+  const payer=await inspect();
+  const expected={reference:state.row.reference,address:state.row.address,txId:state.transfer.id,
+    index:state.transfer.index,receivedAt:state.transfer.at,sender:'41'+state.transfer.from,
+    units:'5000000',tatumSender:'not_listed',screenedAt:Date.parse(event.createdAt)};
+  assert.deepEqual(payer.receipt,expected);
+  assert.equal(payer.scope,evidence.scopeOf(payer.facts));
+  assert.equal((await view()).receipt,undefined);
+  const report=signedReport(pair,payer.scope);
+  await assert.rejects(submit({...report,receipt:expected}));
+  state.networkError=true;
+  assert.equal((await inspect()).receipt,null);
+  await assert.rejects(submit(report));
+  state.networkError=false;
+  const original=event.details;
+  for(const changed of [{tatumSender:'unavailable'},{tatumSender:'flagged'},{tatumSender:undefined},
+    {txId:'a'.repeat(64)},{transferIndex:0},{overflow:true},{receivedUnits:'1'},{receivedAt:null},
+    {transfers:[]},{transfers:[...original.transfers,...original.transfers]},
+    {transfers:[{...original.transfers[0],at:state.transfer.at-1}]}]){
+    event.details={...original,...changed};
+    assert.equal((await inspect()).receipt,null);
+    await assert.rejects(submit(report));
+  }
+  event.details=original;
+  const events=state.events;
+  for(const changed of [[],[event,event],[event,{...event,eventKind:'tatum_sender_hold'}],
+    [{...event,createdAt:'invalid'}],[{...event,reference:'other-invoice'}]]){
+    state.events=changed;
+    assert.equal((await inspect()).receipt,null);
+    await assert.rejects(submit(report));
+  }
+  state.events=events;
+  state.transfer.index++;
+  assert.equal((await inspect()).receipt,null);
+  await assert.rejects(submit(report));
+  state.transfer.index--;
+  await submit(report);
+  const transfer=await inspect();
+  assert.deepEqual(transfer.receipt,expected);
+  assert.equal(transfer.facts.sender,expected.sender);
+  state.events=[];
+  assert.equal((await inspect()).receipt,null);
+  await assert.rejects(submit(signedReport(pair,transfer.scope,'pass','e')));
+  assert.equal(state.row.amlStatus,'pending');
+  assert.equal(state.senderChecks,1);
+  assert.equal((await submit(signedReport(pair,transfer.scope,'hold','e'))).state,'hold');
+  assert.equal(state.row.issuerState,'not_requested');
 });
 
 withPilot('a pre-bound reviewer can handle a renewed Business receipt only after two verified reports',
