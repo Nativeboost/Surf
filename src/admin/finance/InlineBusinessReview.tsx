@@ -1,4 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
+import {ReviewDocuments} from './ReviewDocuments';
+import {initialFindings,buildReports,matchesReceipt,readyToSign,reportFiles,type ReviewReceipt} from './reviewReports';
 import {signOnDevice} from './reviewerDevice';
 import {pilot,reviewerId} from './reviewerKey';
 
@@ -7,6 +9,9 @@ type Props = {
   spki?:string;
   facts:Record<string,unknown>;
   scope:string;
+  receipt?:ReviewReceipt|null;
+  reference?:string;
+  onArchive:(file:File)=>void;
   submit:(signed:{spki:string;proof:string;report:Record<string,unknown>})=>Promise<void>;
 };
 const hash = (v:unknown) => typeof v==='string' && /^[a-f0-9]{64}$/.test(v);
@@ -40,9 +45,9 @@ async function digest(text:string) {
   return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 }
 
-function downloadBackup(file:File) {
+export function downloadReviewFile(file:File) {
   const link=document.createElement('a');
-  link.download='reviewer-private.json';
+  link.download=file.name;
   link.href=URL.createObjectURL(file);
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
@@ -52,7 +57,7 @@ export function InlineBusinessReview(props:Props) {
   const text=canonical(props);
   if (!text) return <p role="alert">Данные не соответствуют условиям пилота или срок перевода истёк. Обновите статус.</p>;
   // Never carry evidence, a password or a decision over to the next case.
-  return <ReviewStage key={props.scope+':'+(props.spki ?? '')+':'+text} {...props} text={text}/>;
+  return <ReviewStage key={JSON.stringify([props.scope,props.spki,text,props.reference,props.receipt])} {...props} text={text}/>;
 }
 
 function ReviewStage(props:Props & {text:string}) {
@@ -65,6 +70,11 @@ function ReviewStage(props:Props & {text:string}) {
   const source=useRef<HTMLInputElement>(null);
   const assessment=useRef<HTMLInputElement>(null);
   const [decision,choose]=useState<''|'pass'|'hold'>('');
+  const [findings,update]=useState(initialFindings);
+  const [generatedAt]=useState(()=>Date.now());
+  const reserved=props.receipt!==undefined;
+  const packet=props.receipt && props.reference ?
+    {receipt:props.receipt,reference:props.reference,scope,facts,generatedAt} : null;
   const [verified,verify]=useState<boolean>();
   const [busy,wait]=useState(false);
   const [message,notify]=useState('');
@@ -79,20 +89,36 @@ function ReviewStage(props:Props & {text:string}) {
     ? <p role="alert">Не удалось сверить данные с сервером. Обновите статус перед подписью.</p>
     : <p role="status">Сверяем данные с сервером…</p>;
 
+  const now=Date.now();
+  const automatic=packet && matchesReceipt(packet,now) ? packet : null;
+  const confirmed=readyToSign(findings,decision);
+  const docs=automatic ? buildReports(automatic,findings,confirmed?decision:'',now) : null;
+  // A missing event cannot become a pass, but the original document
+  // workflow must still allow the reviewer to record a signed hold.
+  const holdOnly=props.receipt===null;
+  const ready=holdOnly ? decision==='hold' : reserved ? !!docs && confirmed : !!decision;
   const effect=decision==='hold' ? (transfer ? 'Остановить обработку перевода и выпуск карты' : 'Остановить обработку счёта') :
     transfer ? 'Разрешить расчёты и выпуск карты после остальных проверок' :
       'Подтвердить плательщика. Перевод потребуется проверить отдельно';
   async function sign() {
-    if (busy || !verified || !decision) return;
-    const a=sanctions.current?.files?.[0], b=source.current?.files?.[0], c=assessment.current?.files?.[0];
-    if (!a || !b || !c || [a,b,c].some(f=>!f.size || f.size>52428800))
-      return notify('Выберите три разных документа по этому этапу, каждый до 50 МБ.');
+    if (busy || !verified || !decision || !ready) return;
+    const fresh=()=>canonical(props)===text && (!reserved || (holdOnly && decision==='hold') || (!!automatic && matchesReceipt(automatic,Date.now())));
+    let files:[File,File,File];
+    if (docs) files=reportFiles(docs);
+    else {
+      const a=sanctions.current?.files?.[0], b=source.current?.files?.[0], c=assessment.current?.files?.[0];
+      if ((reserved && !holdOnly) || !a || !b || !c || [a,b,c].some(f=>!f.size || f.size>52428800))
+        return notify('Выберите три разных документа по этому этапу, каждый до 50 МБ.');
+      files=[a,b,c];
+    }
     const secret=password.current?.value ?? '';
     if (secret.length<16) return notify('Введите минимум 16 символов для пароля ключа.');
     if (!spki && secret!==repeat.current?.value) return notify('Пароли не совпадают.');
-    if (canonical(props)!==text) return notify('Данные устарели. Обновите статус.');
+    if (!fresh()) return notify('Данные устарели. Обновите статус.');
     const action=decision==='pass' ? 'Одобрить' : 'Приостановить';
-    const stage=transfer ? 'Перевод '+facts.txId+' · событие '+facts.index : 'Плательщик';
+    const stage=(transfer ? 'Перевод' : 'Плательщик')+(automatic ?
+      ' · '+automatic.receipt.reference+' · TXID '+automatic.receipt.txId+' · событие '+automatic.receipt.index :
+      transfer ? ' · '+facts.txId+' · событие '+facts.index : '');
     if (!window.confirm([action+'? '+effect+'.','surf-account-6 · Business · 5 USDT · TRON',stage,
       'Отпечаток данных '+scope,'Вы подпишете и отправите решение в Strapi.'].join('\n'))) return;
     let sent=false;
@@ -100,12 +126,20 @@ function ReviewStage(props:Props & {text:string}) {
     const keyFile=backup.current?.files?.[0];
     for (const ref of [password,repeat,backup]) if (ref.current) ref.current.value='';
     try {
-      const signed=await signOnDevice({owner,spki,scope,decision,password:secret,files:[a,b,c],backup:keyFile});
+      const signed=await signOnDevice({owner,spki,scope,decision,password:secret,files,backup:keyFile});
       if (!mounted.current) return;
       const {report,proof,newBackup}=signed;
       if (report.scope!==scope || report.decision!==decision || (spki && signed.spki!==spki)) throw Error();
-      if (newBackup) downloadBackup(newBackup);
-      if (canonical(props)!==text) return notify('Данные устарели. Обновите статус.');
+      if (newBackup) downloadReviewFile(newBackup);
+      if (!fresh()) return notify('Данные устарели. Обновите статус.');
+      if (docs && automatic) {
+        // Keep the exact signed documents available even if the request times out.
+        const archive=new File([JSON.stringify({format:'surf-business-review-v1',facts,
+          documents:docs,report,spki:signed.spki},null,2)],
+          'Surf-'+automatic.reference+'-'+facts.stage+'.json',{type:'application/json'});
+        props.onArchive(archive);
+        downloadReviewFile(archive);
+      }
       sent=true;
       await submit({spki:signed.spki,proof,report});
       for (const ref of [sanctions,source,assessment]) if (ref.current) ref.current.value='';
@@ -113,6 +147,7 @@ function ReviewStage(props:Props & {text:string}) {
       notify('Решение отправлено. Проверьте статус в Strapi.');
     } catch {
       notify(sent ? 'Не удалось подтвердить приём решения. Обновите статус перед повтором.' :
+        docs ? 'Подписание не удалось. Проверьте пароль и ключ проверяющего.' :
         'Подписание не удалось. Проверьте пароль, ключ и три разных документа по этому этапу.');
     } finally {wait(false);}
   }
@@ -123,7 +158,7 @@ function ReviewStage(props:Props & {text:string}) {
     <div>
       <p>TRON Mainnet · USDT TRC-20 · {String(facts.contract)}</p>
       <p>Кошелёк Surf · {String(facts.treasury)}</p>
-      {transfer && <>
+      {transfer && !automatic && <>
         <p>Счёт · {String(facts.reference)}</p>
         <p>Адрес счёта · {String(facts.address)}</p>
         <p>Отправитель (hex) · {String(facts.sender)}</p>
@@ -134,11 +169,18 @@ function ReviewStage(props:Props & {text:string}) {
     <details><summary>Данные для сверки и SHA-256</summary>
       <pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify({facts,scope},null,2)}</pre>
     </details>
+    {reserved && (!automatic || !docs) &&
+      <p role="alert">Не удалось сверить платёж и результат Tatum или срок проверки истёк. Нажмите «Проверить статус». При повторной ошибке передайте дело ответственному за AML.</p>}
+    {(!reserved || docs || holdOnly) && <>
+    {automatic && docs ? <ReviewDocuments receipt={automatic.receipt} transfer={transfer} docs={docs}
+      findings={findings} update={next=>{update(next);if(decision==='pass')choose('');notify('');}} busy={busy}/> : <>
+    {holdOnly && <strong>Доступна только приостановка с документами из досье.</strong>}
     <p>{transfer ? 'Сверьте отправителя с плательщиком и оцените именно этот перевод.' :
       'Проверьте личность плательщика и происхождение средств.'} Сохраните три документа у себя. В Strapi поступят только их отпечатки, подписанное решение и подтверждение ключа.</p>
     <label>Санкционный отчёт<input ref={sanctions} type="file" required disabled={busy} style={field}/></label>
     <label>Подтверждение источника средств<input ref={source} type="file" required disabled={busy} style={field}/></label>
     <label>Оценка рисков и решение по этому этапу<input ref={assessment} type="file" required disabled={busy} style={field}/></label>
+    </>}
     <label>Решение
       <select value={decision} disabled={busy} style={field} required onChange={e=>{
         const value=e.target.value;
@@ -146,9 +188,10 @@ function ReviewStage(props:Props & {text:string}) {
       }}>
         <option value="">Выберите решение</option>
         <option value="hold">Приостановить</option>
-        <option value="pass">Одобрить</option>
+        <option value="pass" disabled={holdOnly || (reserved && !readyToSign(findings,'pass'))}>Одобрить</option>
       </select>
     </label>
+    {automatic && !readyToSign(findings,'pass') && <small>Для одобрения подтвердите проверки, укажите обе записи и обоснование. При нехватке сведений можно приостановить обработку с указанием причины.</small>}
     {decision && <p>{effect}.</p>}
     {spki ? <details><summary>На другом устройстве или после очистки браузера</summary>
       <label>Зашифрованная копия reviewer-private.json
@@ -161,10 +204,11 @@ function ReviewStage(props:Props & {text:string}) {
     {!spki && <label>Повторите пароль ключа
       <input ref={repeat} type="password" required minLength={16} autoComplete="off" disabled={busy} style={field}/>
     </label>}
-    <button type="button" disabled={busy || !decision} onClick={sign}
+    <button type="button" disabled={busy || !ready} onClick={sign}
       style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
       {busy ? 'Проверяем подпись…' : 'Подписать и отправить решение'}
     </button>
     <p role="status">{message}</p>
+    </>}
   </div>;
 }

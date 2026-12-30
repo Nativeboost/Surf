@@ -4,7 +4,7 @@ import { errors } from '@strapi/utils';
 import { randomBytes } from 'node:crypto';
 import { businessKeyStatus, paidKeyAllows } from './issuers/paid-key';
 import type { Buyer } from '../customer/invoice';
-import { transition, transferClaims, transferKey } from './payment-events';
+import { events, transition, transferClaims, transferKey } from './payment-events';
 import { receivingConfig } from './receiving-wallet';
 import { mainnetTransfers } from './tron-mainnet';
 import { addressHex } from './nile';
@@ -34,6 +34,7 @@ export async function recordPayerReport(app: Core.Strapi, c: Mandate, report: Re
       await payerReview(app,c.subject)) throw invalid();
   if (row) {
     if (c.pilot!==pilotScope || !await reviewableReceipt(app,row) ||
+        (report.decision==='pass' && !await queuedScreening(app,row)) ||
         report.at < new Date(row.receivedAt).getTime()) throw invalid();
     if (report.decision==='hold') {
       const result=await transition(app,row.id,'manual_aml_hold',{
@@ -258,6 +259,47 @@ function authorize(c: Mandate, actor: Actor) {
     throw new errors.ForbiddenError();
 }
 
+// Only the deposit worker runs the paid address lookup. Verify its saved
+// outcome against the claimed log, never a status supplied by the browser.
+async function queuedScreening(app:Core.Strapi,row:Order) {
+  const entries=await app.db.query(events).findMany({
+    where:{reference:row.reference,eventKind:{$in:['aml_queued','tatum_sender_hold']}},
+    select:['eventKind','createdAt','details'],limit:2,
+  });
+  if (entries.length!==1 || entries[0].eventKind!=='aml_queued') return null;
+  const {details:d,createdAt}=entries[0];
+  const screenedAt=new Date(createdAt).getTime();
+  const receivedAt=new Date(row.receivedAt).getTime();
+  const log=d?.transfers?.[0];
+  if (d?.tatumSender!=='not_listed' || d.overflow!==false || d.paymentState!=='received' ||
+      d.txId!==row.txId || d.transferIndex!==row.transferIndex || d.receivedUnits!=='5000000' ||
+      new Date(d.receivedAt).getTime()!==receivedAt || !(screenedAt>=receivedAt && screenedAt<=Date.now()) ||
+      !Array.isArray(d.transfers) || d.transfers.length!==1 || log?.id!==row.txId ||
+      log.index!==row.transferIndex || log.units!=='5000000' || log.at!==receivedAt) return null;
+  return screenedAt;
+}
+
+// The event identifies the log. Recover its sender from the solid TRC-20
+// receipt, outside the write transaction, for both stages of the review.
+async function confirmedSender(row:Order) {
+  const history=await mainnetTransfers(row.address,new Date(row.openedAt).toISOString());
+  const t=history.transfers[0];
+  if (history.overflow || history.transfers.length!==1 || t.id!==row.txId ||
+      t.index!==row.transferIndex || t.units!==5000000n || t.at!==new Date(row.receivedAt).getTime() ||
+      t.at<new Date(row.openedAt).getTime() || t.at>new Date(row.expiresAt).getTime() ||
+      !/^[0-9a-f]{40}$/.test(t.from) || /^0+$/.test(t.from) ||
+      [row.address,row.treasuryAddress].some(a=>addressHex(a)===t.from)) return null;
+  return '41'+t.from;
+}
+
+async function reviewReceipt(app:Core.Strapi,row:Order,sender:string|null) {
+  if (!sender) return null;
+  const screenedAt=await queuedScreening(app,row);
+  if (!screenedAt) return null;
+  return {reference:row.reference,address:row.address,txId:row.txId,index:row.transferIndex,
+    receivedAt:new Date(row.receivedAt).getTime(),sender,units:'5000000',tatumSender:'not_listed',screenedAt} as const;
+}
+
 async function inspect(app: Core.Strapi, c: Mandate) {
   const cfg = await receivingConfig(app);
   if (!cfg) return {state:'wallet_unavailable'} as const;
@@ -273,7 +315,11 @@ async function inspect(app: Core.Strapi, c: Mandate) {
     if (!await reservedReviewer(app,c)) return {state:'hold'} as const;
     if (!r && await pendingReservation(app,row)) return {state:'awaiting_transfer'} as const;
     if (!await reviewableReceipt(app,row)) return {state:'hold'} as const;
-    if (!r) return {state:'payer',facts:admissionFacts(c,cfg.treasury)} as const;
+    if (!r) {
+      const sender=await confirmedSender(row).catch(()=>null);
+      return {state:'payer',facts:admissionFacts(c,cfg.treasury),
+        receipt:await reviewReceipt(app,row,sender)} as const;
+    }
     // Keep the receipt pending until both genuine signatures can be committed together.
     row={...row,amlDetails:{manual:{intake:reservedIntake,admission:r}}};
   }
@@ -288,15 +334,10 @@ async function inspect(app: Core.Strapi, c: Mandate) {
       !await app.db.query(transferClaims).findOne({where:{orderReference:row.reference,
         orderSlot:row.reference + ':deposit',transferKey:transferKey(row.txId,row.transferIndex)}}))
     return {state:'hold'} as const;
-  // Never trust a sender, amount, hash or log index pasted into the admin UI.
-  const history = await mainnetTransfers(row.address,new Date(row.openedAt).toISOString());
-  const t = history.transfers[0];
-  if (history.overflow || history.transfers.length !== 1 || t.id !== row.txId ||
-      t.index !== row.transferIndex || t.units !== 5000000n || t.at !== new Date(row.receivedAt).getTime() ||
-      t.at < new Date(row.openedAt).getTime() || t.at > new Date(row.expiresAt).getTime() ||
-      /^0+$/.test(t.from) || [row.address,row.treasuryAddress].some(a=>addressHex(a)===t.from))
-    return {state:'hold'} as const;
-  return {state:'transfer',facts:transferFacts(c,row,'41'+t.from),row} as const;
+  const sender=await confirmedSender(row);
+  if (!sender) return {state:'hold'} as const;
+  const receipt=row.amlDetails.manual.intake===reservedIntake ? await reviewReceipt(app,row,sender) : undefined;
+  return {state:'transfer',facts:transferFacts(c,row,sender),row,receipt} as const;
 }
 
 export async function businessReview(app: Core.Strapi, actor: Actor) {
@@ -310,7 +351,8 @@ export async function businessReview(app: Core.Strapi, actor: Actor) {
   if (!await assignedReviewer(app,c)) throw new errors.ForbiddenError();
   const result = await inspect(app,c);
   if (!result.facts) return {state:result.state,request};
-  return {state:result.state,request,subject:c.subject,facts:result.facts,scope:scopeOf(result.facts)};
+  return {state:result.state,request,subject:c.subject,facts:result.facts,scope:scopeOf(result.facts),
+    ...('receipt' in result && result.receipt!==undefined ? {receipt:result.receipt} : {})};
 }
 
 export async function submitBusinessReview(app: Core.Strapi, actor: Actor, body: unknown) {
@@ -320,7 +362,8 @@ export async function submitBusinessReview(app: Core.Strapi, actor: Actor, body:
   if (!await assignedReviewer(app,c)) throw new errors.ForbiddenError();
   const result = await inspect(app,c);
   const report = body as Report;
-  if (!result.facts || !authentic(c,result.facts,report) || Date.now()-report.at > reviewDay) throw invalid();
+  if (!result.facts || !authentic(c,result.facts,report) || Date.now()-report.at > reviewDay ||
+      (report.decision==='pass' && 'receipt' in result && result.receipt===null)) throw invalid();
   if (result.state === 'payer') {
     if (report.decision === 'pass' && !eligible(c,result.facts.treasury,report)) throw invalid();
     return app.db.transaction(async ({trx}) => {

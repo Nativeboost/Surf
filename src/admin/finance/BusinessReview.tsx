@@ -1,5 +1,6 @@
 import {ReviewerEnrollment,saveMandate} from './ReviewerEnrollment';
-import {InlineBusinessReview} from './InlineBusinessReview';
+import type {ReviewReceipt} from './reviewReports';
+import {InlineBusinessReview,downloadReviewFile} from './InlineBusinessReview';
 import {canReview,verifyMandate} from './reviewerMandate';
 import {useEffect,useRef,useState} from 'react';
 import {useFetchClient} from '@strapi/strapi/admin';
@@ -14,7 +15,7 @@ const labels = {
   transfer_verified:'Заключение по переводу принято. Статус выпуска смотрите в Live Sales.',
   hold:'Проверка остановлена. Передайте дело ответственному за AML.',
 };
-type Review = {request?:{reference:string;requestedAt:string}; state:keyof typeof labels; scope?:string; subject?:string; facts?:Record<string,unknown>};
+type Review = {receipt?:ReviewReceipt|null; request?:{reference:string;requestedAt:string}; state:keyof typeof labels; scope?:string; subject?:string; facts?:Record<string,unknown>};
 const path = '/surf-finance/business-review';
 
 const checkLabels = {
@@ -64,6 +65,7 @@ export function BusinessReview() {
   const {get,post} = useFetchClient();
   const [setup,setSetup] = useState<Setup>();
   const [data,set] = useState<Review>();
+  const [archives,keep]=useState<File[]>([]);
   const [busy,wait] = useState(false);
   const [error,fail] = useState(false);
   const [copyMessage,setCopyMessage] = useState('');
@@ -228,8 +230,17 @@ export function BusinessReview() {
       <small>Галочки показывают настройки. Котировка, проверка плательщика и решение по переводу выполняются отдельно.</small>
     </details>}
     {setup?.conflict && <p role="alert">Настройки расходятся или уже есть заказ. Новый мандат не создаётся. Сверьте действующую привязку.</p>}
+    {reviewer && archives.length>0 && <div style={{display:'grid',gap:8}}>
+      <strong>Подписанные отчёты на этом устройстве</strong>
+      <small>Сохраните пакет в защищённом досье до закрытия страницы. Статус принятия решения указан отдельно.</small>
+      {archives.map((file,i)=><button type="button" key={i} onClick={()=>downloadReviewFile(file)}>
+        Скачать · {file.name.endsWith('payer.json')?'Плательщик':'Перевод'} · {new Date(file.lastModified).toLocaleTimeString('ru-RU')}
+      </button>)}
+    </div>}
     {currentCase && !busy && !error && <InlineBusinessReview key={currentCase.scope}
-      {...currentCase} submit={async ({spki,proof,report})=>{
+      {...currentCase} reference={setup?.invoice?.reference}
+      receipt={intake ? undefined : data?.receipt ?? (setup?.invoice ? null : undefined)}
+      onArchive={file=>keep(previous=>[...previous,file])} submit={async ({spki,proof,report})=>{
         if (report.scope!==currentCase.scope || (currentCase.spki && currentCase.spki!==spki)) throw Error();
         if (intake) {
           const result = await post<NonNullable<Setup['proposal']>>('/surf-finance/business-mandate',{spki,proof,report});
