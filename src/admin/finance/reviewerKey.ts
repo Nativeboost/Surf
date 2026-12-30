@@ -47,11 +47,23 @@ export async function openVault(file:File,password:string,owner:string) {
   const spki:string=vault.spki;
   const salt=decode(vault.salt),iv=decode(vault.iv);
   if (salt.length!==16 || iv.length!==12) throw Error();
-  const wrap=await wrappingKey(password,salt);
-  const key=await crypto.subtle.unwrapKey('pkcs8',decode(vault.sealed),wrap,
-    {name:'AES-GCM',iv,additionalData:bytes(spki)},curve,false,['sign']);
-  const proof=base64(await crypto.subtle.sign(algorithm,key,statement(owner,spki)));
-  await verifyProof(owner,spki,proof);
+  const sealed=decode(vault.sealed);
+  if (sealed.length<=16) throw Error();
+  // Keep the original password bytes and run exactly one unlock. Only
+  // authenticated decryption can produce the ambiguous password/file error.
+  const wrap=await wrappingKey(password,salt).catch(()=>{throw Error('vault-browser');});
+  let key:CryptoKey;
+  try {
+    key=await crypto.subtle.unwrapKey('pkcs8',sealed,wrap,
+      {name:'AES-GCM',iv,additionalData:bytes(spki)},curve,false,['sign']);
+  } catch (error) {
+    const name=(error as {name?:string})?.name;
+    throw Error(name==='OperationError' ? 'vault-locked' : name==='DataError' ? 'vault-import' : 'vault-browser');
+  }
+  const proof=base64(await crypto.subtle.sign(algorithm,key,statement(owner,spki))
+    .catch(()=>{throw Error('vault-browser');}));
+  try {await verifyProof(owner,spki,proof);}
+  catch {throw Error('vault-proof');}
   return {spki,proof,sign:async (payload:string)=>{
     const data=bytes(payload);
     const signature=await crypto.subtle.sign(algorithm,key,data);

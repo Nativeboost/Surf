@@ -75,7 +75,7 @@ async function boundSource({owner,spki,backup}:BoundKey):Promise<KeySource> {
     const {version,salt,iv,sealed}=raw;
     if (version!==1 || typeof raw.spki!=='string' ||
         ![salt,iv,sealed].every(v=>typeof v==='string' && v.length>0 && btoa(atob(v))===v) ||
-        atob(salt).length!==16 || atob(iv).length!==12) return {status:'invalid'};
+        atob(salt).length!==16 || atob(iv).length!==12 || atob(sealed).length<=16) return {status:'invalid'};
     // Older offline backups omit owner. Device slots always require it.
     if (raw.spki!==spki || (raw.owner!==owner && !(backup && raw.owner===undefined)))
       return {status:'mismatch'};
@@ -94,7 +94,15 @@ export async function checkReviewerKey(input:BoundKey,password:string,saveCopy?:
   if (!('file' in source)) return source.status;
   if (password.length<16) return 'short' as const;
   try {await openVault(source.file,password,input.owner);}
-  catch {return 'locked' as const;}
+  catch (error) {
+    switch (error instanceof Error && error.message) {
+      case 'vault-locked': return 'locked' as const;
+      case 'vault-browser': return 'browser' as const;
+      case 'vault-import': return 'importFailed' as const;
+      case 'vault-proof': return 'proofFailed' as const;
+      default: return 'invalid' as const;
+    }
+  }
   if (saveCopy) saveCopy(source.file);
   return 'verified' as const;
 }

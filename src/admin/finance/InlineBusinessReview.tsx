@@ -31,7 +31,10 @@ const keyStatus={
   wallet:'Это копия кошелька приёма средств. Не вводите пароль кошелька. Выберите reviewer-private.json.',
   insecure:'Откройте админку по HTTPS в доверенном браузере.',
   short:'Введите не менее 16 символов.',
-  locked:'Ключ не открылся. Пароль не подходит или копия повреждена.',
+  locked:'Не удалось расшифровать ключ. Проверьте исходный пароль подписи, раскладку и пробелы. Возможна порча копии. Если пароль утрачен, сообщите о проблеме в разделе восстановления.',
+  browser:'Браузер не смог выполнить операцию с ключом. Проверьте копию на доверенном устройстве в обновлённом браузере.',
+  importFailed:'Браузер не смог прочитать расшифрованный ключ. Используйте исходный профиль или другую сохранённую копию.',
+  proofFailed:'Ключ открылся, но проверка подписи не прошла. Сохраните копию и передайте дело ответственному за проверку.',
   verified:'Ключ и пароль подходят. Решение не отправлено. Для подписи введите пароль ещё раз.',
 };
 
@@ -106,6 +109,12 @@ function ReviewStage(props:Props & {text:string}) {
   const [sourceStatus,setSourceStatus]=useState<Awaited<ReturnType<typeof inspectReviewerKey>>>();
   const [checking,setChecking]=useState(false);
   const [checkResult,setCheckResult]=useState('');
+  const [caps,setCaps]=useState(false);
+  const [edgeSpace,setEdgeSpace]=useState(false);
+  function clearPassword() {
+    if (password.current) password.current.value='';
+    setCaps(false);setEdgeSpace(false);
+  }
   useEffect(()=>{
     if (!spki) return;
     let active=true;
@@ -138,7 +147,7 @@ function ReviewStage(props:Props & {text:string}) {
   const ready=holdOnly ? decision==='hold' : reserved ? !!docs && confirmed : !!decision;
   const sourceReady=!spki || sourceStatus==='device' || sourceStatus==='backup';
   function changeBackup(value?:File) {
-    if (password.current) password.current.value='';
+    clearPassword();
     if (!value && backup.current) backup.current.value='';
     if (value!==backupFile) setSourceStatus(undefined);
     selectBackup(value);setCheckResult('');notify('');
@@ -146,7 +155,7 @@ function ReviewStage(props:Props & {text:string}) {
   async function checkKey(save=false) {
     if (!spki || !sourceReady || checking || busy || reading) return;
     const secret=password.current?.value ?? '';
-    if (password.current) password.current.value='';
+    clearPassword();
     setChecking(true);setCheckResult('');notify('');
     try {
       const status=await checkReviewerKey({owner,spki,backup:backupFile},secret,
@@ -208,7 +217,8 @@ function ReviewStage(props:Props & {text:string}) {
     wait(true); notify('');
     const keyFile=backupFile;
     setCheckResult('');
-    for (const ref of [password,repeat]) if (ref.current) ref.current.value='';
+    clearPassword();
+    if (repeat.current) repeat.current.value='';
     try {
       const signed=await signOnDevice({owner,spki,scope,decision,password:secret,files,backup:keyFile});
       if (!mounted.current) return;
@@ -289,6 +299,13 @@ function ReviewStage(props:Props & {text:string}) {
         <ul style={{listStyle:'disc',paddingLeft:20}}>
           {missingForApproval(findings,automatic,now).map(item=><li key={item}>{item}</li>)}
         </ul>
+        {addressReview && !findings.sourceRef.trim() && <button type="button" disabled={busy || reading}
+          style={{padding:10,borderRadius:8,border:'1px solid var(--line)',color:'var(--link)',cursor:'pointer'}}
+          onClick={()=>{
+            const target=document.getElementById('surf-source-evidence');
+            target?.focus({preventScroll:true});
+            target?.scrollIntoView({block:'start'});
+          }}>Перейти к подтверждению источника средств</button>}
       </div>}
     {decision && <p>{effect}.</p>}
     {spki ? <div style={{display:'grid',gap:8}}>
@@ -307,8 +324,12 @@ function ReviewStage(props:Props & {text:string}) {
     </div> : <p>При первой подписи браузер скачает зашифрованный ключ reviewer-private.json. Сохраните файл отдельно от пароля для проверки перевода.</p>}
     <label>Отдельный пароль ключа · минимум 16 символов
       <input ref={password} type="password" required minLength={16} autoComplete="off" disabled={busy || checking || !sourceReady}
-        onChange={()=>setCheckResult('')} style={field}/>
+        autoCapitalize="none" spellCheck={false}
+        onKeyUp={e=>setCaps(e.getModifierState('CapsLock'))} onBlur={()=>setCaps(false)}
+        onChange={e=>{setCheckResult('');setEdgeSpace(/^\s|\s$/.test(e.currentTarget.value));}} style={field}/>
     </label>
+    {caps && <small role="status">Включён Caps Lock.</small>}
+    {edgeSpace && <small role="status">Есть пробел в начале или конце пароля. Он учитывается при проверке.</small>}
     {spki && <>
       <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
         <button type="button" disabled={busy || reading || checking || !sourceReady} onClick={()=>checkKey()}

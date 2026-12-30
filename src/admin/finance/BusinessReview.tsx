@@ -28,7 +28,9 @@ const checkLabels = {
   limits:'Лимиты пополнений заданы',
   enrolled:'Подпись проверяющего настроена',
 };
+type SigningIncident={id:string;reference:string;openedAt:string;keyId:string};
 type Setup = {
+  signingIncident?:SigningIncident;
   checks:Record<keyof typeof checkLabels,boolean>|null;
   signer?:string; enrollmentOwner?:string;
   proposal?:{pilot:string;owner:string;reviewer:number;spki:string;proof:string};
@@ -43,6 +45,46 @@ type Setup = {
   intake?:{facts:Record<string,unknown>;scope:string};
   device?:{owner:string;spki:string};
 };
+
+function SigningRecovery({reference,keyId,incident,canRequest}:{
+  reference:string;keyId:string;incident?:SigningIncident;canRequest:boolean;
+}) {
+  const {post}=useFetchClient();
+  const [submitted,setSubmitted]=useState<SigningIncident>();
+  const [busy,wait]=useState(false);
+  const [failed,fail]=useState(false);
+  const current=incident ?? submitted;
+  async function request() {
+    if (!canRequest || busy || current) return;
+    wait(true);fail(false);
+    try {
+      const {data}=await post<SigningIncident>('/surf-finance/business-signing-recovery',{reference,keyId});
+      if (data.reference!==reference || data.keyId!==keyId || !/^KR-[A-F0-9]{24}$/.test(data.id) ||
+          !Number.isFinite(Date.parse(data.openedAt))) throw Error();
+      setSubmitted(data);
+    } catch {fail(true);}
+    finally {wait(false);}
+  }
+  if (!current && !canRequest) return null;
+  return <details open={!!current} style={{padding:14,background:'var(--soft)',borderRadius:10}}>
+    <summary style={{cursor:'pointer',fontWeight:600}}>Восстановление доступа к подписи</summary>
+    <div style={{display:'grid',gap:10,marginTop:10}}>
+      {current ? <>
+        <strong role="status">Обращение {current.id} зарегистрировано в Strapi</strong>
+        <p>Счёт {current.reference} · {new Date(current.openedAt).toLocaleString('ru-RU')}</p>
+        <p>Нужна независимая проверка полномочий для замены ключа. Сообщите номер ответственному за комплаенс по защищённому каналу. Автоматической рассылки нет.</p>
+      </> : <>
+        <p>Если копия не открывается, зарегистрируйте проблему в Strapi. Система свяжет обращение с этим счётом и действующим ключом.</p>
+        <button type="button" disabled={busy} onClick={request}
+          style={{padding:10,borderRadius:8,border:'1px solid var(--line)',color:'var(--link)',cursor:'pointer'}}>
+          {busy ? 'Регистрируем…' : 'Зарегистрировать проблему с подписью'}
+        </button>
+        {failed && <p role="alert">Регистрация не подтверждена. Нажмите «Проверить статус».</p>}
+      </>}
+      <small>Обращение сохраняет прежний ключ, оплату и срок проверки. Для одобрения по-прежнему нужны документ или запись об источнике средств и подпись независимого проверяющего.</small>
+    </div>
+  </details>;
+}
 
 function trx(sun:number) {
   return (sun/1_000_000).toLocaleString('ru-RU',{maximumFractionDigits:6})+' TRX';
@@ -249,6 +291,11 @@ export function BusinessReview() {
         } else await post(path,report);
         await read();
       }}/>}
+    {!busy && setup?.invoice && setup.registration?.keyId && <SigningRecovery
+      key={setup.invoice.reference+setup.registration.keyId} reference={setup.invoice.reference}
+      keyId={setup.registration.keyId} incident={setup.signingIncident}
+      canRequest={!!(reviewer && setup.checks?.enrolled && data?.state==='payer' &&
+        data.receipt?.reference===setup.invoice.reference && setup.payment?.state==='aml_pending')}/>}
     {reviewer && setup?.enrollmentOwner && !setup.proposal && !setup.checks?.enrolled &&
       <fieldset key={setup.enrollmentOwner} disabled={busy} style={{border:0,padding:0,minWidth:0}}>
         <legend style={{fontWeight:600,marginBottom:8}}>Подпись проверяющего</legend>

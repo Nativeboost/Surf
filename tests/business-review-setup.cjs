@@ -50,7 +50,8 @@ function app(row,order=false) {
   return {store:()=>({get:async({key})=>slots.get(key),set:async({key,value})=>slots.set(key,value)}),
   db:{dialect:{client:'postgres'},transaction:fn=>fn({trx:{raw:async()=>{}}}),query(name){
     if(name==='strapi::core-store')return {count:async({where})=>{
-      const key='pilot-enrollment-v1-surf-account-6';
+      const key=where.key.slice('core_surf-business-aml_'.length);
+      assert.match(key,/^(pilot-enrollment-v1-surf-account-6|signing-access-v1-live-[0-9a-f]{32})$/);
       assert.deepEqual(where,{key:'core_surf-business-aml_'+key,environment:null,tag:null});
       return slots.get(key)==null ? 0 : 1;
     }};
@@ -530,6 +531,52 @@ withPilot('only the exact staffed reservation and fresh issuer terms allow the c
   actor.roles=[];
   assert.equal((await view()).address,null);
   assert.equal(evidence.manualCleared(row),false);
+});
+
+withPilot('signing access incidents preserve the registration, receipt, deadlines and decision requirements',
+  async({make,pin,pay,observe,db,setup,review,state,actor})=>{
+  const {reference}=await make();
+  const {grant,pair}=await pin();
+  const keyId=invoices.digest(grant.spki).slice(0,16);
+  const input={reference,keyId};
+  const request=(body=input,who=reviewer)=>setup.requestSigningRecovery(db,who,body);
+  await assert.rejects(request());
+  await pay();
+  await assert.rejects(request());
+  await observe();
+  const before=JSON.stringify([state.rows,state.claim,state.events,env.SURF_BUSINESS_AML_MANDATE]);
+  for (const who of [otherAdmin,former,{...reviewer,roles:[]}]) await assert.rejects(request(input,who));
+  actor.roles=[];
+  await assert.rejects(request());
+  actor.roles=reviewer.roles;
+  for (const bad of [null,{},[],{...input,reference:'live-'+'e'.repeat(32)},
+    {...input,keyId:'bad'},{...input,password:'reject'},{...input,decision:'pass'},{...input,...prove()}])
+    await assert.rejects(request(bad));
+  const current=env.SURF_BUSINESS_AML_MANDATE;
+  env.SURF_BUSINESS_AML_MANDATE=JSON.stringify({...grant,...prove()});
+  await assert.rejects(request());
+  env.SURF_BUSINESS_AML_MANDATE=current;
+  assert.equal((await setup.reviewSetup(db,reviewer)).signingIncident,undefined);
+  const record=await request();
+  assert.match(record.id,/^KR-[0-9A-F]{24}$/);
+  assert.ok(Number.isFinite(Date.parse(record.openedAt)));
+  assert.deepEqual(Object.keys(record).sort(),['id','keyId','openedAt','reference']);
+  assert.deepEqual(await request(),record);
+  assert.deepEqual((await setup.reviewSetup(db,otherAdmin)).signingIncident,record);
+  const restored=await setup.reviewSetup(db,reviewer);
+  assert.deepEqual(restored.signingIncident,record);
+  assert.deepEqual(restored.proposal,grant);
+  assert.equal(restored.payment.state,'aml_pending');
+  assert.equal(await review.payerReview(db,'surf-account-6'),undefined);
+  assert.equal(evidence.manualCleared(state.row),false);
+  assert.equal(JSON.stringify([state.rows,state.claim,state.events,env.SURF_BUSINESS_AML_MANDATE]),before);
+  const stage=await review.businessReview(db,reviewer);
+  assert.equal(stage.state,'payer');
+  await assert.rejects(setup.createBusinessMandate(db,reviewer,prove()));
+  await assert.rejects(review.submitBusinessReview(db,reviewer,record));
+  await review.submitBusinessReview(db,reviewer,signedReport(pair,stage.scope,'hold'));
+  await assert.rejects(request());
+  assert.equal((await review.businessReview(db,reviewer)).state,'hold');
 });
 
 withPilot('returning after expiry opens one new held invoice and keeps the old address private',

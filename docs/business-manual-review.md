@@ -63,6 +63,14 @@ On another trusted device, use **Использовать резервную к�
 
 If the signing password or all encrypted copies are lost, preserve browser storage, the public registration and the paid order. Escalate to Compliance for reconciliation. The enrollment flow cannot reset the password or replace the pinned key for an existing payment. Do not request a second payment.
 
+### Recording a signing access incident
+
+For a confirmed reservation still awaiting the first decision, open **Восстановление доступа к подписи** and select **Зарегистрировать проблему с подписью**. The assigned operator can record one internal incident per receipt. Strapi verifies the active operator, existing public registration, independent mandate, reservation, transfer allocation and review window. Reload to verify the same incident number. Other authorized operators can see the reference and key label.
+
+The incident is local to Strapi. It sends no notification and grants no authority. Give the incident number to the independent Compliance officer using the approved secure channel. Keep the existing registration and original copies intact. Only the original signing process can clear this payment. An access incident does not change the review window, replace a signature or provide evidence of the source of funds.
+
+In **Источник средств**, the reviewer can link the genuine evidence file or its existing case reference. Changing either clears the source and risk confirmations and the selected decision. Review both findings again. The file stays local. A Tatum event, a TXID and an access incident number are not source records.
+
 ### Recovering a missing registration
 
 Open **Risk & Compliance** on `cms.surf.cards` as the designated admin. Check for **Оператор и проверяющий**, the current server check time, invoice reference and key identifier. The identifier is a short checksum for comparison only. The server checks the full public key and proof. If the panel cannot read the record, it must report that error. A read error cannot establish that the key is missing.

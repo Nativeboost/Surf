@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { businessKeyStatus } from './issuers/paid-key';
-import { existingBusinessOrder, heldCheckout, heldOrder, manualMode, pendingReservation, reviewableReceipt, payerReview, recordPayerReport, pilotReviewer } from './manual-aml';
+import { existingBusinessOrder, heldCheckout, heldOrder, manualMode, pendingReservation, reviewableReceipt, payerReview, recordPayerReport, pilotReviewer, reservedReviewer } from './manual-aml';
 import { admissionFacts, mandate, manualCleared, pilotReviewerId as reviewer, pilotReviewerEmailHash, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
 import { issuanceConfig, paidWebhookSecret, topUpLimits } from './paid-card-policy';
 import { receivingConfig } from './receiving-wallet';
@@ -123,6 +123,62 @@ export async function createBusinessMandate(app:Core.Strapi, actor:Actor, body:u
   });
 }
 
+// This internal incident is never read by payment, mandate or decision code.
+// One immutable record per paid reference. Never accept keys, reports, contact
+// details or free text from the browser here.
+const accessSlot=(reference:string)=>'signing-access-v1-'+reference;
+type AccessIncident={
+  id:string; reference:string; openedAt:string; actor:number; keyDigest:string; receiptDigest:string;
+};
+async function accessIncident(app:Core.Strapi,reference:string) {
+  const record=await cases(app).get({key:accessSlot(reference)}) as AccessIncident|null;
+  if (record==null) return null;
+  if (record.reference!==reference || record.actor!==reviewer || !/^KR-[0-9A-F]{24}$/.test(record.id) ||
+      typeof record.openedAt!=='string' || !Number.isFinite(Date.parse(record.openedAt)) ||
+      ![record.keyDigest,record.receiptDigest].every(value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value)))
+    throw unavailable();
+  return record;
+}
+function incidentSummary(record:AccessIncident) {
+  const {id,reference,openedAt,keyDigest}=record;
+  return {id,reference,openedAt,keyId:keyDigest.slice(0,16)};
+}
+export async function requestSigningRecovery(app:Core.Strapi, actor:Actor, body:unknown) {
+  if (!pilotReviewer(actor) || app.db.dialect.client!=='postgres') throw new errors.ForbiddenError();
+  const input=body as Record<string,unknown>;
+  if (!input || typeof input!=='object' || Array.isArray(input) ||
+      Object.keys(input).sort().join(',')!=='keyId,reference' || typeof input.reference!=='string' ||
+      !/^live-[a-f0-9]{32}$/.test(input.reference) || typeof input.keyId!=='string') throw unavailable();
+  return app.db.transaction(async ({trx})=>{
+    await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
+    const config=mandate();
+    if (!config || config.subject!==subject || config.pilot!==pilotScope ||
+        !await reservedReviewer(app,config) || await payerReview(app,subject)) throw unavailable();
+    const saved=await cases(app).get({key:slot}) as PilotGrant|null;
+    if (!saved || !await consistentSlot(app,saved)) throw unavailable();
+    const keyDigest=digest(saved.spki);
+    const row=await existingBusinessOrder(app,config);
+    if (keyDigest.slice(0,16)!==input.keyId || !row || row.reference!==input.reference ||
+        row.customerEmail!==config.email || !await reviewableReceipt(app,row)) throw unavailable();
+    const reference=String(row.reference);
+    const receiptDigest=digest(JSON.stringify([reference,row.txId,row.transferIndex,row.receivedUnits,
+      new Date(row.receivedAt).getTime(),row.address,row.treasuryAddress]));
+    const key=accessSlot(reference);
+    const count=()=>app.db.query('strapi::core-store').count({
+      where:{key:'core_surf-business-aml_'+key,environment:null,tag:null},
+    });
+    const before=await accessIncident(app,reference);
+    if (await count()!==(before ? 1 : 0)) throw unavailable();
+    const record=before ?? {id:'KR-'+randomBytes(12).toString('hex').toUpperCase(),
+      reference,openedAt:new Date().toISOString(),actor:actor.id,keyDigest,receiptDigest};
+    if (!before) await cases(app).set({key,value:record});
+    const confirmed=await accessIncident(app,reference);
+    if (!confirmed || confirmed.id!==record.id || confirmed.receiptDigest!==receiptDigest ||
+        confirmed.keyDigest!==keyDigest || await count()!==1) throw unavailable();
+    return incidentSummary(confirmed);
+  });
+}
+
 // Operators receive only public setup data. Treasury facts are restricted
 // to the assigned reviewer. No private signing material leaves the device.
 export async function reviewSetup(app: Core.Strapi, actor: Actor) {
@@ -181,7 +237,9 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
         !current.sweepTxId && manualCleared(current) && await heldOrder(app,current))
       funding={trxFundingAddress:current.address};
   }
-  const overview={checks,...funding,...invoice,...(reserved || combined || proposal ? {registration} : {}),
+  const incident=reserved && order ? await accessIncident(app,reserved.reference).catch(()=>null) : null;
+  const overview={checks,...funding,...invoice,...(incident ? {signingIncident:incidentSummary(incident)} : {}),
+    ...(reserved || combined || proposal ? {registration} : {}),
     ...(proposal ? {proposal} : {})};
   if (proposal && !config && (order || await payerReview(app,subject)))
     return {...overview,awaitingBinding:true};
