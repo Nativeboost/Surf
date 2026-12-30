@@ -45,6 +45,14 @@ A negative match means the address was absent from Tatum's lists. The [coverage 
 4. The operator retrieves **mandate.json** from the same panel, verifies it with the reviewer and installs it separately in the Worker binding. The first signed decision occupies the same write-once slot used for offline decisions. Settlement requires the independent pin. The server rechecks the approval against the pinned key, owner, current treasury and time window. A hold, expired decision or mismatch keeps funds on hold. Never request a second decision to replace a hold.
 5. With the pinned reviewer, an unsigned reserved invoice waits for a real receipt. After finality, sign the payer review and then the exact transfer review with the same key. For each stage, select the three evidence files and the decision, and sign locally. The encrypted backup can be imported on the reviewer's device. The evidence files stay local. Older pre-authorized orders keep their original signature and timing requirements.
 
+### Recovering a missing registration
+
+Open **Risk & Compliance** on `cms.surf.cards` in both roles. Compare the current server check time, invoice reference and key identifier. The identifier is a short checksum for comparison only. The server checks the full public key and proof. If the panel cannot read the record, it must report that error. A read error cannot establish that the key is missing.
+
+If the production database confirms there is no registration, the designated reviewer can choose **Восстановить мандат**, select the original public `mandate.json` locally and choose **Подтвердить восстановление**. The browser verifies the account, pilot, reviewer and signature before submitting only the public key and proof to the existing reviewer endpoint. It reads the record back before confirming success. The operator can then load it from the same panel. Keep the encrypted private backup and password on the reviewer's device. Never send them in chat. A different key, duplicate records or a conflicting binding require investigation.
+
+Recovery does not start the timer, approve a payment or replace either signed review. After binding, check the replacement address resources and quote before inviting payment.
+
 ### Returning after the payment window
 
 Wait for the scheduler to finish the 15-minute settlement grace period. For the operator-reserved 5 USDT pilot with a bound key and no signed decisions, the buyer can request a fresh invoice after the server confirms expiry. The original operator can also prepare the replacement in advance using **Подготовить новый счёт без запуска таймера**. This reserves a new reference and address without starting the timer. Opening an old link must never show the expired QR.

@@ -1,7 +1,8 @@
 import {ReviewerEnrollment,saveMandate} from './ReviewerEnrollment';
 import {InlineBusinessReview} from './InlineBusinessReview';
 import {verifyProof} from './reviewerKey';
-import {useEffect,useState} from 'react';
+import {verifyMandate} from './reviewerMandate';
+import {useEffect,useRef,useState} from 'react';
 import {useFetchClient} from '@strapi/strapi/admin';
 
 const labels = {
@@ -31,6 +32,7 @@ type Setup = {
   checks:Record<keyof typeof checkLabels,boolean>|null;
   signer?:string; enrollmentOwner?:string;
   proposal?:{pilot:string;owner:string;reviewer:number;spki:string;proof:string};
+  registration?:{checkedAt:string;role:'operator'|'reviewer';keyId:string|null};
   conflict?:boolean; awaitingBinding?:boolean;
   canReserve?:boolean; canOpen?:boolean; canRenew?:boolean; quoteReady?:boolean; waitingForReceipt?:boolean;
   payment?:{state:string;expiresAt:string;qrReady:boolean};
@@ -62,12 +64,16 @@ export function BusinessReview() {
   const [error,fail] = useState(false);
   const [copyMessage,setCopyMessage] = useState('');
   const [unconfirmed,setUnconfirmed] = useState(false);
+  const reading=useRef(false);
+  const enrolling=useRef(false);
+  const [enrollmentBusy,setEnrollmentBusy]=useState(false);
   const canReserve = setup?.canReserve===true && !setup.invoice && !setup.conflict;
   async function read(file?:File, reserve=false, open=false, renew=false) {
-    if (busy || (reserve && (!canReserve || file)) ||
+    if (reading.current || enrolling.current || (reserve && (!canReserve || file)) ||
         (renew && (!setup?.canRenew || !reserved(setup.invoice) || file || reserve || open)) ||
         (open && (!setup?.canOpen || !reserved(setup.invoice) || file || reserve))) return;
     if (open && !window.confirm('Открыть оплату 5 USDT для surf-account-6 на 30 минут? Списание и выпуск не выполняются.')) return;
+    reading.current=true;
     wait(true); fail(false);
     setUnconfirmed(false);
     setCopyMessage('');
@@ -88,21 +94,29 @@ export function BusinessReview() {
         await post('/surf-finance/business-invoice',{slug:'apple-google-pay',quantity:1,quotedCents:500,
           ...(renew ? {renew:setup?.invoice?.reference} : open ? {reference:setup?.invoice?.reference} : {})}).catch(()=>null);
       }
-      const current = await get<Setup>(path+'-setup').catch(()=>null);
-      setSetup(current?.data?.checks ? current.data : undefined);
+      const current = await get<Setup>(path+'-setup');
+      if (!current?.data?.checks) throw Error();
+      const {proposal,registration}=current.data;
+      if (proposal) await verifyMandate(proposal,proposal.owner);
+      if ((current.data.awaitingBinding && !proposal) ||
+          (registration && (!!registration.keyId!==!!proposal ||
+            !Number.isFinite(Date.parse(registration.checkedAt))))) throw Error();
+      setSetup(current.data);
       if (open) setUnconfirmed(!current?.data?.payment);
       if (renew) setUnconfirmed(!reserved(current?.data?.invoice) ||
         current?.data?.invoice?.reference===setup?.invoice?.reference);
       if (reserve) setUnconfirmed(!current?.data?.checks || !reserved(current.data.invoice));
       // Only the assigned reviewer may read payer and transfer facts.
-      if (current?.data?.conflict || (current?.data?.checks?.enrolled && !current.data.signer)) {
+      if (current.data.conflict || current.data.awaitingBinding ||
+          (current.data.checks.enrolled && !current.data.signer)) {
         set(undefined);
         return;
       }
       const response = await get<Review>(path);
       if (!Object.hasOwn(labels,response.data.state)) throw Error();
       set(response.data);
-    } catch {set(undefined);fail(true);} finally {wait(false);}
+    } catch {setSetup(undefined);set(undefined);fail(true);}
+    finally {reading.current=false;wait(false);}
   }
   useEffect(()=>{void read();},[]);
   const intake = setup?.enrollmentOwner && setup.intake && data?.state==='unassigned'
@@ -110,6 +124,20 @@ export function BusinessReview() {
   const currentCase = intake || (setup?.device && data?.facts && data.scope &&
     (data.state==='payer' || data.state==='transfer')
     ? {...setup.device,scope:data.scope,facts:data.facts} : null);
+  useEffect(()=>{
+    // Revalidate an idle registration when a tab returns, without unmounting
+    // an assessment, interrupting a file picker or replaying any operation.
+    if (busy || enrollmentBusy || currentCase || setup?.checks?.enrolled) return;
+    function resume() {
+      if (document.visibilityState==='visible') void read();
+    }
+    window.addEventListener('pageshow',resume);
+    document.addEventListener('visibilitychange',resume);
+    return ()=>{
+      window.removeEventListener('pageshow',resume);
+      document.removeEventListener('visibilitychange',resume);
+    };
+  },[busy,enrollmentBusy,setup,data]);
   return <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,
     display:'grid',gap:14,marginBottom:20,overflowWrap:'anywhere'}}>
     <h2>Business · 5 USDT · Ручная проверка</h2>
@@ -152,10 +180,19 @@ export function BusinessReview() {
       <p>Расчёты и выпуск требуют проверки плательщика и поступившего перевода.</p>
     </div>}
     {unconfirmed && <p role="alert">Сервер не подтвердил выставление счёта. Обновите статус Business.</p>}
-    <button type="button"  disabled={busy} onClick={()=>read()}
+    <button type="button" disabled={busy || enrollmentBusy} onClick={()=>read()}
       style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
       {busy ? 'Проверяем…' : 'Проверить статус'}
     </button>
+    {!busy && setup?.registration && <>
+      <small>{location.hostname} · {setup.registration.role==='operator' ? 'Оператор' : 'Проверяющий'} · Проверено сервером{' '}
+        <time dateTime={setup.registration.checkedAt}>{new Date(setup.registration.checkedAt).toLocaleString('ru-RU')}</time>
+      </small>
+      {setup.registration.keyId ? <p>Метка ключа · <code>{setup.registration.keyId}</code></p> :
+        !setup.checks?.enrolled && <p role="status">В базе нет мандата для surf-account-6.{' '}
+          {setup.registration.role==='operator' ? 'Восстановление доступно в профиле проверяющего support@surf.cards.' :
+            setup.enrollmentOwner ? 'Если ключ уже создан, выберите «Восстановить мандат».' : 'Проверьте статус заказа.'}</p>}
+    </>}
     {setup?.checks && <details open={!setup.checks.enrolled}>
       <summary>Условия проверки Business</summary>
       <ul style={{listStyle:'none',padding:0,marginTop:12}}>
@@ -179,13 +216,17 @@ export function BusinessReview() {
         } else await post(path,report);
         await read();
       }}/>}
-    {setup?.awaitingBinding && <p role="status">Мандат сохранён. Оператору нужно привязать тот же публичный ключ к серверу. До привязки выпуск закрыт.</p>}
     {setup?.enrollmentOwner && !setup.proposal && <details open={!!setup.invoice}>
       <summary>Зарегистрировать ключ проверяющего до оплаты</summary>
-      <ReviewerEnrollment owner={setup.enrollmentOwner} onEnrolled={()=>{void read();}} />
+      <fieldset disabled={busy} style={{border:0,padding:0,minWidth:0}}>
+        <ReviewerEnrollment owner={setup.enrollmentOwner} onBusyChange={active=>{
+          enrolling.current=active;
+          setEnrollmentBusy(active);
+        }} onEnrolled={()=>{void read();}} />
+      </fieldset>
     </details>}
-    {setup?.proposal && <div style={{display:'grid',gap:10}}>
-      <strong>{setup.checks?.enrolled ? 'Мандат проверен сервером' : 'Мандат создан. Ожидается привязка к серверу.'}</strong>
+    {!busy && setup?.proposal && <div style={{display:'grid',gap:10}}>
+      <strong role="status">{setup.checks?.enrolled ? 'Мандат проверен сервером' : 'Мандат сохранён в Strapi. Ожидается привязка в Cloudflare.'}</strong>
       <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
         <button type="button" onClick={()=>saveMandate(setup.proposal)}>Скачать mandate.json</button>
         <button type="button" onClick={async()=>{
@@ -206,9 +247,9 @@ export function BusinessReview() {
       Закрытый ключ, пароль и материалы проверки должны остаться у вас.</p>
     </details>}
     {setup?.checks?.assigned && !setup.invoice && !setup.signer && !setup.conflict && !setup.enrollmentOwner && !setup.proposal && !setup.waitingForReceipt && !setup.payment && <p>Проверяющий может зарегистрировать свой ключ в Business.</p>}
-    <div role="status">{error ? (setup?.checks?.enrolled && !setup.signer ? 'Данные проверки доступны назначенному проверяющему.' :
-      'Не удалось подтвердить статус. Проверьте права и обновите данные.') :
-      data && data.state==='unassigned' && (setup?.enrollmentOwner || setup?.proposal) ? null : data && labels[data.state]}</div>
+    <div role="status">{error ? 'Не удалось получить актуальный статус. Нажмите «Проверить статус».' :
+      busy || (data?.state==='unassigned' && (setup?.registration || setup?.enrollmentOwner || setup?.proposal)) ? null :
+        data && labels[data.state]}</div>
     {(intake || data?.state==='payer') && <p>Решение действует до 24 часов. Подпишите проверку перевода в течение 24 часов после его получения.</p>}
     {data?.facts && data.scope && <details open={!currentCase}>
       <summary>Импортировать заключение, подписанное автономно</summary>

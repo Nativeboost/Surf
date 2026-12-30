@@ -39,6 +39,11 @@ function app(row,order=false) {
   const slots=new Map();
   return {store:()=>({get:async({key})=>slots.get(key),set:async({key,value})=>slots.set(key,value)}),
   db:{dialect:{client:'postgres'},transaction:fn=>fn({trx:{raw:async()=>{}}}),query(name){
+    if(name==='strapi::core-store')return {count:async({where})=>{
+      const key='pilot-enrollment-v1-surf-account-6';
+      assert.deepEqual(where,{key:'core_surf-business-aml_'+key,environment:null,tag:null});
+      return slots.get(key)==null ? 0 : 1;
+    }};
     if(name==='api::live-deposit.live-deposit')return {findOne:async()=>order};
     if(name==='api::flex-pilot-card.flex-pilot-card')return {count:async()=>0};
     assert.equal(name,'admin::user');
@@ -151,6 +156,29 @@ test('only the dedicated reviewer can propose a key. Registration is not payment
   await assert.rejects(createBusinessMandate(app(reviewer),reviewer,key));
   delete env.SURF_BUSINESS_AML_MANDATE;
 });
+test('an unconfirmed, unreadable or duplicate enrollment cannot be announced or overwritten',async()=>{
+  const db=app(reviewer);
+  const query=db.db.query;
+  const store=db.store;
+  db.store=()=>({...store(),set:async()=>{}});
+  await assert.rejects(createBusinessMandate(db,reviewer,prove()));
+  db.store=store;
+  db.db.query=name=>name==='strapi::core-store' ? {count:async()=>1} : query(name);
+  assert.equal((await reviewSetup(db,admin)).conflict,true);
+  await assert.rejects(createBusinessMandate(db,reviewer,prove()));
+  db.db.query=query;
+  const proof=prove();
+  await createBusinessMandate(db,reviewer,proof);
+  db.db.query=name=>name==='strapi::core-store' ? {count:async()=>2} : query(name);
+  for(const actor of [reviewer,admin]){
+    const status=await reviewSetup(db,actor);
+    assert.equal(status.conflict,true);
+    assert.equal(status.proposal,undefined);
+    assert.equal(status.checks.enrolled,false);
+  }
+  await assert.rejects(createBusinessMandate(db,reviewer,proof));
+});
+
 test('policy and pilot scopes are explicit, distinct, and reject mixed data',()=>{
   const {spki,proof}=prove();
   const pilot={owner,reviewer:2,spki,proof,pilot:evidence.pilotScope};
@@ -652,7 +680,20 @@ withPilot('a pre-bound reviewer can handle a renewed Business receipt only after
   const previous=await expire();
   const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'});
   assert.equal((await setup.reviewSetup(db,reviewer)).enrollmentOwner,owner);
+  assert.equal((await setup.reviewSetup(db,admin)).registration.keyId,null);
   const grant=await setup.createBusinessMandate(db,reviewer,prove(pair));
+  const keyId=createHash('sha256').update(grant.spki).digest('hex').slice(0,16);
+  for(const [who,role] of [[admin,'operator'],[reviewer,'reviewer']]){
+    const status=await setup.reviewSetup(db,who);
+    assert.equal(status.registration.role,role);
+    assert.ok(Number.isFinite(Date.parse(status.registration.checkedAt)));
+    assert.equal(status.registration.keyId,keyId);
+    assert.equal(status.invoice.reference,previous.reference);
+    assert.deepEqual(status.proposal,grant);
+    assert.equal(status.awaitingBinding,true);
+    assert.equal(status.checks.enrolled,false);
+    assert.equal(status.canRenew,undefined);
+  }
   const quote=()=>deposit.businessPilotPrice(db,buyer);
   assert.equal(await quote(),null);
   await assert.rejects(pay());

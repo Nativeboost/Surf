@@ -19,6 +19,15 @@ const slot = 'pilot-enrollment-v1-' + subject;
 const cases = (app:Core.Strapi) => app.store({type:'core',name:'surf-business-aml'});
 const unavailable = () => new errors.ValidationError('Нельзя изменить мандат. Обновите статус Business.');
 
+// Strapi's scoped get() uses findOne and can return null for an unrecognised
+// record type. Do not mistake an undecodable or duplicate row for a free slot.
+async function consistentSlot(app:Core.Strapi, grant:PilotGrant|null|undefined) {
+  const count = await app.db.query('strapi::core-store').count({
+    where:{key:'core_surf-business-aml_'+slot,environment:null,tag:null},
+  });
+  return count === (grant == null ? 0 : 1);
+}
+
 async function enrollment(app: Core.Strapi) {
   const current = await app.db.query('admin::user').findOne({
     where:{id:reviewer,isActive:true,blocked:false},select:['id','email'],
@@ -97,7 +106,8 @@ export async function createBusinessMandate(app:Core.Strapi, actor:Actor, body:u
     if (!candidate || candidate.pilot!==pilotScope) throw unavailable();
     const store = cases(app);
     const saved = await store.get({key:slot}) as PilotGrant|null;
-    if (saved!=null && (saved.spki!==spki || readMandate(saved)?.pilot!==pilotScope)) throw unavailable();
+    if (!await consistentSlot(app,saved) ||
+        (saved!=null && (saved.spki!==spki || readMandate(saved)?.pilot!==pilotScope))) throw unavailable();
     if (fields==='proof,report,spki') {
       // The combined enrollment path is only for a first-time signature.
       // Do not record a new decision if a previously bound key goes offline.
@@ -105,8 +115,12 @@ export async function createBusinessMandate(app:Core.Strapi, actor:Actor, body:u
       if (!report || typeof report!=='object' || Array.isArray(report)) throw unavailable();
       await recordPayerReport(app,candidate,report as Report);
     }
-    if (saved==null) await store.set({key:slot,value:proposal});
-    return saved ?? proposal;
+    if (saved) return saved;
+    await store.set({key:slot,value:proposal});
+    const confirmed = await store.get({key:slot}) as PilotGrant|null;
+    if (!confirmed || confirmed.spki!==spki || confirmed.proof!==proof ||
+        readMandate(confirmed)?.pilot!==pilotScope || !await consistentSlot(app,confirmed)) throw unavailable();
+    return confirmed;
   });
 }
 
@@ -129,7 +143,7 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   if (!assigned || !pinned || !checks.manual) return {checks};
   const saved = await cases(app).get({key:slot}) as PilotGrant|null;
   const proposal = saved && readMandate(saved)?.pilot===pilotScope ? saved : undefined;
-  const invalid = (saved!=null && !proposal) ||
+  const invalid = !await consistentSlot(app,saved) || (saved!=null && !proposal) ||
     (process.env.SURF_BUSINESS_AML_MANDATE!==undefined && !checks.enrolled) ||
     (proposal && config && (config.pilot!==pilotScope ||
       config.key.export({type:'spki',format:'der'}).toString('base64')!==proposal.spki));
@@ -142,6 +156,12 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   if (order && (order.reference!==reserved?.reference || order.customerRef!==subject ||
       order.customerEmail!==buyer.email)) return {checks,conflict:true};
   const invoice = reserved ? {invoice:invoiceSummary(reserved),
+    registration:{
+      checkedAt:new Date().toISOString(),
+      role:operator ? 'operator' : 'reviewer',
+      // A display-only identifier. Decisions and bindings always use the full key.
+      keyId:proposal ? digest(proposal.spki).slice(0,16) : null,
+    },
     ...(operator ? {issuerTopUpBps:reserved.issuerTopUpBps,
       ...(reserved.operator===actor.id && (!order || ['allocating','awaiting','received'].includes(order.paymentState))
         ? {collection:await businessCollectionStatus(app)} : {})} : {})} : {};
