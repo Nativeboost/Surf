@@ -161,7 +161,7 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   };
   const invoice = reserved ? {invoice:invoiceSummary(reserved),issuerTopUpBps:reserved.issuerTopUpBps,
     ...(combined && (!order || ['allocating','awaiting','received'].includes(order.paymentState))
-      ? {collection:await businessCollectionStatus(app)} : {})} : {};
+      ? await businessCollectionStatus(app) : {})} : {};
   if (reserved && order) {
     const current=await liveInvoice(app,buyer,reserved.reference);
     const qrReady=!!current && current.state==='awaiting' && !!current.address && !!current.qr &&
