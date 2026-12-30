@@ -104,6 +104,7 @@ test('automatic reports sign the reviewed bytes and only their digests leave the
   const scope=digest('isolated case');
   const generatedAt=Date.now();
   const receipt={reference:'live-'+'b'.repeat(32),address:'T'+'a'.repeat(33),txId:digest('tx'),index:1,
+    screeningEventId:'e'.repeat(32),transferKey:'tron-mainnet:'+digest('tx')+':1',
     sender:'41'+'b'.repeat(40),receivedAt:generatedAt-90000,units:'5000000',tatumSender:'not_listed',screenedAt:generatedAt-1000};
   const facts={stage:'payer',units:receipt.units,contract:'test-contract',reviewer:1};
   const docs=buildReports({facts,reference:receipt.reference,scope,receipt,generatedAt},

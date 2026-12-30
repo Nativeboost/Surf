@@ -1,17 +1,53 @@
-import {reviewStatements, type Findings, type ReviewReceipt, type buildReports} from './reviewReports';
+import {reviewStatements, type Findings, type ReviewReceipt, type buildReports, type EvidenceKey} from './reviewReports';
 
 const field={display:'block',width:'100%',marginTop:6};
 type Props={
   receipt:ReviewReceipt; transfer:boolean; docs:ReturnType<typeof buildReports>;
   findings:Findings; update:(next:Findings)=>void; busy:boolean;
+  linkEvidence:(key:EvidenceKey,input:File|string)=>void;
 };
-export function ReviewDocuments({receipt:r,transfer,docs,findings:v,update,busy}:Props) {
+export function ReviewDocuments({receipt:r,transfer,docs,findings:v,update,busy,linkEvidence}:Props) {
   const labels=reviewStatements(transfer);
-  function evidence(key:'sanctionsRef'|'sourceRef',label:string) {
-    return <label>{label}
-      <input type="text" value={v[key]} autoComplete="off" maxLength={160} style={field}
-        onChange={e=>update({...v,[key]:e.target.value,[key==='sanctionsRef'?'sanctionsChecked':'sourceChecked']:false})}/>
-    </label>;
+  function evidence(key:EvidenceKey) {
+    const screening=key==='sanctionsRef';
+    const signed=r.payerReports?.[screening?'sanctions':'source'];
+    const label=screening?'санкционной проверки':'источника средств';
+    const linked=/^SHA-256:[a-f0-9]{64}$/.test(v[key]);
+    return <>
+      <div style={{background:'var(--soft)',padding:12,borderRadius:8}}>
+        <strong>{screening?'Запись Surf о проверке адреса в Tatum':'Запись Surf о поступлении TRON'}</strong>
+        <p style={{fontFamily:'monospace'}}>{screening?r.screeningEventId:r.transferKey}</p>
+        {signed && <p>Подписанный отчёт по плательщику · SHA-256 {signed}</p>}
+      </div>
+      <p>{screening ? transfer ?
+        'Сверьте отчёт о санкционной проверке участников этого перевода.' :
+        'Сверьте датированный отчёт о проверке плательщика по санкционным спискам.' :
+        transfer ? 'Сверьте подтверждение отправки с кошелька плательщика с этой транзакцией.' :
+        'Сверьте досье плательщика с документами о происхождении денег, например с именной выпиской и историей операций.'}</p>
+      {linked ? <>
+        <p>Отпечаток документа · {v[key]}</p>
+        <button type="button" onClick={()=>linkEvidence(key,'')}>Убрать привязку</button>
+      </> : <>
+        <label style={{position:'relative',display:'inline-block',border:'1px solid var(--line)',borderRadius:8,
+          padding:10,textAlign:'center',color:'var(--link)',cursor:'pointer'}}>
+          Выбрать документ из досье
+          <input type="file" aria-label={'Документ для проверки '+(screening?'санкционных рисков':'источника средств')}
+            style={{position:'absolute',inset:0,width:'100%',height:'100%',opacity:0,cursor:'pointer'}}
+            onChange={e=>{
+              const file=e.target.files?.[0];
+              e.target.value='';
+              if (file) linkEvidence(key,file);
+            }}/>
+        </label>
+        <details>
+          <summary style={{cursor:'pointer',color:'var(--link)'}}>Уже есть номер записи в досье</summary>
+          <label>Номер записи для {label} без персональных данных
+            <input type="text" value={v[key]} autoComplete="off" maxLength={160} style={field}
+              onChange={e=>linkEvidence(key,e.target.value)}/>
+          </label>
+        </details>
+      </>}
+    </>;
   }
   function check(key:'sanctionsChecked'|'sourceChecked'|'riskChecked',label:string) {
     return <label style={{display:'flex',gap:10,alignItems:'flex-start',lineHeight:1.45}}>
@@ -32,14 +68,14 @@ export function ReviewDocuments({receipt:r,transfer,docs,findings:v,update,busy}
       <p>Результат записан {new Date(r.screenedAt).toLocaleString('ru-RU')}. Транзакция и личность требуют отдельной проверки.</p>
       <small>Подписать оба решения до {new Date(r.receivedAt+86_400_000).toLocaleString('ru-RU')} по местному времени.</small>
     </div>
-    <p>Документы собраны автоматически. Сверьте сведения с защищённым досье. Укажите номера записей без персональных данных. Собственный платёж одобрять нельзя.</p>
+    <p>Записи Surf уже добавлены. Для каждой проверки выберите документ из защищённого досье. Браузер рассчитает его отпечаток без загрузки на сервер. Собственный платёж одобрять нельзя.</p>
     {docs.map(({title,text},i)=><div className="sf-card" key={title} style={{display:'grid',gap:12,padding:14,minWidth:0}}>
       <strong>{i+1}. {title}</strong>
       {i===0 ? <>
-        {evidence('sanctionsRef','Номер записи о санкционной проверке')}
+        {evidence('sanctionsRef')}
         {check('sanctionsChecked',labels.sanctions)}
       </> : i===1 ? <>
-        {evidence('sourceRef',transfer ? 'Номер подтверждения перевода в досье' : 'Номер записи о личности и происхождении средств')}
+        {evidence('sourceRef')}
         {check('sourceChecked',labels.source)}
       </> : <>
         {check('riskChecked',labels.risk)}

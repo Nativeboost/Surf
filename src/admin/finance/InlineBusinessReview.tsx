@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {ReviewDocuments} from './ReviewDocuments';
-import {initialFindings,buildReports,matchesReceipt,readyToSign,reportFiles,type ReviewReceipt} from './reviewReports';
+import {initialFindings,buildReports,matchesReceipt,readyToSign,reportFiles,evidenceSession,
+  evidenceFingerprint,type EvidenceKey,type ReviewReceipt} from './reviewReports';
 import {signOnDevice} from './reviewerDevice';
 import {pilot,reviewerId} from './reviewerKey';
 
@@ -70,11 +71,14 @@ function ReviewStage(props:Props & {text:string}) {
   const source=useRef<HTMLInputElement>(null);
   const assessment=useRef<HTMLInputElement>(null);
   const [decision,choose]=useState<''|'pass'|'hold'>('');
-  const [findings,update]=useState(initialFindings);
   const [generatedAt]=useState(()=>Date.now());
   const reserved=props.receipt!==undefined;
   const packet=props.receipt && props.reference ?
     {receipt:props.receipt,reference:props.reference,scope,facts,generatedAt} : null;
+  const [session]=useState(()=>packet ? evidenceSession(packet,spki,generatedAt) : null);
+  const [findings,update]=useState(()=>({...initialFindings,
+    sanctionsRef:session?.read('sanctionsRef')||'',sourceRef:session?.read('sourceRef')||''}));
+  const [reading,setReading]=useState(false);
   const [verified,verify]=useState<boolean>();
   const [busy,wait]=useState(false);
   const [message,notify]=useState('');
@@ -91,7 +95,8 @@ function ReviewStage(props:Props & {text:string}) {
 
   const now=Date.now();
   const automatic=packet && matchesReceipt(packet,now) ? packet : null;
-  const confirmed=readyToSign(findings,decision);
+  const confirmed=readyToSign(findings,decision,automatic?.receipt);
+  const canApprove=readyToSign(findings,'pass',automatic?.receipt);
   const docs=automatic ? buildReports(automatic,findings,confirmed?decision:'',now) : null;
   // A missing event cannot become a pass, but the original document
   // workflow must still allow the reviewer to record a signed hold.
@@ -100,8 +105,25 @@ function ReviewStage(props:Props & {text:string}) {
   const effect=decision==='hold' ? (transfer ? 'Остановить обработку перевода и выпуск карты' : 'Остановить обработку счёта') :
     transfer ? 'Разрешить расчёты и выпуск карты после остальных проверок' :
       'Подтвердить плательщика. Перевод потребуется проверить отдельно';
+  async function linkEvidence(key:EvidenceKey,input:File|string) {
+    if (!automatic || busy || reading) return;
+    const changed={...findings,[key]:'',[key==='sanctionsRef'?'sanctionsChecked':'sourceChecked']:false,riskChecked:false};
+    session?.save(key,'');
+    choose(''); notify('');
+    if (typeof input==='string') return update({...changed,[key]:input});
+    update(changed);
+    setReading(true);
+    try {
+      const value=await evidenceFingerprint(input);
+      if (!mounted.current || !matchesReceipt(automatic,Date.now())) return;
+      session?.save(key,value);
+      update({...changed,[key]:value});
+    } catch {
+      if (mounted.current) notify('Не удалось прочитать документ. Выберите исходный файл до 50 МБ.');
+    } finally {if (mounted.current) setReading(false);}
+  }
   async function sign() {
-    if (busy || !verified || !decision || !ready) return;
+    if (busy || reading || !verified || !decision || !ready) return;
     const fresh=()=>canonical(props)===text && (!reserved || (holdOnly && decision==='hold') || (!!automatic && matchesReceipt(automatic,Date.now())));
     let files:[File,File,File];
     if (docs) files=reportFiles(docs);
@@ -142,6 +164,8 @@ function ReviewStage(props:Props & {text:string}) {
       }
       sent=true;
       await submit({spki:signed.spki,proof,report});
+      session?.save('sanctionsRef','');
+      session?.save('sourceRef','');
       for (const ref of [sanctions,source,assessment]) if (ref.current) ref.current.value='';
       choose('');
       notify('Решение отправлено. Проверьте статус в Strapi.');
@@ -173,7 +197,8 @@ function ReviewStage(props:Props & {text:string}) {
       <p role="alert">Не удалось сверить платёж и результат Tatum или срок проверки истёк. Нажмите «Проверить статус». При повторной ошибке передайте дело ответственному за AML.</p>}
     {(!reserved || docs || holdOnly) && <>
     {automatic && docs ? <ReviewDocuments receipt={automatic.receipt} transfer={transfer} docs={docs}
-      findings={findings} update={next=>{update(next);if(decision==='pass')choose('');notify('');}} busy={busy}/> : <>
+      findings={findings} linkEvidence={linkEvidence} busy={busy || reading}
+      update={next=>{update(next);if(decision==='pass')choose('');notify('');}}/> : <>
     {holdOnly && <strong>Доступна только приостановка с документами из досье.</strong>}
     <p>{transfer ? 'Сверьте отправителя с плательщиком и оцените именно этот перевод.' :
       'Проверьте личность плательщика и происхождение средств.'} Сохраните три документа у себя. В Strapi поступят только их отпечатки, подписанное решение и подтверждение ключа.</p>
@@ -182,16 +207,16 @@ function ReviewStage(props:Props & {text:string}) {
     <label>Оценка рисков и решение по этому этапу<input ref={assessment} type="file" required disabled={busy} style={field}/></label>
     </>}
     <label>Решение
-      <select value={decision} disabled={busy} style={field} required onChange={e=>{
+      <select value={decision} disabled={busy || reading} style={field} required onChange={e=>{
         const value=e.target.value;
         choose(value==='pass'||value==='hold' ? value : '');
       }}>
         <option value="">Выберите решение</option>
         <option value="hold">Приостановить</option>
-        <option value="pass" disabled={holdOnly || (reserved && !readyToSign(findings,'pass'))}>Одобрить</option>
+        <option value="pass" disabled={holdOnly || (reserved && !canApprove)}>Одобрить</option>
       </select>
     </label>
-    {automatic && !readyToSign(findings,'pass') && <small>Для одобрения подтвердите проверки, укажите обе записи и обоснование. При нехватке сведений можно приостановить обработку с указанием причины.</small>}
+    {automatic && !canApprove && <small>Для одобрения нужны два разных подтверждения из досье, все отметки и обоснование. При нехватке сведений можно приостановить обработку с указанием причины.</small>}
     {decision && <p>{effect}.</p>}
     {spki ? <details><summary>На другом устройстве или после очистки браузера</summary>
       <label>Зашифрованная копия reviewer-private.json
@@ -204,9 +229,9 @@ function ReviewStage(props:Props & {text:string}) {
     {!spki && <label>Повторите пароль ключа
       <input ref={repeat} type="password" required minLength={16} autoComplete="off" disabled={busy} style={field}/>
     </label>}
-    <button type="button" disabled={busy || !ready} onClick={sign}
+    <button type="button" disabled={busy || reading || !ready} onClick={sign}
       style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
-      {busy ? 'Проверяем подпись…' : 'Подписать и отправить решение'}
+      {reading ? 'Читаем документ…' : busy ? 'Проверяем подпись…' : 'Подписать и отправить решение'}
     </button>
     <p role="status">{message}</p>
     </>}
