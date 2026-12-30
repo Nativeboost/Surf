@@ -6,7 +6,7 @@ import {useEffect,useRef,useState} from 'react';
 import {useFetchClient} from '@strapi/strapi/admin';
 
 const labels = {
-  unassigned:'Сервер пока не подтвердил мандат проверяющего.',
+  unassigned:'Ожидаем подключения проверяющего.',
   wallet_unavailable:'Сервер не подтвердил кошелёк для приёма USDT.',
   payer:'Проверьте личность плательщика, санкционные риски и происхождение средств.',
   payer_verified:'Заключение по плательщику принято. Покупатель сможет открыть оплату после подтверждения котировки.',
@@ -26,7 +26,7 @@ const checkLabels = {
   issue:'Выпуск разрешён, лимиты заданы',
   hook:'Секрет вебхука подключён',
   limits:'Лимиты пополнений заданы',
-  enrolled:'Мандат привязан к проверяющему и аккаунту',
+  enrolled:'Подпись проверяющего настроена',
 };
 type Setup = {
   checks:Record<keyof typeof checkLabels,boolean>|null;
@@ -166,14 +166,12 @@ export function BusinessReview() {
         low:'TRX меньше лимита комиссии. Проверьте делегированные ресурсы или запас TRX до оплаты.',
         unknown:'Не удалось подтвердить запас TRX на адресе счёта. Проверьте его до оплаты.',
       }[setup.collection]}</p>}
-      {!setup.checks?.enrolled && !setup.payment &&
-        <p>Оплата закрыта до привязки мандата support@surf.cards. Подписание решений выполняется отдельно.</p>}
       {setup.quoteReady && <p>Котировка 5 USDT доступна. Окно оплаты длится 30 минут.</p>}
       {setup.canOpen && <button type="button" disabled={busy} onClick={()=>read(undefined,false,true)}
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
         Открыть оплату на 30 минут
       </button>}
-      {setup.payment && <p>Статус счёта · {setup.payment.state}</p>}
+      {setup.payment && <p>{setup.payment.state==='expired' ? 'Срок счёта истёк. Не отправляйте деньги на старый адрес.' : 'Статус счёта · '+setup.payment.state}</p>}
       {setup.payment?.qrReady && <p>Адрес и QR проверены. Оплата до {new Date(setup.payment.expiresAt).toISOString()} ·{' '}
         <a href={'https://surf.cards/dashboard/cards?invoice='+setup.invoice.reference} target="_blank" rel="noreferrer">Страница оплаты</a></p>}
       {setup.waitingForReceipt && <p>Нет подтверждённого поступления, доступного для проверки.</p>}
@@ -189,11 +187,12 @@ export function BusinessReview() {
         <time dateTime={setup.registration.checkedAt}>{new Date(setup.registration.checkedAt).toLocaleString('ru-RU')}</time>
       </small>
       {setup.registration.keyId ? <p>Метка ключа · <code>{setup.registration.keyId}</code></p> :
-        !setup.checks?.enrolled && <p role="status">В базе нет мандата для surf-account-6.{' '}
-          {setup.registration.role==='operator' ? 'Восстановление доступно в профиле проверяющего support@surf.cards.' :
-            setup.enrollmentOwner ? 'Если ключ уже создан, выберите «Восстановить мандат».' : 'Проверьте статус заказа.'}</p>}
+        !setup.checks?.enrolled && setup.registration.role==='operator' && <p role="status">
+          Вы вошли как оператор. Чтобы открыть оплату, проверяющему нужно один раз войти в Strapi
+          под support@surf.cards в отдельном профиле браузера и нажать «Подключить устройство» в Risk &amp; Compliance.
+        </p>}
     </>}
-    {setup?.checks && <details open={!setup.checks.enrolled}>
+    {setup?.checks && <details>
       <summary>Условия проверки Business</summary>
       <ul style={{listStyle:'none',padding:0,marginTop:12}}>
         {(Object.keys(checkLabels) as (keyof typeof checkLabels)[]).map(k=>
@@ -216,8 +215,8 @@ export function BusinessReview() {
         } else await post(path,report);
         await read();
       }}/>}
-    {setup?.enrollmentOwner && !setup.proposal && <details open={!!setup.invoice}>
-      <summary>Зарегистрировать ключ проверяющего до оплаты</summary>
+    {setup?.enrollmentOwner && !setup.proposal && setup.registration?.role!=='operator' && <details open={!!setup.invoice}>
+      <summary>Подпись проверяющего · support@surf.cards</summary>
       <fieldset disabled={busy} style={{border:0,padding:0,minWidth:0}}>
         <ReviewerEnrollment owner={setup.enrollmentOwner} onBusyChange={active=>{
           enrolling.current=active;
@@ -226,15 +225,20 @@ export function BusinessReview() {
       </fieldset>
     </details>}
     {!busy && setup?.proposal && <div style={{display:'grid',gap:10}}>
-      <strong role="status">{setup.checks?.enrolled ? 'Мандат проверен сервером' : 'Мандат сохранён в Strapi. Ожидается привязка в Cloudflare.'}</strong>
-      <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
-        <button type="button" onClick={()=>saveMandate(setup.proposal)}>Скачать mandate.json</button>
-        <button type="button" onClick={async()=>{
-          try { await navigator.clipboard.writeText(JSON.stringify(setup.proposal));setCopyMessage('Публичный мандат скопирован.'); }
-          catch {setCopyMessage('Не удалось скопировать. Скачайте файл.');}
-        }}>Скопировать mandate.json</button>
-      </div>
-      <small role="status">{copyMessage}</small>
+      <strong role="status">{setup.checks?.enrolled ? 'Подпись проверяющего настроена.' :
+        setup.registration?.role==='reviewer' ? 'Подпись зарегистрирована. Оператор завершит настройку. Ничего пересылать не нужно.' :
+        'Strapi подтвердила подпись. Завершите привязку в Cloudflare.'}</strong>
+      <details open={setup.registration?.role==='operator' && !setup.checks?.enrolled}>
+        <summary>Данные для Cloudflare</summary>
+        <div style={{display:'flex',gap:12,flexWrap:'wrap',marginTop:12}}>
+          <button type="button" onClick={()=>saveMandate(setup.proposal)}>Скачать mandate.json</button>
+          <button type="button" onClick={async()=>{
+            try { await navigator.clipboard.writeText(JSON.stringify(setup.proposal));setCopyMessage('Публичный мандат скопирован.'); }
+            catch {setCopyMessage('Не удалось скопировать. Скачайте файл.');}
+          }}>Скопировать mandate.json</button>
+        </div>
+        <small role="status">{copyMessage}</small>
+      </details>
       <small>Один выпуск Business на 5 USDT в TRON. Решения по плательщику и по переводу подписываются отдельно.</small>
     </div>}
     {setup?.signer && data?.facts && <details>

@@ -1,0 +1,95 @@
+// Isolated browser storage with real Web Crypto. No network or production fixtures.
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+const {readFileSync}=require('node:fs');
+const {createHash,verify,randomBytes}=require('node:crypto');
+const ts=require('typescript');
+
+function load(name,deps={},indexedDB,isSecureContext=true) {
+  const {outputText}=ts.transpileModule(readFileSync('src/admin/finance/'+name+'.ts','utf8'),
+    {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}});
+  const api={};
+  Function('exports','require','indexedDB','globalThis',outputText)(api,path=>deps[path],indexedDB,{isSecureContext});
+  return api;
+}
+
+// Only the asynchronous get/add subset used by the reviewer's key slot.
+function memoryDB(rows) {
+  const db={close(){},transaction(table,mode){
+    const tx={objectStore:()=>({
+      get(id){
+        const req={};
+        queueMicrotask(()=>{req.result=rows.get(id);req.onsuccess();tx.oncomplete();});
+        return req;
+      },
+      add(value,id){
+        assert.equal(mode,'readwrite');
+        assert.equal(rows.has(id),false);
+        rows.set(id,value);
+      },
+    })};
+    return tx;
+  }};
+  return {open(){
+    const req={result:db};
+    queueMicrotask(()=>req.onsuccess());
+    return req;
+  }};
+}
+
+const digest=value=>createHash('sha256').update(value).digest('hex');
+const owner=digest('surf-account-6\npilot@example.invalid');
+const key=load('reviewerKey');
+const device=rows=>load('reviewerDevice',{'./reviewerKey':key},memoryDB(rows));
+
+test('device enrollment proves possession and reuses the encrypted key after a wrong password or reload',async()=>{
+  const rows=new Map();
+  const password=randomBytes(24).toString('hex');
+  const first=await device(rows).enrollOnDevice(owner,password);
+  assert.deepEqual(Object.keys(first).sort(),['backup','proof','spki']);
+  await key.verifyProof(owner,first.spki,first.proof);
+  assert.ok(first.backup instanceof File);
+  const backup=await first.backup.text();
+  assert.equal(rows.size,1);
+  assert.equal(rows.get(JSON.stringify([key.pilot,2,owner])),backup);
+  assert.equal(backup.includes(password),false);
+  assert.equal((await key.openVault(first.backup,password,owner)).spki,first.spki);
+  await assert.rejects(device(rows).enrollOnDevice(owner,password+'x'));
+  const again=await device(rows).enrollOnDevice(owner,password);
+  await key.verifyProof(owner,again.spki,again.proof);
+  assert.equal(again.spki,first.spki);
+  assert.equal(await again.backup.text(),backup);
+  assert.equal(rows.size,1);
+});
+
+test('a separate hold decision uses the enrolled device key without importing a file',async()=>{
+  const rows=new Map();
+  const password=randomBytes(24).toString('hex');
+  const {spki}=await device(rows).enrollOnDevice(owner,password);
+  const scope=digest('isolated test case');
+  const inputs=['test sanctions','test source','test assessment'];
+  const files=inputs.map((value,i)=>new File([value],i+'.txt'));
+  const {report,proof,spki:used,newBackup}=await device(rows).signOnDevice({
+    owner,spki,password,scope,decision:'hold',files,
+  });
+  assert.equal(used,spki);
+  assert.equal(newBackup,undefined);
+  await key.verifyProof(owner,spki,proof);
+  assert.equal(report.decision,'hold');
+  const payload=JSON.stringify(['manual_business_v1',scope,report.at,'hold',...inputs.map(digest)]);
+  assert.ok(verify('sha256',Buffer.from(payload),{key:Buffer.from(spki,'base64'),
+    type:'spki',format:'der',dsaEncoding:'ieee-p1363'},Buffer.from(report.signature,'base64')));
+});
+
+test('an invalid owner, short password or insecure browser cannot create a key or access device storage',async()=>{
+  let creations=0,opens=0;
+  const blocked={open(){opens++; throw Error();}};
+  const guarded={...key,createVault(){creations++; throw Error();}};
+  const password=randomBytes(24).toString('hex');
+  for (const [subject,secret,secure] of [[owner+'!',password,true],[owner,'short',true],[owner,password,false]]) {
+    const {enrollOnDevice}=load('reviewerDevice',{'./reviewerKey':guarded},blocked,secure);
+    await assert.rejects(enrollOnDevice(subject,secret));
+  }
+  assert.equal(opens,0);
+  assert.equal(creations,0);
+});

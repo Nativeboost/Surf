@@ -38,7 +38,8 @@ function backupFile(text:string) {
   return new File([text],'reviewer-private.json',{type:'application/json'});
 }
 
-async function deviceKey({owner,spki,password,backup}:SigningInput) {
+async function deviceKey({owner,spki,password,backup}:Pick<SigningInput,'owner'|'spki'|'password'|'backup'>) {
+  if (!globalThis.isSecureContext || !hex64.test(owner) || password.length<16) throw Error();
   const db=await database();
   const id=JSON.stringify([pilot,2,owner]);
   try {
@@ -65,6 +66,14 @@ async function deviceKey({owner,spki,password,backup}:SigningInput) {
     const signer=await openVault(local,password,owner);
     return {signer,newBackup:spki===undefined?local:undefined};
   } finally { db.close(); }
+}
+
+// Use the same encrypted key slot as both later review stages. There is
+// no decision, report or signing handle in the registration result.
+export async function enrollOnDevice(owner:string,password:string) {
+  const {signer,newBackup}=await deviceKey({owner,password});
+  if (!newBackup) throw Error();
+  return {spki:signer.spki,proof:signer.proof,backup:newBackup};
 }
 
 export async function signOnDevice(params:SigningInput) {
