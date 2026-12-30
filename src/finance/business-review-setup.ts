@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { businessKeyStatus } from './issuers/paid-key';
-import { existingBusinessOrder, heldCheckout, manualMode, pendingReservation, reviewableReceipt, payerReview, recordPayerReport, pilotReviewer } from './manual-aml';
-import { admissionFacts, mandate, pilotReviewerId as reviewer, pilotReviewerEmailHash, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
+import { existingBusinessOrder, heldCheckout, heldOrder, manualMode, pendingReservation, reviewableReceipt, payerReview, recordPayerReport, pilotReviewer } from './manual-aml';
+import { admissionFacts, mandate, manualCleared, pilotReviewerId as reviewer, pilotReviewerEmailHash, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
 import { issuanceConfig, paidWebhookSecret, topUpLimits } from './paid-card-policy';
 import { receivingConfig } from './receiving-wallet';
 
@@ -169,7 +169,19 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
       new Date(current.expiresAt).getTime()>Date.now();
     Object.assign(invoice,{payment:{state:current?.state,expiresAt:current?.expiresAt,qrReady}});
   }
-  const overview={checks,...invoice,...(reserved || combined || proposal ? {registration} : {}),
+  // Collection is an outbound transfer. Only the assigned operator can
+  // resolve a real gas wait after both signed decisions. Never gate intake.
+  let funding:{trxFundingAddress?:string}={};
+  if (combined && checks.enrolled && reserved && order?.paymentState==='received' &&
+      order.sweepState==='waiting_gas' && manualCleared(order) &&
+      ('collection' in invoice && (invoice.collection==='inactive' || invoice.collection==='low'))) {
+    const current=await existingBusinessOrder(app,buyer);
+    if (current?.id===order.id && current.reference===reserved.reference &&
+        current.paymentState==='received' && current.sweepState==='waiting_gas' &&
+        !current.sweepTxId && manualCleared(current) && await heldOrder(app,current))
+      funding={trxFundingAddress:current.address};
+  }
+  const overview={checks,...funding,...invoice,...(reserved || combined || proposal ? {registration} : {}),
     ...(proposal ? {proposal} : {})};
   if (proposal && !config && (order || await payerReview(app,subject)))
     return {...overview,awaitingBinding:true};

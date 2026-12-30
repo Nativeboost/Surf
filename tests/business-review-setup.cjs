@@ -805,6 +805,37 @@ withPilot('a pre-bound reviewer can handle a renewed Business receipt only after
   assert.equal(evidence.manualCleared(state.row),true);
   assert.equal(state.row.issuerState,'not_requested');
   assert.equal(previous.paymentState,'expired');
+  state.resources={};
+  const funding=async(who=reviewer)=>(await setup.reviewSetup(db,who)).trxFundingAddress;
+  assert.equal(await funding(),undefined);
+  state.row.sweepState='waiting_gas';
+  assert.equal(await funding(),'fixture-11');
+  assert.equal(await funding(otherAdmin),undefined);
+  state.resources=undefined;
+  assert.equal(await funding(),undefined);
+  state.resources={};
+  state.row.sweepState='broadcast';
+  assert.equal(await funding(),undefined);
+});
+
+withPilot('TRX on the receiving address never gates the quote, new QR or unpaid renewal',
+  async({db,make,setup,state,pin,pay,expire,view,buyer,deposit,terms})=>{
+  state.resources={};
+  const {reference}=await make();
+  await pin();
+  const status=await setup.reviewSetup(db,reviewer);
+  assert.equal(status.collection,'inactive');
+  assert.equal(status.trxFundingAddress,undefined);
+  assert.equal(status.canOpen,true);
+  assert.equal(await deposit.businessPilotPrice(db,buyer),5);
+  assert.deepEqual(await make(reviewer,{...terms,reference}),{reference});
+  assert.equal((await view()).qr,'testQR-fixture-10');
+  assert.equal((await setup.reviewSetup(db,reviewer)).trxFundingAddress,undefined);
+  await expire();
+  assert.equal(await deposit.businessPilotPrice(db,buyer),5);
+  assert.notEqual((await pay()).reference,reference);
+  assert.equal((await view()).qr,'testQR-fixture-11');
+  assert.equal(state.rows.length,2);
 });
 
 withPilot('the reserving operator gets only a read-only TRX status for the current destination',

@@ -324,11 +324,15 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     setInvoice(null);
     if (!invoiceId || page !== 'cards') return;
     const ac = new AbortController();
-    let poll, previousState, reading = false, terminal = false;
-    async function update() {
-      if (reading || terminal || ac.signal.aborted || document.hidden) return;
+    let poll, previousState, reading, terminal = false;
+    function update() {
+      // A manual check joins the current poll so the button waits for its result.
+      if (reading || terminal || ac.signal.aborted || document.hidden) return reading;
       clearTimeout(poll);
-      reading = true;
+      reading = readInvoice().finally(() => { reading = null; });
+      return reading;
+    }
+    async function readInvoice() {
       let delay = 10000;
       try {
         const data = await api('view', {reference:invoiceId}, ac.signal);
@@ -348,7 +352,6 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         if (!ac.signal.aborted) { setInvoiceCheckedAt(0); setError(e.message); }
         delay = 15000;
       } finally {
-        reading = false;
         if (!ac.signal.aborted && !terminal && !document.hidden) poll = setTimeout(update,delay);
       }
     }
@@ -979,13 +982,18 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
       act(busy ? 'Creating invoice…' : 'New invoice · 5.00 USDT',()=>createInvoice(mainnet.id,500,latest.reference),C.payAction,checking);
     const waitingForRenewal = expired && !resume && !renew;
     const checkedAt = portfolio?.fulfilledTimeStamp;
+    const lastCheck = time => time ? ' Last checked at '+new Date(time).toLocaleTimeString('en-US',{hour12:false})+'.' : '';
+    const finalCheck = time => h('span',{className:C.paymentNote},
+      h('strong',null,invoiceStatus('checking')),
+      'Payment window closed. Do not send funds. We check automatically. Renewal takes at least 15 minutes after expiry.',
+      time ? h('small',null,lastCheck(time)) : null);
     const expiryNote = h(React.Fragment,null,
       'Your previous invoice expired. Do not send funds to the old address.',
       waitingForRenewal && h('small',null,
         portfolio?.isError ? 'Could not check for a new invoice. Please try again.' :
         busy ? 'Checking for a new invoice…' :
-        h(React.Fragment,null,'A new invoice is not available yet.',
-          checkedAt && ' Last checked at '+new Date(checkedAt).toLocaleTimeString('en-US',{hour12:false})+'.')));
+        h(React.Fragment,null,'A new invoice is not available yet.',lastCheck(checkedAt),
+          waitingForQuote && checkPrices && ' We check availability automatically.')));
     const help = link('Contact support','/dashboard/support',C.backBtn);
     let body;
     if (businessPayment) {
@@ -1035,7 +1043,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
               h('span',{className:C.networkBtn__net},mainnet.network))),
           h('input',{type:'radio',name:'paymentMethod',value:mainnet.id,checked:true,readOnly:true})),
         expired && !resume && h('p',{className:C.paymentNote,role:'status'},expiryNote),
-        existing ? h('p',{className:C.paymentNote,role:'status'},invoiceStatus(existing.state)) :
+        existing ? h('p',{className:C.paymentNote,role:'status'},
+          existing.state==='checking' ? finalCheck(checkedAt) : invoiceStatus(existing.state)) :
           pending && status && h('p',{className:C.paymentNote,role:'status'},status),
         !existing && paid && h('p',{className:C.paymentNote},transferNotice),
         action,
@@ -1071,6 +1080,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           h('span',null,live?'Send the exact amount to this invoice address before it expires.':sim?'Use the button below to confirm the simulated payment.':'Use test USDT on the selected network only.')),
         h('div',{className:C.waitingBar,role:'status'},
           expired ? h('span',{className:C.paymentNote},expiryNote) :
+          businessInvoice && state==='checking' ? finalCheck(invoiceCheckedAt) :
           businessInvoice && state==='awaiting' && !awaiting ? 'Check payment details before sending funds.' :
           state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state)),
         businessInvoice && ['received','aml_pending','review'].includes(state) &&
