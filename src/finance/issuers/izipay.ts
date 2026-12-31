@@ -1,4 +1,5 @@
-import { manualCleared, manualProvider, type ManualRow } from '../manual-aml-evidence';
+import { manualProvider } from '../manual-aml-evidence';
+import { amlCleared, automaticBusinessProvider, automaticBusinessReady, type ScreenedPayment } from '../amlbot';
 import { scorechainPolicy } from '../scorechain';
 import { paidKeySource } from './paid-key';
 import { izipayTestNotice } from './izipay-notice';
@@ -142,7 +143,7 @@ async function reserveReadSecond(source: string, resource: string) {
 
 // Keys, not a base URL override, select the environment. Never forward a bearer
 // token to an alternative host or follow a provider redirect.
-function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'topup' | 'wallet', evidence?: ManualRow) {
+function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'topup' | 'wallet', evidence?: ScreenedPayment) {
   const source = prefix === 'IZIPAY_FLEX_ISSUE' ? paidKeySource() : prefix;
   const credential = () => {
     const token = source && process.env[source + '_KEY'];
@@ -165,13 +166,14 @@ function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'top
   ) {
     const token = apiKey();
     const secret = source && process.env[source + '_SIGNING_SECRET'];
-    if (prefix === 'IZIPAY_FLEX_ISSUE' && source === 'IZIPAY_FLEX_PILOT' && body !== undefined) {
+    const automatic = evidence?.amlProvider === automaticBusinessProvider;
+    if (prefix === 'IZIPAY_FLEX_ISSUE' && (source === 'IZIPAY_FLEX_PILOT' || automatic) && body !== undefined) {
       requireValue(paidKeySource() === source && process.env.SURF_BUSINESS_PILOT_ENABLED === 'true');
       if (liveWrite === 'issue' || liveWrite === 'topup') {
         const flag = liveWrite === 'issue' ? 'SURF_PAID_IZIPAY_ENABLED' : 'SURF_PAID_IZIPAY_TOPUP_ENABLED';
         const reviewed = liveWrite === 'issue' && evidence && evidence.reference === body?.client_card_ref &&
-          evidence.customerEmail === body?.cardholder_email && manualCleared(evidence);
-        requireValue(process.env[flag] === 'true' && (evidence?.amlProvider === manualProvider
+          evidence.customerEmail === body?.cardholder_email && (!automatic || automaticBusinessReady()) && amlCleared(evidence);
+        requireValue(process.env[flag] === 'true' && (automatic || evidence?.amlProvider === manualProvider
           ? !!reviewed : scorechainPolicy().state === 'required'));
       }
       if (liveWrite === 'issue') requireValue(body?.card_type === 'mastercard_applepay' &&
@@ -307,7 +309,7 @@ export async function readPilotAccount(previous: string, invited: string) {
     invited:list?.get(invited) ?? null, terms };
 }
 
-export function izipayPaidCard(product: Product = 'virtual-card', evidence?: ManualRow) {
+export function izipayPaidCard(product: Product = 'virtual-card', evidence?: ScreenedPayment) {
   requireValue(product === 'virtual-card' || product === 'apple-google-pay');
   const { call } = connection('IZIPAY_FLEX_ISSUE', false, 'issue', evidence);
   async function issueTerms(maxFeeCents: number) {

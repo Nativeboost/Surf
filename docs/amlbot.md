@@ -1,9 +1,9 @@
-# Surf Card · Legacy AMLBot receipts
+# Surf Card · AMLBot transaction checks
 
-For new IZIPAY orders use [Scorechain](scorechain-live.md) alone. This page applies
-only to existing payments enrolled with AMLBot before the switch. Retain the
-original provider and threshold until those receipts are reconciled. A legacy
-invoice with a pinned Scorechain minimum still needs both decisions.
+The [automatic Business pilot](business-pilot.md#automatic-receipt-for-one-business-card)
+uses this client for a 5 USDT deposit on TRON. A Tatum sender lookup alone cannot release funds.
+The transaction response must match the invoice, transaction, receiving address, token and amount.
+Missing or contradictory results stop issuance. Preserve all original requirements for legacy receipts.
 
 ## Configure the Strapi Worker
 
@@ -23,8 +23,8 @@ chain, direction, mode, API ID and signature. It contains no customer profile.
 3. Deploy the Worker and Strapi container together. Verify database backup,
    schema sync and admin access. Configure bindings on the deployed version
    and ensure the container restarts with them. Set `AMLBOT_ENABLED=true`
-   for legacy reconciliation when previously enabled. These settings
-   cannot open new IZIPAY invoices.
+   for legacy reconciliation when previously enabled. New automatic
+   Business purchases also require the dedicated opt-in and ledger upgrade.
 4. Verify one authorized pilot transaction in the Strapi live sales timeline.
    Check that the advanced response identifies TRX, the same transaction and
    receiving address, the USDT contract, six decimals and raw token amount.

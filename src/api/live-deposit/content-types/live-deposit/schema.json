@@ -75,7 +75,7 @@
     },
     "amlProvider": {
       "type": "enumeration",
-      "enum": ["scorechain", "manual_business_v1"],
+      "enum": ["scorechain", "manual_business_v1", "amlbot_business_v1"],
       "private": true
     },
     "scorechainMinimum": {
@@ -87,6 +87,11 @@
     "amlDetails": {
       "type": "json",
       "private": true
+    },
+    "priorBusinessReview": {
+      "type": "json",
+      "private": true,
+      "configurable": false
     },
     "paymentState": {
       "type": "enumeration",

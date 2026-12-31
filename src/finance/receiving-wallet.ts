@@ -18,7 +18,7 @@ async function managedWallet(app:Core.Strapi) {
   return await settings(app).get({key}) as ManagedWallet|null;
 }
 
-export async function receivingConfig(app:Core.Strapi) {
+export async function receivingConfig(app:Core.Strapi, receiptOnly = false) {
   const row=await managedWallet(app);
   const config=row ? row.verified && {xpub:row.xpub,treasury:row.treasury} :
     {xpub:process.env.SURF_TRON_ACCOUNT_XPUB,treasury:process.env.SURF_TRON_TREASURY_ADDRESS};
@@ -26,6 +26,9 @@ export async function receivingConfig(app:Core.Strapi) {
   const registered=await app.db.query('api::treasury-wallet.treasury-wallet').count({where:{
     network:'TRON',asset:'USDT',publicAddress:config.treasury,active:true,addressSource:'trust_wallet'}});
   if (!registered) return null;
+  // A verified, backed-up Surf wallet can receive without an online sweep key.
+  // An external xpub alone is insufficient proof of custody.
+  if (row && receiptOnly && row.backup) return {xpub:config.xpub,treasury:config.treasury};
   if (row) {
     if (!row.signerBackup || !row.signerPassword || !row.feeLimit) return null;
   } else {

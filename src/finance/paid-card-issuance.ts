@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { automaticBusinessProvider, automaticBusinessReady } from './amlbot';
 import type { Core } from '@strapi/strapi';
 import { businessProduct, businessSubsidyLimit, pilotProduct, flexProduct, issuanceConfig, liveOrders, paidCheckout, releasablePayment, confirmedOrderFunds } from './paid-card-policy';
 import { transition } from './payment-events';
@@ -17,7 +18,7 @@ const reconcilableReviews = ['issuer_confirmation_unavailable','issuer_unavailab
 
 const fundedOrder = {
   checkoutKind: paidCheckout, productSlug: { $in: [flexProduct, businessProduct] }, issuerProvider: 'izipay',
-  paymentState: 'confirmed', sweepState: 'confirmed', amlStatus: 'clear',
+  paymentState: 'confirmed', sweepState: { $in: ['confirmed', 'custody'] }, amlStatus: 'clear',
 };
 const activeOrder = {
   ...fundedOrder,
@@ -70,6 +71,9 @@ async function reserve(app: Core.Strapi, id: number, dailyBudgetCents: number, m
     const where = { id, $and:[activeOrder,due] };
     const row = await orders.findOne({ where });
     if (!row || !paidKeyAllows(row.productSlug, row.customerRef, row.customerEmail)) return null;
+    // Pausing checkout must not start a debit timer. Already submitted
+    // requests still need read-only reconciliation by client reference.
+    if (row.amlProvider === automaticBusinessProvider && !row.issuerAttempts && !automaticBusinessReady()) return null;
     const deferMissingEvidence = async () => {
       await transition(app, row.id, 'issuer_missing_payment_evidence', {
         where, data: { issuerReviewReason:'missing_payment_evidence',issuerCheckAt:new Date(now.getTime()+24*60*minute) },
@@ -174,6 +178,10 @@ export async function reconcilePaidCards(app: Core.Strapi) {
           else await finish('issuer_waiting');
           continue;
         }
+      }
+      if (row.amlProvider === automaticBusinessProvider && !automaticBusinessReady()) {
+        await finish('issuer_waiting');
+        continue;
       }
       if (overdue) {
         await review('issuer_unavailable');

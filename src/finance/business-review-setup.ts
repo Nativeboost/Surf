@@ -11,6 +11,8 @@ import { existingBusinessOrder, heldCheckout, heldOrder, manualMode, pendingRese
 import { admissionFacts, mandate, manualCleared, pilotReviewerId as reviewer, pilotReviewerEmailHash, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
 import { issuanceConfig, paidWebhookSecret, topUpLimits } from './paid-card-policy';
 import { receivingConfig } from './receiving-wallet';
+import { automaticBusinessReady } from './amlbot';
+import { ledgerEnabled, receiptLedgerReady } from './customer-ledger';
 
 type Actor = {id:number; email:string; roles?:{code:string}[]};
 const subject = 'surf-account-6';
@@ -283,6 +285,16 @@ export async function rotateSigningKey(app:Core.Strapi,actor:Actor,body:unknown)
 export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   const operator = actor?.roles?.some(r=>r.code==='strapi-super-admin');
   if (!operator) throw new errors.ForbiddenError();
+  // Return configuration flags only. Order decisions and history belong in Sales.
+  if (process.env.SURF_BUSINESS_AUTOMATIC==='true') {
+    const postgres=app.db.dialect.client==='postgres';
+    return {checks:null,automatic:{
+      receiving:postgres && !!process.env.TATUM_API_KEY?.trim() && !!await receivingConfig(app,true),
+      screening:automaticBusinessReady(),
+      ledger:ledgerEnabled(app) && await receiptLedgerReady(app.db.connection),
+      issuer:process.env.SURF_BUSINESS_PILOT_ENABLED==='true' && !!issuanceConfig() && !!paidWebhookSecret(),
+    }};
+  }
   const combined = pilotReviewer(actor);
   if (app.db.dialect.client !== 'postgres') return {checks:null};
   const {assigned,pinned,owner} = await enrollment(app);

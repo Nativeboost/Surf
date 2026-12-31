@@ -19,6 +19,12 @@ const labels = {
 type Review = {receipt?:ReviewReceipt|null; request?:{reference:string;requestedAt:string}; state:keyof typeof labels; scope?:string; subject?:string; facts?:Record<string,unknown>};
 const path = '/surf-finance/business-review';
 
+const automaticLabels = {
+  receiving:'Приём USDT в TRON и Tatum',
+  screening:'Проверка перевода в AMLBot',
+  ledger:'Финансовый реестр',
+  issuer:'Выпуск Business в IZIPAY',
+};
 const checkLabels = {
   assigned:'Проверяющий активен и имеет нужную роль',
   pinned:'Аккаунт привязан к Business',
@@ -33,6 +39,7 @@ type SigningIncident={id:string;reference:string;openedAt:string;keyId:string};
 type Grant={pilot:string;owner:string;reviewer:number;spki:string;proof:string};
 type Rotation={reference:string;incidentId:string;keyId:string;replacement:Grant;ready:boolean};
 type Setup = {
+  automatic?:Record<keyof typeof automaticLabels,boolean>;
   signingIncident?:SigningIncident;
   rotation?:Rotation; canRotate?:boolean;
   checks:Record<keyof typeof checkLabels,boolean>|null;
@@ -250,6 +257,11 @@ export function BusinessReview() {
           ...(renew ? {renew:setup?.invoice?.reference} : open ? {reference:setup?.invoice?.reference} : {})}).catch(()=>null);
       }
       const current = await get<Setup>(path+'-setup');
+      if (current?.data?.automatic) {
+        setSetup({checks:null,automatic:current.data.automatic});
+        set(undefined);
+        return;
+      }
       if (!current?.data?.checks) throw Error();
       const {proposal,registration}=current.data;
       if (proposal) await verifyMandate(proposal,proposal.owner);
@@ -298,6 +310,26 @@ export function BusinessReview() {
       document.removeEventListener('visibilitychange',resume);
     };
   },[busy,enrollmentBusy,setup,data]);
+  if (!setup || setup.automatic) {
+    const flags=setup?.automatic;
+    const missing=(Object.keys(automaticLabels) as (keyof typeof automaticLabels)[])
+      .filter(key=>flags?.[key]!==true);
+    return <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,
+      display:'grid',gap:14,marginBottom:20}}>
+      <h2>{flags ? 'Business · Автоматическая проверка' : 'Business'}</h2>
+      {flags ? <>
+        {missing.length ? <div role="alert">Проверьте настройки
+          <ul>{missing.map(key=><li key={key}>{automaticLabels[key]}</li>)}</ul>
+        </div> : <p>Проверка платежей и выпуск через IZIPAY настроены.</p>}
+        <p>Статус платежа, результат проверки и ответ эмитента доступны в разделе «Продажи карт».</p>
+        <a href="/admin/surf-sales" style={{color:'var(--link)'}}>Открыть продажи карт</a>
+      </> : <p role="status">{error ? 'Не удалось получить статус Business.' : 'Проверяем настройки…'}</p>}
+      {(flags || error) && <button type="button" disabled={busy} onClick={()=>read()}
+        style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
+        {busy ? 'Проверяем…' : 'Проверить статус'}
+      </button>}
+    </section>;
+  }
   return <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,
     display:'grid',gap:14,marginBottom:20,overflowWrap:'anywhere'}}>
     <h2>Business · 5 USDT · Ручная проверка</h2>

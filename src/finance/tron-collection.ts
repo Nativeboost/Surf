@@ -1,15 +1,17 @@
-import { amlCleared, type ScreenedPayment } from './amlbot';
+import { amlCleared, automaticBusinessProvider, automaticBusinessReady, type ScreenedPayment } from './amlbot';
 import { recordEvent, transition, transferClaims, transferKey, TransferAlreadyAllocated } from './payment-events';
 import { hasManagedIntake } from './paid-card-policy';
 import { allocated } from './overpayment';
-import { collectionSigner } from './receiving-wallet';
+import { collectionSigner, receivingConfig } from './receiving-wallet';
+import { deriveTronAddress } from './tron-public-address';
+import { ledgerEnabled, receiptLedgerReady } from './customer-ledger';
 import type { Core } from '@strapi/strapi';
 import { createHash } from 'node:crypto';
 import { TW } from '@trustwallet/wallet-core';
 import { walletCore } from './network';
 import { addressHex } from './nile';
 import { mainnets } from './custody';
-import { mainnetTransfers, request } from './tron-mainnet';
+import { mainnetTransfers, transferHistory, request } from './tron-mainnet';
 
 const uid = 'api::live-deposit.live-deposit';
 const hash = /^[a-f0-9]{64}$/;
@@ -67,10 +69,44 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
         transferKey:transferKey(row.txId,row.transferIndex),orderSlot:row.reference+':deposit',
       }}))) return;
   const store=app.db.query(uid);
-  // Only the scheduled worker claims the time slot used for signing and broadcasting.
-  const where={id:row.id,paymentState:'received'};
-  const claim=await store.updateMany({where:{...where,nextCheckAt:{$lte:new Date()}},data:{nextCheckAt:new Date(Date.now()+60000)}});
+  const automatic = row.amlProvider === automaticBusinessProvider;
+  if (automatic && (!automaticBusinessReady() || !ledgerEnabled(app) ||
+      !await receiptLedgerReady(app.db.connection))) return;
+  const where={id:row.id,paymentState:'received',
+    ...(paid ? {amlStatus:'clear',amlProvider:row.amlProvider ?? {$null:true}} : {})};
+  const lease=new Date(Date.now()+60000);
+  const claim=await store.updateMany({where:{...where,nextCheckAt:{$lte:new Date()}},data:{nextCheckAt:lease}});
   if(!claim.count) return;
+  // The receiving wallet already belongs to Surf. This branch is read-only
+  // on TRON and can never fall through to the sweep signer.
+  if (automatic) {
+    const wallet=await receivingConfig(app,true);
+    if (!wallet || wallet.treasury!==row.treasuryAddress ||
+        (await deriveTronAddress(wallet.xpub,row.addressIndex)).address!==row.address) return;
+    const guard={...where,nextCheckAt:lease,sweepState:'waiting',issuerState:'not_requested',
+      reference:row.reference,txId:row.txId,transferIndex:row.transferIndex,address:row.address,
+      customerRef:row.customerRef,receivedUnits:row.receivedUnits,treasuryTxId:{$null:true},
+      refundTxId:{$null:true},sweepTxId:{$null:true},signedSweep:{$null:true},
+      paymentReviewReason:{$null:true},$or:[{additionalPaymentReview:false},{additionalPaymentReview:{$null:true}}]};
+    const since=new Date(row.openedAt!);
+    const [incoming,outgoing]=await Promise.all([
+      mainnetTransfers(row.address,since.toISOString()),transferHistory(row.address,since.getTime(),true),
+    ]);
+    const tx=incoming.transfers[0];
+    if (incoming.overflow || incoming.transfers.length!==1 || tx.id!==row.txId || tx.index!==row.transferIndex ||
+        tx.units!==BigInt(row.receivedUnits) || tx.at!==new Date(row.receivedAt).getTime() ||
+        outgoing.overflow || outgoing.ids.size) {
+      await transition(app,row.id,'collection_review',{where:guard,data:{
+        paymentState:'review',sweepState:'review',paymentReviewReason:'receipt_conflict',nextCheckAt:null,
+      }});
+      return;
+    }
+    await transition(app,row.id,'business_received',{where:guard,data:{
+      paymentState:'confirmed',sweepState:'custody',paidAt:new Date(tx.at),issuerCheckAt:new Date(),
+      nextCheckAt:new Date(Date.now()+24*60*60_000),
+    }});
+    return;
+  }
   const {transfers,overflow}=await mainnetTransfers(row.address,row.receivedAt,row.treasuryAddress);
   if (overflow || transfers.length>1 || (transfers.length && transfers[0].units!==BigInt(row.receivedUnits))) {
     await transition(app,row.id,'collection_review',{where,data:{paymentState:'review',sweepState:'review',nextCheckAt:null}},{overflow,transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))});
@@ -128,4 +164,32 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
     await recordEvent(app,row.id,'rpc_error',{attemptTx:tx.txID});
     throw error;
   }
+}
+
+// Match a later, independently executed treasury transfer. This read-only
+// reconciliation never reopens an order or requests a card or transaction.
+export async function reconcileDeferredTreasury(app: Core.Strapi,row:Collection & {issuerState?:string}) {
+  if (row.sweepState!=='custody' || row.amlProvider!==automaticBusinessProvider ||
+      row.paymentState!=='confirmed' || !['issued','issuer_failed'].includes(row.issuerState ?? '') ||
+      !ledgerEnabled(app) || !amlCleared(row)) return;
+  const where={id:row.id,paymentState:'confirmed',sweepState:'custody',issuerState:row.issuerState,
+    amlProvider:automaticBusinessProvider,txId:row.txId,treasuryTxId:{$null:true},refundTxId:{$null:true}};
+  const nextCheckAt=new Date(Date.now()+24*60*60_000);
+  const claim=await app.db.query(uid).updateMany({where:{...where,nextCheckAt:{$lte:new Date()}},data:{nextCheckAt}});
+  if (!claim.count) return;
+  const {transfers,overflow}=await mainnetTransfers(row.address,new Date(row.receivedAt).toISOString(),row.treasuryAddress);
+  if (!overflow && transfers.length===0) return;
+  const tx=transfers[0];
+  if (!overflow && transfers.length===1 && tx.units===BigInt(row.receivedUnits) && tx.id!==row.txId) {
+    try {
+      await transition(app,row.id,'collected',{where:{...where,nextCheckAt},data:{
+        sweepState:'confirmed',treasuryTxId:tx.id,treasuryTransferIndex:tx.index,nextCheckAt:null,
+      }},{deferred:true},{reference:row.reference,kind:'treasury',id:tx.id,index:tx.index});
+      return;
+    } catch (error) {
+      if (!(error instanceof TransferAlreadyAllocated)) throw error;
+    }
+  }
+  await transition(app,row.id,'collection_review',{where:{...where,nextCheckAt},data:{nextCheckAt:null}},
+    {deferred:true,overflow,transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))});
 }

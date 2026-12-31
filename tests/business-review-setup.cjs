@@ -45,6 +45,37 @@ const {reviewSetup,createBusinessMandate}=load('business-review-setup',{
   ...receiving,
   './paid-card-policy':{issuanceConfig:()=>null,paidWebhookSecret:()=>true,topUpLimits:()=>true},
 });
+test('automatic Business shows only authenticated configuration flags even if screening is unavailable',async()=>{
+  let screening=false, reads=0;
+  const db={db:{dialect:{client:'postgres'},connection:{}}};
+  const setup=load('business-review-setup',{
+    '@strapi/utils':utils,
+    './amlbot':{automaticBusinessReady:()=>screening},
+    './receiving-wallet':{receivingConfig:async(app,receiptOnly)=>{
+      assert.equal(app,db);
+      assert.equal(receiptOnly,true);
+      reads++;
+      return {xpub:'private-config',treasury:'wallet'};
+    }},
+    './customer-ledger':{ledgerEnabled:()=>true,receiptLedgerReady:async trx=>trx===db.db.connection},
+    './paid-card-policy':{issuanceConfig:()=>({limits:1}),paidWebhookSecret:()=>'private-config'},
+  });
+  const settings={SURF_BUSINESS_AUTOMATIC:'true',SURF_BUSINESS_PILOT_ENABLED:'true',TATUM_API_KEY:'private-config'};
+  Object.assign(env,settings);
+  try {
+    await assert.rejects(setup.reviewSetup(db,former));
+    assert.equal(reads,0);
+    for (const actor of [otherAdmin,reviewer]) {
+      assert.deepEqual(await setup.reviewSetup(db,actor),{
+        checks:null,automatic:{receiving:true,screening,ledger:true,issuer:true},
+      });
+      screening=true;
+    }
+    assert.equal(reads,2);
+  } finally {
+    for (const name of Object.keys(settings)) delete env[name];
+  }
+});
 function app(row,order=false) {
   const slots=new Map();
   return {store:()=>({get:async({key})=>slots.get(key),set:async({key,value})=>slots.set(key,value)}),
