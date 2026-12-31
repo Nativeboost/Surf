@@ -152,6 +152,7 @@ module.exports=async function testIntake(app) {
     let inboxId='a'.repeat(64);
     let row, showIncoming=false, showOutgoing=false,wrongSender=false, treasuryTx, signed, broadcasts=0, amount=issuePrice*10000;
     let gas=!direct, tatumUnavailable=false, resourceChecks=0, unexpectedChecks=0;
+    let exhausted=false, gridReads=0;
     let addressChecks=0, deferAddress=false;
     let postCount=0, balanceDebits=0, issuedReference;
     const issuedId = 'card_paid_fixture';
@@ -246,10 +247,27 @@ module.exports=async function testIntake(app) {
         unexpectedChecks++;
         assert.fail('New IZIPAY invoices must never contact AMLBot');
       }
-      assert.equal(init.headers['x-api-key'],'fixture');
-      assert.equal(new URL(url).origin,new URL(url).pathname.startsWith('/v3/') ?
-        'https://api.tatum.io' : 'https://tron-mainnet.gateway.tatum.io');
       const path=new URL(url).pathname,body=init.body&&JSON.parse(init.body);
+      if (new URL(url).origin==='https://api.trongrid.io') {
+        assert.ok(direct && exhausted);
+        assert.equal(init.redirect,'error');
+        assert.equal(init.headers?.['x-api-key'],undefined);
+        gridReads++;
+        if (init.method==='GET') {
+          assert.equal(path,'/v1/accounts/'+row.address+'/transactions/trc20');
+          return Response.json({success:true,meta:{at:Date.now(),page_size:1},data:[{
+            type:'Transfer',transaction_id:inboxId,from:payer,to:row.address,value:String(amount),
+            block_timestamp:Date.parse(row.openedAt)+1,token_info:{address:mainnets.TRON.tokens.USDT,decimals:6},
+          }]});
+        }
+        assert.equal(path,'/walletsolidity/gettransactioninfobyid');
+        assert.deepEqual(body,{value:inboxId});
+      } else {
+        assert.equal(init.headers['x-api-key'],'fixture');
+        assert.equal(new URL(url).origin,path.startsWith('/v3/') ?
+          'https://api.tatum.io' : 'https://tron-mainnet.gateway.tatum.io');
+        if (exhausted && path.endsWith('/trc20')) return new Response(null,{status:402});
+      }
       if (path.startsWith('/v3/security/address/')) {
         addressLookups.push({url,method:init.method,redirect:init.redirect});
         return addressResponse();
@@ -573,7 +591,14 @@ module.exports=async function testIntake(app) {
       }),error=>error===rollback);
       process.env.SURF_BUSINESS_DIRECT_ISSUE='verify';
       await store.update({where:order,data:{sweepState:'waiting_gas'}});
+      exhausted=true;
       await collect();
+      exhausted=false;
+      assert.equal(gridReads,2);
+      const verified=await app.db.query('api::payment-event.payment-event').findOne({
+        where:{reference:order.reference,eventKind:'business_received'},
+      });
+      assert.equal(verified.details.source,'trongrid');
       assert.equal(resourceChecks,0);
       assert.equal(broadcasts,0);
     } else {

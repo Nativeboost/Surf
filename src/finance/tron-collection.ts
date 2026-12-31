@@ -13,7 +13,7 @@ import { TW } from '@trustwallet/wallet-core';
 import { walletCore } from './network';
 import { addressHex } from './nile';
 import { mainnets } from './custody';
-import { mainnetTransfers, transferHistory, request } from './tron-mainnet';
+import { mainnetTransfers, signedReceiptHistory, request } from './tron-mainnet';
 
 const uid = 'api::live-deposit.live-deposit';
 const hash = /^[a-f0-9]{64}$/;
@@ -91,23 +91,19 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
       customerRef:row.customerRef,receivedUnits:row.receivedUnits,treasuryTxId:{$null:true},
       refundTxId:{$null:true},sweepTxId:{$null:true},signedSweep:{$null:true},
       paymentReviewReason:{$null:true},$or:[{additionalPaymentReview:false},{additionalPaymentReview:{$null:true}}]};
-    const since=new Date(row.openedAt!);
-    // Read sequentially to avoid a burst and skip the outgoing lookup when the first read fails.
-    const incoming=await mainnetTransfers(row.address,since.toISOString());
-    const outgoing=await transferHistory(row.address,since.getTime(),true);
-    const tx=incoming.transfers[0];
-    if (incoming.overflow || incoming.transfers.length!==1 || tx.id!==row.txId || tx.index!==row.transferIndex ||
+    const {source,tx}=await signedReceiptHistory(row.address,new Date(row.openedAt!).toISOString(),row.txId!);
+    if (!tx || tx.id!==row.txId || tx.index!==row.transferIndex ||
         tx.units!==BigInt(row.receivedUnits) || tx.at!==new Date(row.receivedAt).getTime() ||
-        '41'+tx.from!==row.amlDetails?.manual?.sender || outgoing.overflow || outgoing.ids.size) {
+        '41'+tx.from!==row.amlDetails?.manual?.sender) {
       await transition(app,row.id,'collection_review',{where:guard,data:{
         paymentState:'review',sweepState:'review',paymentReviewReason:'receipt_conflict',nextCheckAt:null,
-      }});
+      }},{source});
       return;
     }
     await transition(app,row.id,'business_received',{where:guard,data:{
       paymentState:'confirmed',sweepState:'custody',paidAt:new Date(tx.at),issuerCheckAt:new Date(),
       nextCheckAt:new Date(Date.now()+24*60*60_000),
-    }},{verification:'signed_business_receipt_v1',transferKey:transferKey(tx.id,tx.index)});
+    }},{verification:'signed_business_receipt_v1',source,transferKey:transferKey(tx.id,tx.index)});
     return;
   }
   const {transfers,overflow}=await mainnetTransfers(row.address,row.receivedAt,row.treasuryAddress);

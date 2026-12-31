@@ -143,3 +143,55 @@ test('TRON diagnostics omit credentials, addresses and response text, retry only
   await assert.rejects(transferHistory(address,0),error=>tronFailure(error)==='Tatum history-in HTTP 429');
   assert.equal(attempts,1);
 });
+
+test('signed receipt uses a credential-free mainnet read only after incoming history quota exhaustion',async t=>{
+  const original=process.env.TATUM_API_KEY;
+  t.after(()=>{if(original===undefined)delete process.env.TATUM_API_KEY;else process.env.TATUM_API_KEY=original;});
+  process.env.TATUM_API_KEY='fixture-only';
+  const {signedReceiptHistory,tronFailure}=require('../dist/src/finance/tron-mainnet');
+  const {addressHex}=require('../dist/src/finance/nile');
+  const {USDT}=require('../dist/src/finance/custody').mainnets.TRON.tokens;
+  const to='T'+'B'.repeat(33),from='T'+'C'.repeat(33),at=Date.now()-60000;
+  const run=()=>signedReceiptHistory(to,new Date(at-60000).toISOString(),txId);
+  const event={transaction_id:txId,type:'Transfer',to,from,block_timestamp:at,value:'5000000',token_info:{address:USDT,decimals:6}};
+  const topic='ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+  const word=a=>addressHex(a).padStart(64,'0');
+  const log={address:addressHex(USDT),topics:[topic,word(from),word(to)],data:(5000000).toString(16).padStart(64,'0')};
+  let code=403,calls=0,rows=[event],meta={},logs=[log],gridCode=200;
+  t.mock.method(global,'fetch',async(url,init)=>{
+    const u=new URL(url);
+    if(u.origin==='https://api.tatum.io') return new Response(null,{status:code});
+    calls++;
+    assert.equal(u.origin,'https://api.trongrid.io');
+    assert.equal(init.redirect,'error');
+    assert.doesNotMatch(JSON.stringify([url,init]),/x-api-key|fixture-only|surf-account|email|reference/i);
+    if(init.method==='GET'){
+      assert.equal(u.pathname,'/v1/accounts/'+to+'/transactions/trc20');
+      assert.deepEqual(Object.fromEntries(u.searchParams),{only_confirmed:'true',contract_address:USDT,limit:'20'});
+      return Response.json({success:true,meta:{page_size:rows.length,at:Date.now(),...meta},data:rows},{status:gridCode});
+    }
+    assert.equal(u.pathname,'/walletsolidity/gettransactioninfobyid');
+    assert.deepEqual(JSON.parse(init.body),{value:txId});
+    return Response.json({id:txId,receipt:{result:'SUCCESS'},blockNumber:1,blockTimeStamp:at,log:logs});
+  });
+  await assert.rejects(run(),/HTTP 403/);
+  assert.equal(calls,0);
+  code=402;
+  for(const partial of [{at:1},{links:{next:'more'}},{fingerprint:'more'},{page_size:3}]){
+    meta=partial;
+    await assert.rejects(run(),/incomplete history/);
+  }
+  meta={};gridCode=429;
+  await assert.rejects(run(),error=>tronFailure(error)==='TronGrid history HTTP 429');
+  gridCode=200;
+  for(const conflict of [[event,event],[{...event,to:from,from:to}],[{...event,transaction_id:'f'.repeat(64)}],
+      [{...event,value:'4999999'}],[{...event,token_info:{address:from,decimals:6}}]]) {
+    rows=conflict;
+    assert.equal((await run()).tx,null);
+  }
+  rows=[event];
+  logs=[log,{...log,topics:[topic,word(to),word(from)]}];
+  assert.equal((await run()).tx,null);
+  logs=[log];
+  assert.deepEqual(await run(),{source:'trongrid',tx:{id:txId,index:0,units:5000000n,from:addressHex(from),at}});
+});
