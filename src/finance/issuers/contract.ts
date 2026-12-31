@@ -202,17 +202,25 @@ export function requisites(
 }
 
 // Never include upstream bodies, card details or request headers in thrown errors.
+export class IssuerRequestError extends Error {
+  constructor(readonly kind: 'network' | 'timeout' | 'http' | 'invalid_json', readonly status?: number) {
+    super(kind === 'http' ? 'Provider returned ' + status :
+      kind === 'invalid_json' ? 'Invalid issuer response' : 'Issuer unavailable');
+  }
+}
+
 export async function requestJson(
   url: string,
   headers: Record<string, string>,
   body?: string,
 ) {
   let response: Response;
+  const deadline = AbortSignal.timeout(8000);
   try {
     response = await fetch(url, {
       method: body === undefined ? 'GET' : 'POST',
       redirect: 'error',
-      signal: AbortSignal.timeout(8000),
+      signal: deadline,
       headers: {
         Accept: 'application/json',
         'Cache-Control': 'no-store',
@@ -221,12 +229,12 @@ export async function requestJson(
       body,
     });
   } catch {
-    throw new Error('Issuer unavailable');
+    throw new IssuerRequestError(deadline.aborted ? 'timeout' : 'network');
   }
-  if (!response.ok) throw new Error('Provider returned ' + response.status);
+  if (!response.ok) throw new IssuerRequestError('http', response.status);
   try {
     return record(await response.json());
   } catch {
-    throw new Error('Invalid issuer response');
+    throw new IssuerRequestError(deadline.aborted ? 'timeout' : 'invalid_json', response.status);
   }
 }
