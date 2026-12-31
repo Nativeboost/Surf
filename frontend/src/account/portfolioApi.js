@@ -69,8 +69,10 @@ export const portfolioApi = createApi({
           paidBusinessPriceUsd: data.liveOnly === true ? data.paidBusinessPriceUsd ?? null : null,
           paidFlexPriceUsd: data.paidFlexPriceUsd ?? null,
           sandboxFlexCheckout: data.sandboxFlexCheckout === true,
-          ...(Array.isArray(data.livePurchases) ? {livePurchases:data.livePurchases.map(({reference, productName, productSlug, totalCents, state, purpose, openedAt, creditCents}) =>
-              ({reference, productName, productSlug, totalCents, state, purpose, openedAt, creditCents})) } : {}),
+          ...(Array.isArray(data.livePurchases) ? {livePurchases:data.livePurchases.map(({reference, productName, productSlug, totalCents, state, purpose, openedAt, creditCents, issuerBlock}) =>
+              ({reference, productName, productSlug, totalCents, state, purpose, openedAt, creditCents,
+                ...(productSlug === 'apple-google-pay' && purpose === 'issue' && state === 'issuer_review' &&
+                  ['card_type_closed', 'issuer_forbidden'].includes(issuerBlock) ? {issuerBlock} : {})})) } : {}),
         } }
       }
       return { data }
