@@ -1,3 +1,5 @@
+import {cardDigest,topupProvider} from '../manual-topup-evidence';
+import {verifiedTreasuryPayment,type PaidEvidence} from '../paid-card-policy';
 import { manualProvider } from '../manual-aml-evidence';
 import { amlCleared, retiredBusinessPayment, type ScreenedPayment } from '../amlbot';
 import { scorechainPolicy } from '../scorechain';
@@ -170,6 +172,14 @@ function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'top
     const reviewed = businessIssue && evidence?.productSlug === 'apple-google-pay' &&
       evidence.reference === body?.client_card_ref && evidence.customerEmail === body?.cardholder_email &&
       evidence.amlStatus === 'clear' && amlCleared(evidence);
+    const manualFunding=evidence?.amlProvider===topupProvider;
+    if (body !== undefined && manualFunding) {
+      const match=/^cards\/([A-Za-z0-9_-]{1,96})\/topup$/.exec(resource);
+      requireValue(liveWrite==='topup' && !!match && key===evidence.reference &&
+        cardDigest(match[1])===evidence.amlDetails?.manual?.cardHash && cents(body?.amount)===evidence.topupGrossCents &&
+        process.env.SCORECHAIN_MODE==='off' && !process.env.SCORECHAIN_API_KEY && !process.env.SCORECHAIN_MIN_SCORE &&
+        verifiedTreasuryPayment(evidence as PaidEvidence));
+    }
     if (body !== undefined && evidence) requireValue(!retiredBusinessPayment(evidence));
     if (businessIssue || (body !== undefined && evidence?.amlProvider === manualProvider)) requireValue(!!reviewed);
     if (prefix === 'IZIPAY_FLEX_ISSUE' && source === 'IZIPAY_FLEX_PILOT' && body !== undefined) {
@@ -177,7 +187,7 @@ function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'top
       if (liveWrite === 'issue' || liveWrite === 'topup') {
         const flag = liveWrite === 'issue' ? 'SURF_PAID_IZIPAY_ENABLED' : 'SURF_PAID_IZIPAY_TOPUP_ENABLED';
         requireValue(process.env[flag] === 'true' && (evidence?.amlProvider === manualProvider
-          ? !!reviewed : scorechainPolicy().state === 'required'));
+          ? !!reviewed : manualFunding || scorechainPolicy().state === 'required'));
       }
       if (liveWrite === 'issue') requireValue(body?.card_type === 'mastercard_applepay' &&
         body.cardholder_email === process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase());
@@ -397,8 +407,8 @@ export async function prepareIzipayWallet(id: string) {
   requireValue(result.card_id === id && result.status === 'armed' && result.expires_in === 600);
 }
 
-export function izipayPaidTopUp() {
-  const { call } = connection('IZIPAY_FLEX_ISSUE', false, 'topup');
+export function izipayPaidTopUp(evidence?:PaidEvidence) {
+  const { call } = connection('IZIPAY_FLEX_ISSUE', false, 'topup',evidence);
   return {
     async terms(binding: Binding & { productSlug?: Product }) {
       const [data, account] = await Promise.all([

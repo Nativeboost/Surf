@@ -1,3 +1,4 @@
+import {topupProvider} from './manual-topup-evidence';
 import { buyerDigest, digest, invoiceSummary, reservedInvoice } from './business-invoice';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
@@ -116,8 +117,11 @@ export async function existingBusinessOrder(app: Core.Strapi, c: Pick<Buyer,'sub
   if (!invoice) return firstOrder(app,c.subject);
   const rows=await reservedOrders(app,c.subject);
   // A late receipt on a superseded address is a blocking case again.
-  return rows.find(row=>row.reference!==invoice.reference && !unpaidReservation(row,true)) ??
-    rows.find(row=>row.reference===invoice.reference) ?? null;
+  const issue=rows.find(row=>row.reference===invoice.reference);
+  return rows.find(row=>row.reference!==invoice.reference && !unpaidReservation(row,true) &&
+    !(issue?.issuerState==='issued' && row.amlProvider===topupProvider && row.checkoutKind==='izipay_topup' &&
+      row.customerRef===issue.customerRef && row.customerEmail===issue.customerEmail &&
+      row.topupCardReference===invoice.reference)) ?? issue ?? null;
 }
 
 // The public key registered in Strapi must independently match the Worker.
@@ -161,7 +165,7 @@ export async function heldOrder(app:Core.Strapi,row:Order) {
 }
 
 // Both the log and the deposit slot must identify one and the same allocation.
-async function allocatedDeposit(app:Core.Strapi,row:Order): Promise<string|null> {
+export async function allocatedDeposit(app:Core.Strapi,row:Order): Promise<string|null> {
   if (typeof row.txId!=='string' || !txHash.test(row.txId) ||
       !Number.isSafeInteger(row.transferIndex) || row.transferIndex<0) return null;
   const key=transferKey(row.txId,row.transferIndex);
@@ -279,7 +283,7 @@ function authorize(c: Mandate, actor: Actor) {
 
 // Only the deposit worker runs the paid address lookup. Verify its saved
 // outcome against the claimed log, never a status supplied by the browser.
-async function queuedScreening(app:Core.Strapi,row:Order) {
+export async function queuedScreening(app:Core.Strapi,row:Order,units='5000000') {
   const entries=await app.db.query(events).findMany({
     where:{reference:row.reference,eventKind:{$in:['aml_queued','tatum_sender_hold']}},
     select:['documentId','eventKind','createdAt','details'],limit:2,
@@ -291,20 +295,20 @@ async function queuedScreening(app:Core.Strapi,row:Order) {
   const receivedAt=new Date(row.receivedAt).getTime();
   const log=d?.transfers?.[0];
   if (d?.tatumSender!=='not_listed' || d.overflow!==false || d.paymentState!=='received' ||
-      d.txId!==row.txId || d.transferIndex!==row.transferIndex || d.receivedUnits!=='5000000' ||
+      d.txId!==row.txId || d.transferIndex!==row.transferIndex || d.receivedUnits!==units ||
       new Date(d.receivedAt).getTime()!==receivedAt || !(screenedAt>=receivedAt && screenedAt<=Date.now()) ||
       !Array.isArray(d.transfers) || d.transfers.length!==1 || log?.id!==row.txId ||
-      log.index!==row.transferIndex || log.units!=='5000000' || log.at!==receivedAt) return null;
+      log.index!==row.transferIndex || log.units!==units || log.at!==receivedAt) return null;
   return {screenedAt,screeningEventId:documentId};
 }
 
 // The event identifies the log. Recover its sender from the solid TRC-20
 // receipt, outside the write transaction, for both stages of the review.
-async function confirmedSender(row:Order) {
+export async function confirmedSender(row:Order,units=5000000n) {
   const history=await mainnetTransfers(row.address,new Date(row.openedAt).toISOString());
   const t=history.transfers[0];
   if (history.overflow || history.transfers.length!==1 || t.id!==row.txId ||
-      t.index!==row.transferIndex || t.units!==5000000n || t.at!==new Date(row.receivedAt).getTime() ||
+      t.index!==row.transferIndex || t.units!==units || t.at!==new Date(row.receivedAt).getTime() ||
       t.at<new Date(row.openedAt).getTime() || t.at>new Date(row.expiresAt).getTime() ||
       !/^[0-9a-f]{40}$/.test(t.from) || /^0+$/.test(t.from) ||
       [row.address,row.treasuryAddress].some(a=>addressHex(a)===t.from)) return null;

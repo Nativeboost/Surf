@@ -208,6 +208,41 @@ function saveSigner(source:string) {
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }
 
+function TopupReview({grant,reference}:{grant:Grant;reference:string}) {
+  const {get,post}=useFetchClient();
+  const url='/surf-finance/business-topup-review';
+  const [current,show]=useState<Review>();
+  const [message,tell]=useState('');
+  const [busy,wait]=useState(false);
+  async function load() {
+    wait(true);show(undefined);tell('');
+    try {
+      const {data}=await get<Review|{state:'idle'}>(url);
+      if (data.state==='idle') tell('Нет пополнений, ожидающих подписи.');
+      else if (data.facts && data.scope && data.subject) show(data);
+      else throw Error();
+    } catch {tell('Не удалось сверить платёж. Проверьте статус в Live Sales.');}
+    finally {wait(false);}
+  }
+  return <section>
+    <h3>Пополнение Business</h3>
+    <button type="button" disabled={busy} style={recoveryButton} onClick={load}>
+      {busy?'Проверяем…':'Проверить пополнение'}
+    </button>
+    {message && <p role="status">{message}</p>}
+    {current?.facts && current.scope && <InlineBusinessReview owner={grant.owner} spki={grant.spki}
+      subject={current.subject} reference={reference} facts={current.facts} scope={current.scope}
+      onArchive={downloadReviewFile} submit={async ({spki,report})=>{
+        if (spki!==grant.spki || report.scope!==current.scope) throw Error();
+        const {data}=await post<{state:string}>(url,report);
+        if (data.state==='payer_verified') return load();
+        if (!['hold','transfer_verified'].includes(data.state)) throw Error();
+        show(undefined);
+        tell(data.state==='hold'?'Пополнение приостановлено.':'Проверка завершена. Подтверждение казначейства и зачисления смотрите в Live Sales.');
+      }}/>}
+  </section>;
+}
+
 export function BusinessReview() {
   const {get,post} = useFetchClient();
   const [setup,setSetup] = useState<Setup>();
@@ -313,6 +348,8 @@ export function BusinessReview() {
         Выставить счёт Business · 5 USDT
       </button>
     </>}
+    {reviewer && setup?.proposal && setup.checks?.enrolled && setup.invoice && !setup.rotation &&
+      <TopupReview key={setup.proposal.spki} grant={setup.proposal} reference={setup.invoice.reference}/>}
     {setup?.invoice && reserved(setup.invoice) && <div role="status">
       <strong>Счёт Business · 5 USDT · TRON</strong>
       <p>{setup.invoice.reference}</p>

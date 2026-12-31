@@ -1,6 +1,8 @@
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import type { Buyer } from '../customer/invoice';
+import {currentTopup,manualTopupCard,manualTopupEnabled} from './manual-topup';
+import {cardDigest,topupProvider} from './manual-topup-evidence';
 import { scorechainPolicy } from './scorechain';
 import { assertLedgerReady, ledgerEnabled, markIssuerBalanceForRefresh } from './customer-ledger';
 import { paidKeyAllows } from './issuers/paid-key';
@@ -22,7 +24,8 @@ const invalid = () => new errors.ValidationError('Live top-up unavailable. Check
 export function canOfferLiveTopUp(app: Core.Strapi, buyer: Buyer, requested?: unknown) {
   const config = liveTopUpConfig(app);
   const product = pilotProduct(app, buyer, requested);
-  return Boolean(config && scorechainPolicy().state === 'required' && product &&
+  return Boolean(config && product &&
+    (scorechainPolicy().state === 'required' || (product===businessProduct && manualTopupEnabled(buyer))) &&
     (product !== businessProduct || businessSubsidyLimit(app, buyer) != null) &&
     process.env.TATUM_API_KEY?.trim() && paidWebhookSecret());
 }
@@ -101,6 +104,7 @@ export async function quoteLiveTopUp(app: Core.Strapi, buyer: Buyer, input: Reco
   const business = card.productSlug === businessProduct;
   const limit = business ? businessSubsidyLimit(app, buyer) : 0;
   if (limit === null || (business && (!card.fundingReady || card.customerEmail !== buyer.email))) throw invalid();
+  if (business && manualTopupEnabled(buyer) && await manualTopupCard(app,buyer,cardReference)!==cardDigest(card.id)) throw invalid();
   if (business && !await customerRoom(app.db.connection, buyer.subject, grossCents)) throw invalid();
   const [terms, tariffs] = await Promise.all([
     izipayPaidTopUp().terms(card).catch(() => null), listTopUpTariffs(app, false),
@@ -113,7 +117,7 @@ export async function quoteLiveTopUp(app: Core.Strapi, buyer: Buyer, input: Reco
   return { ...amount, cardReference };
 }
 
-type FundingOrder = {
+type FundingOrder = import('./paid-card-policy').PaidEvidence & {
   id: number; reference: string; productSlug: string; customerRef: string; issuerAttemptAt: string;
   topupCardReference: string; topupGrossCents: number; topupCreditCents: number; topupReceiptId?: string;
 };
@@ -127,6 +131,7 @@ async function reserveSubmission(app: Core.Strapi, id: number, maximum: number, 
     const row = await store.findOne({ where });
     if (!row || !paidKeyAllows(row.productSlug, row.customerRef, row.customerEmail) ||
         !await confirmedOrderFunds(app, trx, row)) return null;
+    if (row.amlProvider===topupProvider && !await currentTopup(app,row)) return null;
     if (row.productSlug === businessProduct && !await customerRoom(trx, row.customerRef, row.totalCents)) return null;
     if (row.totalCents > maximum || await usedFundingBudget(trx) + row.topupGrossCents > budget) return null;
     const issuerAttemptAt = new Date();
@@ -139,7 +144,8 @@ async function reserveSubmission(app: Core.Strapi, id: number, maximum: number, 
 
 async function reconcileReceipt(app: Core.Strapi, row: FundingOrder, receiptId: string, attribution?: { actor: string }) {
   const card = await targetCard(app, row.customerRef, row.topupCardReference);
-  if (!card || card.productSlug !== row.productSlug) throw invalid();
+  if (!card || card.productSlug !== row.productSlug ||
+      (row.amlProvider===topupProvider && cardDigest(card.id)!==row.amlDetails?.manual?.cardHash)) throw invalid();
   const receipt = await izipayPaidTopUp().receipt(card.id, receiptId);
   const attempt = Date.parse(row.issuerAttemptAt);
   const created = Date.parse(receipt.createdAt);
@@ -214,7 +220,7 @@ export async function reconcileLiveCardTopUps(app: Core.Strapi) {
           data: { issuerCheckAt: new Date(Date.now() + 10 * 60_000) } });
         continue;
       }
-      const receiptId = await issuer.submit(target.id, claim.topupGrossCents, claim.reference);
+      const receiptId = await izipayPaidTopUp(claim).submit(target.id, claim.topupGrossCents, claim.reference);
       const saved = await transition(app, row.id, 'topup_receipt_received', {
         where: { id: row.id, issuerState: { $in: ['issuing', 'issuer_review'] }, topupReceiptId: { $null: true } },
         data: { topupReceiptId: receiptId, issuerState: 'issuer_pending', issuerCheckAt: new Date(Date.now() + twoMinutes) },

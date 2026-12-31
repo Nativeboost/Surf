@@ -1,5 +1,7 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice, saveInvoice } from './business-invoice';
 import { existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview, pendingReservation, reservedOrders, reservedReviewer, unpaidReservation } from './manual-aml';
+import {currentTopup,manualTopupCard,manualTopupEnabled} from './manual-topup';
+import {topupIntake,topupProvider} from './manual-topup-evidence';
 import { directBusinessIssue, verifyBusinessReceipt, manualProvider, mandate, reservedIntake, validAdmission } from './manual-aml-evidence';
 import { cardMailReady } from '../customer/pilot-mail';
 import { relayLiveNotices } from './activation-receipt';
@@ -343,10 +345,13 @@ export async function createLiveDeposit(
     const admission = manual ? await manualAdmission(app,buyer,destination) : null;
     if (business && !topup && !manual && app.db.dialect.client === 'postgres' &&
         await payerReview(app,buyer.subject)) throw new errors.ValidationError('Business under review.');
-    if (manual ? !admission : !held && policy.state !== 'required')
+    const cardHash=business && load && manualTopupEnabled(buyer)
+      ? await manualTopupCard(app,buyer,load.cardReference,destination) : null;
+    if (manual ? !admission : !held && !cardHash && policy.state !== 'required')
       throw new errors.ValidationError('Paid card checkout unavailable.');
     const created = await store.create({data:{
-      ...(held ? {amlProvider:manualProvider,amlDetails:{manual:{intake:reservedIntake}}} :
+      ...(cardHash ? {amlProvider:topupProvider,amlDetails:{manual:{intake:topupIntake,cardHash}}} :
+        held ? {amlProvider:manualProvider,amlDetails:{manual:{intake:reservedIntake}}} :
         admission ? {amlProvider:manualProvider,amlDetails:{manual:{admission}}} :
         {amlProvider:'scorechain',scorechainMinimum:policy.minimum}),
       ...(business ? { surfSubsidyCents: Math.max(0, load ? load.issuerCents - load.customerCents : feeLimit - pilotIssueCents) } : {}),
@@ -408,6 +413,10 @@ async function prepareAddress(app: Core.Strapi, row: PendingDeposit) {
     return;
   }
   const opened = Date.now();
+  if (row.amlProvider===topupProvider) {
+    const saved=await store.findOne({where:owned});
+    if (!saved || saved.amlStatus!=='required' || !await currentTopup(app,saved)) return;
+  }
   if (row.amlProvider === manualProvider) {
     const c = mandate();
     const saved = await store.findOne({where:owned});
@@ -432,7 +441,9 @@ async function prepareAddress(app: Core.Strapi, row: PendingDeposit) {
 // Use only the sender decoded from the confirmed token event. A change to
 // the invitation must not silently exempt an outstanding Business order.
 async function businessSenderCheck(row: PendingDeposit, from: string) {
-  if (row.checkoutKind !== paidCheckout || row.productSlug !== businessProduct ||
+  if (row.amlProvider===topupProvider) {
+    if (row.checkoutKind!==paidTopUp || row.productSlug!==businessProduct) return 'unavailable';
+  } else if (row.checkoutKind !== paidCheckout || row.productSlug !== businessProduct ||
       row.totalCents !== pilotIssueCents) return;
   if (!row.customerRef || row.customerRef !== process.env.SURF_BUSINESS_PILOT_SUBJECT ||
       !row.customerEmail || row.customerEmail !== process.env.SURF_BUSINESS_PILOT_EMAIL?.trim().toLowerCase() ||
@@ -471,7 +482,7 @@ export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
   const hold = senderCheck === 'flagged' || senderCheck === 'unavailable';
   // A negative list match still requires the invoice's original signed or automated review.
   const queue = hold ? {amlStatus:'review',nextCheckAt:null} :
-    exact && row.amlProvider === manualProvider ? {amlStatus:'pending',nextCheckAt:null} :
+    exact && (row.amlProvider === manualProvider || row.amlProvider===topupProvider) ? {amlStatus:'pending',nextCheckAt:null} :
     exact ? amlQueue({amlStatus:isPaid ? 'required' : row.amlStatus},first.at) : {};
   const event = hold ? 'tatum_sender_hold' : exact ? ('amlStatus' in queue ? 'aml_queued' : 'accepted') : 'review';
   try {
@@ -544,6 +555,8 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
     if ((!held && (!c || !validAdmission(c,row))) || row.customerEmail !== buyer.email || row.amlStatus !== 'required')
       state = 'review';
   }
+  if (state==='awaiting' && row.amlProvider===topupProvider &&
+      (row.customerEmail!==buyer.email || row.amlStatus!=='required' || !await currentTopup(app,row))) state='review';
   const showAddress = state === 'awaiting' && hasManagedIntake(row.checkoutKind);
   return {reference,mode:'tron_mainnet',state,totalCents:row.totalCents,productName:row.productName,productSlug:row.productSlug,
     ...(row.checkoutKind === paidTopUp ? { purpose:'topup', cardReference:row.topupCardReference, creditCents:row.topupCreditCents } : {}),

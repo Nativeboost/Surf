@@ -74,7 +74,7 @@ async function receiptTotals(app:Core.Strapi) {
 const receiptFields=['customerEmail','productSlug','issuerProvider','openedAt','expiresAt','amlStatus','amlDetails','priorBusinessReview','amlProvider','scorechainMinimum','reference','customerRef','address','receivedUnits','totalCents','paymentState','paidAt',
   'txId','treasuryTxId','sweepState','overpayment','receivedAt','transferIndex','treasuryAddress',
   'checkoutKind','issuerState','paymentReviewReason','issuerReviewReason','issuerFeeCents','refundedAt','refundTxId',
-  'additionalPaymentReview','topupReceiptId','topupCreditCents','topupObservedCents'];
+  'additionalPaymentReview','topupReceiptId','topupGrossCents','topupCardReference','topupCreditCents','topupObservedCents'];
 
 export async function flagPayment(app:Core.Strapi,reference:string,action:unknown,actor:string) {
   if (!purchaseRef.test(reference) || (action!=='take' && action!=='release') || !/^admin:[1-9]\d*$/.test(actor))
@@ -92,7 +92,7 @@ export async function flagPayment(app:Core.Strapi,reference:string,action:unknow
 }
 
 export async function liveSales(app:Core.Strapi,page:number,queue='all',search='',actor='') {
-  const review={$or:[{amlProvider:'manual_business_v1',amlStatus:'pending'},{paymentState:'review'},{sweepState:'review'},{issuerState:'issuer_review'},
+  const review={$or:[{amlProvider:{$in:['manual_business_v1','manual_business_topup_v1']},amlStatus:'pending'},{paymentState:'review'},{sweepState:'review'},{issuerState:'issuer_review'},
     {issuerReviewReason:{$in:['missing_payment_evidence','topup_terms_or_liquidity']}},{additionalPaymentReview:true}]};
   const debt={$or:[{overpayment:{$notNull:true}},{issuerState:'issuer_failed',refundedAt:{$null:true}}]};
   const filters:Record<string,Record<string,unknown>>={

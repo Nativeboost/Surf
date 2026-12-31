@@ -327,7 +327,11 @@ function checkoutFixture() {
         return {count:1};
       }},
     './scorechain':{scorechainPolicy:()=>({state:'off'})}};
+  modules['./custody']={mainnets:{TRON:{tokens:{USDT:'test-contract'}}}};
+  modules['./manual-topup-evidence']=load('manual-topup-evidence',modules);
   const review=modules['./manual-aml']=load('manual-aml',modules);
+  modules['./manual-topup']=load('manual-topup',modules);
+  modules['./live-card-topup']={};
   const deposit=load('live-deposit',modules);
   modules['./business-collection-status']=load('business-collection-status',modules);
   const setup=load('business-review-setup',{...modules,'./live-deposit':deposit});
@@ -403,7 +407,7 @@ function checkoutFixture() {
     delete env.SURF_BUSINESS_AML_MANDATE;
     await db.store().set({key:'pilot-enrollment-v1-'+buyer.subject,value:null});
   };
-  return {db,actor,review,buyer,deposit,setup,terms,clock,offer,state,make,pay,view,expire,observe,pin,legacy};
+  return {db,actor,review,buyer,deposit,setup,modules,terms,clock,offer,state,make,pay,view,expire,observe,pin,legacy};
 }
 
 function withPilot(title,run){
@@ -420,9 +424,9 @@ function withPilot(title,run){
   });
 }
 
-function signedReport(pair,scope,decision='pass',assessment='d',at=Date.now()){
+function signedReport(pair,scope,decision='pass',assessment='d',at=Date.now(),domain=evidence.manualProvider){
   const fields={scope,at,decision,sanctions:'b'.repeat(64),source:'c'.repeat(64),assessment:assessment.repeat(64)};
-  const signature=sign('sha256',Buffer.from(JSON.stringify([evidence.manualProvider,...Object.values(fields)])),
+  const signature=sign('sha256',Buffer.from(JSON.stringify([domain,...Object.values(fields)])),
     {key:pair.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64');
   return {...fields,signature};
 }
@@ -1345,6 +1349,132 @@ withPilot('the confirmed held deposit needs a signed payer decision, pinned key 
     assert.equal(evidence.manualCleared({...row,...change}),false);
   delete env.SURF_BUSINESS_AML_MANDATE;
   assert.equal(evidence.manualCleared(row),false);
+});
+
+withPilot('Business top-ups require a new signed case, a matching active card and treasury settlement before POST',
+  async({db,make,terms,pin,review,state,observe,modules,buyer,deposit,view})=>{
+  const {reference}=await make(), {pair}=await pin();
+  await make(reviewer,{...terms,reference});
+  await observe();
+  const issueReport=async assessment=>{
+    const report=signedReport(pair,(await review.businessReview(db,reviewer)).scope,'pass',assessment);
+    await review.submitBusinessReview(db,reviewer,report);
+    return report;
+  };
+  const old=await issueReport('d');
+  await issueReport('e');
+  const issue=state.row;
+  assert.ok(evidence.manualCleared(issue));
+  Object.assign(issue,{issuerState:'issued',issuerCardId:'izipay:fixture',issuerLast4:'1234',issuerNetwork:'mastercard',
+    issuerStatus:'active',openOrderKey:null,paymentState:'confirmed',sweepState:'custody'});
+  state.extraClaims=[state.claim];
+  state.claim=null;
+  const policy=modules['./paid-card-policy'], top=modules['./manual-topup'];
+  const {topupProvider}=modules['./manual-topup-evidence'];
+  const checks=load('amlbot',modules);
+  const treasury=load('paid-card-policy',{...modules,'./amlbot':checks});
+  Object.assign(policy,{businessWalletRequired:()=>false,liveTopUpConfig:()=>({maxCents:50000,dailyBudgetCents:200000}),
+    hasManagedIntake:k=>k==='izipay_topup'||k==='paid_izipay',minTopUpCents:500,orderReference:/^live-[a-f0-9]{32}$/});
+  const trx=()=>({where(){return this},whereRaw(){return this},whereNotNull(){return this},sum:async()=>[{used:0}],
+    forUpdate(){return this},first:async()=>({id:state.row.id})});
+  trx.raw=async()=>{};
+  db.db.transaction=fn=>fn({trx});db.db.connection=trx;
+  modules['./issuers/izipay'].izipayPaidTopUp=()=>({terms:async()=>({bps:200,networkCents:150,liquidityCents:10000})});
+  modules['./issuers/registry']={cardRoute:()=>({id:'fixture'})};
+  modules['./top-up']=load('top-up',{});
+  const funding=load('live-card-topup',modules);
+  Object.assign(modules['./live-card-topup'],funding);
+  const input={nonce:'c'.repeat(32),cardReference:reference,grossCents:1234,creditCents:1191};
+  const buy=()=>deposit.createLiveDeposit(db,buyer,input,'izipay_topup');
+  issue.issuerStatus='frozen';
+  await assert.rejects(buy());
+  issue.issuerStatus='active';
+  assert.equal(funding.canOfferLiveTopUp(db,{...buyer,email:'else@example.invalid'},terms.slug),false);
+  assert.equal(await top.manualTopupCard(db,buyer,'live-'+'a'.repeat(32)),null);
+  const loadOrder=await buy();
+  assert.notEqual(loadOrder.reference,reference);
+  assert.deepEqual(await buy(),loadOrder);
+  const row=state.row;
+  assert.equal(row.amlProvider,topupProvider);
+  await deposit.checkLiveDeposit(db,{...row});
+  assert.equal((await view()).state,'awaiting');
+  issue.issuerCardId='izipay:other';
+  assert.equal((await view()).address,null);
+  issue.issuerCardId='izipay:fixture';
+  state.transferAddress=row.address;
+  state.transfer={id:'a'.repeat(64),index:5,units:12340000n,from:'1'.repeat(40),at:Date.now()};
+  await deposit.checkLiveDeposit(db,{...row});
+  assert.equal(state.senderChecks,2);
+  assert.equal(row.amlStatus,'pending');
+  assert.equal(row.nextCheckAt,null);
+  const inspect=()=>top.businessTopupReview(db,reviewer);
+  const submit=(report,actor=reviewer)=>top.submitBusinessTopupReview(db,actor,report);
+  const signStage=(stage,assessment,decision='pass')=>signedReport(pair,stage.scope,decision,assessment,Date.now(),topupProvider);
+  await assert.rejects(top.businessTopupReview(db,otherAdmin));
+  await assert.rejects(submit(old));
+  const payer=await inspect();
+  assert.equal(payer.state,'payer');
+  const first=signStage(payer,'d');
+  await assert.rejects(submit(first,otherAdmin));
+  await assert.rejects(submit(signedReport(pair,payer.scope)));
+  const event=state.events.find(e=>e.reference===row.reference&&e.eventKind==='aml_queued');
+  event.details.tatumSender='flagged';
+  await assert.rejects(submit(first));
+  event.details.tatumSender='not_listed';
+  const claim=state.claim;
+  state.claim=null;
+  await assert.rejects(submit(first));
+  state.claim=claim;
+  assert.equal((await submit(first)).state,'payer_verified');
+  assert.equal(row.amlStatus,'pending');
+  assert.equal(checks.amlCleared({...row,amlStatus:'clear'}),false);
+  await assert.rejects(submit(first));
+  const transfer=await inspect();
+  assert.equal(transfer.state,'transfer');
+  const approval=signStage(transfer,'e');
+  await assert.rejects(submit(signStage(transfer,'d')));
+  const before=structuredClone(row);
+  assert.equal((await submit(signStage(transfer,'e','hold'))).state,'hold');
+  assert.equal(checks.amlCleared(row),false);
+  await assert.rejects(submit(approval));
+  Object.assign(row,before);
+  assert.equal((await submit(approval)).state,'transfer_verified');
+  await assert.rejects(submit(approval));
+  assert.equal(checks.amlCleared(row),true);
+  for(const delta of [{reference},{reference:'live-'+'7'.repeat(32)},{topupCardReference:'live-'+'8'.repeat(32)},
+    {customerEmail:'other@example.invalid'},{topupGrossCents:row.topupGrossCents+1},{additionalPaymentReview:true},
+    {txId:'1'.repeat(64)},{transferIndex:6},{productSlug:'virtual-card'},{amlProvider:evidence.manualProvider},
+    {checkoutKind:'paid_izipay'},{amlStatus:'pending'},{receivedUnits:'5000000'}])
+    assert.equal(checks.amlCleared({...row,...delta}),false,JSON.stringify(delta));
+  const settled={...row,paymentState:'confirmed',paidAt:new Date(),sweepState:'confirmed',
+    treasuryTxId:'9'.repeat(64),treasuryTransferIndex:0};
+  assert.ok(treasury.verifiedTreasuryPayment(settled));
+  let posts=0;
+  const gateway=load('issuers/izipay',{'../manual-topup-evidence':modules['./manual-topup-evidence'],
+    '../manual-aml-evidence':evidence,'../amlbot':checks,'../paid-card-policy':treasury,'../scorechain':modules['./scorechain'],
+    './paid-key':{paidKeySource:()=>'IZIPAY_FLEX_PILOT'},'./contract':{...load('issuers/contract',{}),
+      requestJson:async(url,headers,raw)=>{
+        assert.equal(headers['X-Idempotency-Key'],row.reference);
+        posts++;
+        return {success:true,data:{card_id:'fixture',funded_from:'balance',amount_usd:JSON.parse(raw).amount,topup_id:'receipt'}};
+      }}});
+  const config={IZIPAY_FLEX_PILOT_KEY:'izpk_live_fixture',SURF_BUSINESS_PILOT_ENABLED:'true',SURF_PAID_IZIPAY_TOPUP_ENABLED:'true'};
+  Object.assign(env,config);
+  try {
+    const post=(proof,id='fixture',ref=row.reference,amount=row.topupGrossCents)=>gateway.izipayPaidTopUp(proof).submit(id,amount,ref);
+    await assert.rejects(post(row));
+    await assert.rejects(post({...settled,sweepState:'custody'}));
+    await assert.rejects(post({...settled,treasuryTxId:null}));
+    await assert.rejects(post(settled,'wrong'));
+    await assert.rejects(post(settled,'fixture',reference));
+    await assert.rejects(post(settled,'fixture',row.reference,row.topupGrossCents+1));
+    env.SURF_PAID_IZIPAY_TOPUP_ENABLED='false';
+    await assert.rejects(post(settled));
+    env.SURF_PAID_IZIPAY_TOPUP_ENABLED='true';
+    assert.equal(posts,0);
+    assert.equal(await post(settled),'receipt');
+    assert.equal(posts,1);
+  } finally {for(const key of Object.keys(config))delete env[key];}
 });
 
 test('only the active, pinned operator receives enrollment and signing privileges',async()=>{

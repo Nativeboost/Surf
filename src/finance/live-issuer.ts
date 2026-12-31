@@ -8,6 +8,7 @@ import { paidKeyAllows } from './issuers/paid-key';
 import { inspectExistingFlexCard, izipayPaidCard, prepareIzipayWallet, readIzipayCardBalance } from './issuers/izipay';
 import { transition } from './payment-events';
 import { businessProduct, businessWalletRequired, liveTopUpConfig, pilotProduct, paidCheckout } from './paid-card-policy';
+import {manualTopupEnabled,manualTopupCard} from './manual-topup';
 import { canOfferLiveTopUp } from './live-card-topup';
 import { ledgerEnabled, syncIssuerCardBalance } from './customer-ledger';
 
@@ -42,7 +43,7 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
       where: { ownerSubject: buyer.subject, state: 'issued' },
       select: ['reference', 'last4', 'frozen'],
     })]);
-  return [...cards.map((c) => {
+  return [...await Promise.all(cards.map(async (c) => {
     const product = pilotProduct(app, buyer, c.productSlug);
     return {
       slug: c.productSlug,
@@ -60,9 +61,10 @@ export async function issuedCards(app: Core.Strapi, buyer: Buyer) {
       ...(funding && c.productSlug === product ? { maxTopUpCents: funding.maxCents } : {}),
       canTopUp: (product !== businessProduct || (c.customerEmail === buyer.email &&
           (!walletRequiredForTopUp || Boolean(c.walletPreparedAt && c.walletAcknowledgedAt)))) &&
-        c.productSlug === product && c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.issuerStatus === 'active' && canOfferLiveTopUp(app,buyer,c.productSlug),
+        c.productSlug === product && c.checkoutKind === paidCheckout && c.issuerProvider === 'izipay' && c.issuerStatus === 'active' && canOfferLiveTopUp(app,buyer,c.productSlug) &&
+        (product!==businessProduct || !manualTopupEnabled(buyer) || !!await manualTopupCard(app,buyer,c.reference)),
     };
-  }), ...previous.map((c) => ({
+  })), ...previous.map((c) => ({
     reference: c.reference, productName: 'Flex+', last4: c.last4,
     network: 'mastercard', status: c.frozen ? 'frozen' : 'active',
     canReadBalance: ledgerEnabled(app),

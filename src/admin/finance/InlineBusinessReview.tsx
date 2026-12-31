@@ -39,10 +39,31 @@ const keyStatus={
 };
 
 // Keep the exact field order of admissionFacts / transferFacts on the server.
-function canonical({facts:f,owner,scope,spki}:Props) {
+function canonical({facts:f,owner,scope,spki,subject,reference:card}:Props) {
   if (!hash(owner) || !hash(scope) || !address(f.treasury) ||
       (spki!==undefined && !/^[A-Za-z0-9+/]{122}==$/.test(spki)) ||
       (f.stage!=='payer' && f.stage!=='transfer')) return null;
+  if (f.provider==='manual_business_topup_v1') {
+    const {reference,cardReference,cardHash,customerCents,issuerCents,creditCents,sender,address:deposit,txId,index,
+      receivedAt,screeningEventId,prior}=f;
+    if (!subject || !spki || typeof reference!=='string' || !/^live-[a-f0-9]{32}$/.test(reference) ||
+        typeof cardReference!=='string' || !/^live-[a-f0-9]{32}$/.test(cardReference) || cardReference!==card ||
+        reference===card || !hash(cardHash) || !hash(txId) || !address(deposit) || deposit===f.treasury ||
+        typeof customerCents!=='number' || !Number.isSafeInteger(customerCents) || customerCents<500 || customerCents>50000 ||
+        creditCents!==customerCents-Math.floor((customerCents*350+5000)/10000) || typeof issuerCents!=='number' ||
+        !Number.isSafeInteger(issuerCents) || issuerCents<500 || issuerCents<Number(creditCents) ||
+        typeof sender!=='string' || !/^41(?!0{40}$)[a-f0-9]{40}$/.test(sender) ||
+        typeof index!=='number' || !Number.isSafeInteger(index) || index<0 ||
+        typeof receivedAt!=='number' || !Number.isSafeInteger(receivedAt) ||
+        receivedAt>Date.now() || Date.now()-receivedAt>=86_400_000 ||
+        typeof screeningEventId!=='string' || !/^[0-9a-f]{32}$/.test(screeningEventId) ||
+        (f.stage==='transfer' && !hash(prior))) return null;
+    const text=JSON.stringify({provider:f.provider,stage:f.stage,owner,reviewer:reviewerId,product:'apple-google-pay',
+      network:'TRON-mainnet',contract:'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',units:String(customerCents*10000),
+      treasury:f.treasury,reference,cardReference,cardHash,customerCents,issuerCents,creditCents,
+      sender,address:deposit,txId,index,receivedAt,screeningEventId,...(f.stage==='transfer'?{prior}:{})});
+    return text===JSON.stringify(f) ? text : null;
+  }
   const expected = {provider:'manual_business_v1',stage:f.stage,owner,pilot,reviewer:reviewerId,
     product:'apple-google-pay',quantity:1,network:'TRON-mainnet',
     contract:'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',units:'5000000',treasury:f.treasury};
@@ -83,6 +104,9 @@ export function InlineBusinessReview(props:Props) {
 function ReviewStage(props:Props & {text:string}) {
   const {facts,scope,owner,spki,submit,text}=props;
   const transfer=facts.stage==='transfer';
+  const topup=facts.provider==='manual_business_topup_v1';
+  const title=topup ? props.subject+' · Пополнение Business · '+(Number(facts.customerCents)/100).toFixed(2)+' USDT' :
+    'surf-account-6 · Business · 5 USDT';
   const password=useRef<HTMLInputElement>(null);
   const repeat=useRef<HTMLInputElement>(null);
   const backup=useRef<HTMLInputElement>(null);
@@ -165,7 +189,9 @@ function ReviewStage(props:Props & {text:string}) {
       if (mounted.current) setCheckResult('Не удалось проверить или сохранить копию. Проверьте настройки браузера.');
     } finally {if (mounted.current) setChecking(false);}
   }
-  const effect=decision==='hold' ? (transfer ? 'Остановить обработку перевода и выпуск карты' : 'Остановить обработку счёта') :
+  const effect=topup && decision==='hold' ? 'Остановить пополнение' :
+    topup && transfer ? 'Разрешить перевод в казначейство и пополнение после остальных проверок' :
+    decision==='hold' ? (transfer ? 'Остановить обработку перевода и выпуск карты' : 'Остановить обработку счёта') :
     transfer ? 'Разрешить расчёты и выпуск карты после остальных проверок' :
       'Подтвердить плательщика. Перевод потребуется проверить отдельно';
   async function linkEvidence(key:EvidenceKey,input:File|string) {
@@ -210,8 +236,9 @@ function ReviewStage(props:Props & {text:string}) {
     const action=decision==='pass' ? 'Одобрить' : 'Приостановить';
     const stage=(transfer ? 'Перевод' : 'Плательщик')+(automatic ?
       ' · '+automatic.receipt.reference+' · TXID '+automatic.receipt.txId+' · событие '+automatic.receipt.index :
-      transfer ? ' · '+facts.txId+' · событие '+facts.index : '');
-    if (!window.confirm([action+'? '+effect+'.','surf-account-6 · Business · 5 USDT · TRON',stage,
+      transfer || topup ? ' · '+facts.txId+' · событие '+facts.index : '');
+    if (!window.confirm([action+'? '+effect+'.',title+' · TRON',stage,
+      ...(topup ? ['Счёт '+facts.reference+' · карта '+facts.cardReference+' · к зачислению '+(Number(facts.creditCents)/100).toFixed(2)+' USD'] : []),
       'Отпечаток данных '+scope,'Вы подпишете и отправите решение в Strapi.'].join('\n'))) return;
     let sent=false;
     wait(true); notify('');
@@ -220,7 +247,8 @@ function ReviewStage(props:Props & {text:string}) {
     clearPassword();
     if (repeat.current) repeat.current.value='';
     try {
-      const signed=await signOnDevice({owner,spki,scope,decision,password:secret,files,backup:keyFile});
+      const signed=await signOnDevice({owner,spki,scope,decision,password:secret,files,backup:keyFile,
+        domain:topup?'manual_business_topup_v1':undefined});
       if (!mounted.current) return;
       const {report,proof,newBackup}=signed;
       if (report.scope!==scope || report.decision!==decision || (spki && signed.spki!==spki)) throw Error();
@@ -249,12 +277,17 @@ function ReviewStage(props:Props & {text:string}) {
   }
 
   return <div style={{display:'grid',gap:12,overflowWrap:'anywhere'}}>
-    <strong>{transfer ? '2. Перевод' : '1. Плательщик'} · surf-account-6 · Business · 5 USDT</strong>
+    <strong>{transfer ? '2. Перевод' : '1. Плательщик'} · {title}</strong>
     <p>Оператор и проверяющий · Strapi ID {reviewerId}</p>
     <div>
       <p>TRON Mainnet · USDT TRC-20 · {String(facts.contract)}</p>
       <p>Кошелёк Surf · {String(facts.treasury)}</p>
-      {transfer && !automatic && <>
+      {topup && <>
+        <p>Заказ карты · {String(facts.cardReference)}</p>
+        <p>С баланса эмитента · {(Number(facts.issuerCents)/100).toFixed(2)} USD · На карту · {(Number(facts.creditCents)/100).toFixed(2)} USD</p>
+        <p>Адрес отправителя не найден в списке Tatum · {String(facts.screeningEventId)}</p>
+      </>}
+      {(transfer || topup) && !automatic && <>
         <p>Счёт · {String(facts.reference)}</p>
         <p>Адрес счёта · {String(facts.address)}</p>
         <p>Отправитель (hex) · {String(facts.sender)}</p>

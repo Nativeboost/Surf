@@ -234,7 +234,7 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
     const evidence = 'surf_paid_izipay_evidence_v5';
     const topup = 'surf_izipay_topup_evidence_v2';
     const subsidy = 'surf_business_subsidy_v1';
-    const screening = 'surf_izipay_aml_v3_receipt';
+    const screening = 'surf_izipay_aml_v4_topup';
     // Only the reserved pilot may wait for both signatures after receipt.
     // Its unsigned record is an exact marker and cannot move funds or issue.
     // A NULL provider belongs to the pre-cutover path. Never backfill it from today's policy.
@@ -321,6 +321,35 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
           AND aml_details->'manual'->'transfer'->>'decision' IS NOT DISTINCT FROM 'pass'
           AND aml_details->'manual'->'transfer'->>'signature' IS NOT NULL
         ))
+      ) OR (
+        aml_provider IS NOT DISTINCT FROM 'manual_business_topup_v1' AND coalesce((
+          checkout_kind = 'izipay_topup' AND product_slug = 'apple-google-pay' AND issuer_provider = 'izipay'
+          AND total_cents BETWEEN 500 AND 50000 AND scorechain_minimum IS NULL
+          AND customer_ref IS NOT NULL AND customer_email IS NOT NULL AND surf_subsidy_cents IS NOT NULL
+          AND topup_card_reference ~ '^live-[0-9a-f]{32}$' AND sweep_state IS DISTINCT FROM 'custody'
+          AND aml_details->'manual'->>'intake' = 'business_topup_v1'
+          AND aml_details->'manual'->>'cardHash' ~ '^[0-9a-f]{64}$'
+          AND aml_details->'scorechain' IS NULL AND aml_details->'uid' IS NULL AND aml_details->'tatumSender' IS NULL
+          AND ((
+            aml_status = 'clear' AND received_units = (total_cents::bigint * 10000)::text
+            AND tx_id ~ '^[0-9a-f]{64}$' AND transfer_index >= 0 AND received_at BETWEEN opened_at AND expires_at
+            AND aml_details->'manual'->>'sender' ~ '^41[0-9a-f]{40}$'
+            AND aml_details->'manual'->>'screeningEventId' ~ '^[0-9a-f]{32}$'
+            AND aml_details->'manual'->'admission'->>'decision' = 'pass'
+            AND aml_details->'manual'->'admission'->>'signature' IS NOT NULL
+            AND aml_details->'manual'->'transfer'->>'decision' = 'pass'
+            AND aml_details->'manual'->'transfer'->>'signature' IS NOT NULL
+          ) OR (
+            issuer_state = 'not_requested' AND issuer_attempt_at IS NULL AND paid_at IS NULL
+            AND treasury_tx_id IS NULL AND treasury_transfer_index IS NULL AND signed_sweep IS NULL AND sweep_tx_id IS NULL
+            AND ((aml_status = 'required' AND payment_state IN ('allocating','awaiting','expired') AND sweep_state IS NULL)
+              OR (aml_status = 'pending' AND payment_state = 'received' AND sweep_state = 'waiting'
+                AND received_units = (total_cents::bigint * 10000)::text AND payment_review_reason IS NULL
+                AND tx_id IS NOT NULL AND transfer_index >= 0 AND received_at IS NOT NULL)
+              OR (aml_status IN ('required','review') AND payment_state = 'review'
+                AND (sweep_state IS NULL OR sweep_state = 'review')))
+          ))
+        ),false)
       ) OR (
         aml_details->'manual' IS NULL AND
         aml_provider IS NOT DISTINCT FROM 'scorechain' AND checkout_kind IS NOT NULL
@@ -410,13 +439,14 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
     // No provider handover. Preserve old reports and the decision pinned to each receipt.
     const pinned = await trx('pg_trigger').where('tgname','surf_keep_business_evidence')
       .whereRaw('tgrelid = to_regclass(?)',[table]).first();
-    if (!pinned || await hasConstraint(table, 'surf_paid_izipay_evidence_v4')) {
+    if (!pinned || await hasConstraint(table, 'surf_izipay_aml_v3_receipt') || await hasConstraint(table, 'surf_paid_izipay_evidence_v4')) {
       await trx.raw(`CREATE OR REPLACE FUNCTION surf_keep_business_evidence() RETURNS trigger
         LANGUAGE plpgsql AS $$
         BEGIN
           IF OLD.prior_business_review::jsonb IS DISTINCT FROM NEW.prior_business_review::jsonb
              OR (OLD.aml_provider IS DISTINCT FROM NEW.aml_provider AND
-               (OLD.aml_provider IN ('manual_business_v1','amlbot_business_v1') OR NEW.aml_provider = 'amlbot_business_v1')) THEN
+               (OLD.aml_provider IN ('manual_business_v1','amlbot_business_v1','manual_business_topup_v1')
+                OR NEW.aml_provider IN ('amlbot_business_v1','manual_business_topup_v1'))) THEN
             RAISE EXCEPTION 'Business review evidence is immutable';
           END IF;
           RETURN NEW;
@@ -427,7 +457,7 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
         ON ?? FOR EACH ROW EXECUTE FUNCTION surf_keep_business_evidence()`, [table]);
     }
     // Only retire old checks after validating all replacements in this transaction.
-    for (const old of ['surf_paid_izipay_evidence_v4', 'surf_paid_izipay_evidence_v3', 'surf_izipay_aml_v2_renew', 'surf_izipay_aml_v2_held', 'surf_izipay_aml_v2', 'surf_izipay_scorechain_v1', previous, revised, 'surf_business_pilot_load_amount', 'surf_izipay_topup_evidence_check']) {
+    for (const old of ['surf_izipay_aml_v3_receipt', 'surf_paid_izipay_evidence_v4', 'surf_paid_izipay_evidence_v3', 'surf_izipay_aml_v2_renew', 'surf_izipay_aml_v2_held', 'surf_izipay_aml_v2', 'surf_izipay_scorechain_v1', previous, revised, 'surf_business_pilot_load_amount', 'surf_izipay_topup_evidence_check']) {
       if (await hasConstraint(table, old)) await trx.raw('ALTER TABLE ?? DROP CONSTRAINT ??', [table, old]);
     }
     const owner = 'surf_live_transfer_claim_owned';
