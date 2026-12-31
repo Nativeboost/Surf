@@ -54,7 +54,7 @@ export async function transition(app:Core.Strapi,id:number,kind:string,
   return app.db.transaction(async({trx})=>{
     if (receipt && app.db.dialect.client === 'postgres')
       await trx.raw('SELECT pg_advisory_xact_lock(1735082348, hashtext(?))',[transferKey(receipt.id,receipt.index)]);
-    const issuanceNotice = kind === 'collected' || kind === 'issuer_issued';
+    const issuanceNotice = (kind === 'collected' && extra.deferred !== true) || kind === 'issuer_issued';
     const legacyNotice = kind === 'aml_clear' || (['accepted', 'approved'].includes(kind) && change.data.amlStatus == null);
     const order = legacyNotice || issuanceNotice ? await app.db.query(deposits).findOne({ where: { id }, select: ['checkoutKind'] }) : null;
     const shouldNotify = order?.checkoutKind !== 'izipay_topup' && (issuanceNotice ||

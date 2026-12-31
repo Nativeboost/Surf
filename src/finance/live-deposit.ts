@@ -15,7 +15,7 @@ import type { Buyer } from '../customer/invoice';
 import { deriveTronAddress } from './tron-public-address';
 import { checkMainnetReader, checkTatumSender, mainnetTransfers, transferHistory } from './tron-mainnet';
 import { addressHex } from './nile';
-import { reconcileTreasury } from './tron-collection';
+import { reconcileDeferredTreasury, reconcileTreasury } from './tron-collection';
 import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
 import { businessKeyStatus } from './issuers/paid-key';
@@ -629,6 +629,12 @@ export async function reconcileLiveDeposits(app: Core.Strapi) {
     await checkLiveDeposit(app,row).catch(()=>app.log.warn('Mainnet payment verification deferred.'));
   await reconcileLiveCardTopUps(app).catch(()=>app.log.warn('Card top-up reconciliation deferred.'));
   await reconcilePaidCards(app).catch(()=>app.log.warn('Paid card issuance reconciliation deferred.'));
+  if (automaticBusiness()) {
+    const settled=await store.findMany({where:{paymentState:'confirmed',sweepState:'custody',
+      amlProvider:automaticBusinessProvider,issuerState:{$in:['issued','issuer_failed']},nextCheckAt},orderBy,limit:2});
+    for (const row of settled)
+      await reconcileDeferredTreasury(app,row).catch(()=>app.log.warn('Treasury receipt reconciliation deferred.'));
+  }
   await checkAdditionalPayments(app).catch(()=>app.log.warn('Additional TRON transfer queue unavailable.'));
   await relayLiveNotices(app).catch(()=>app.log.warn('Card payment email relay deferred.'));
 }

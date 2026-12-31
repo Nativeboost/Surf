@@ -2,6 +2,17 @@
 
 The pilot is disabled by default. A verified owner can choose one pilot card. With both invitations, they can select Flex+ at its catalog price or buy Business for 5 USDT. The pinned Business owner can top up an active card before or after adding it to Apple Wallet. The owner chooses the amount for each top-up. There is no preset amount or lifetime top-up count. The public prices, OTP registration policy, previous sponsored Flex+ cards and existing paid Flex+ invitation remain separate. No customer identifiers belong in the repository or the report.
 
+## Automatic receipt for one Business card
+
+The optional automatic mode uses the existing Surf receiving wallet, Tatum, the [transaction check](amlbot.md) and the IZIPAY [balance-funded issue endpoint](https://izipay.me/api-docs/). The customer's 5 USDT stays at its assigned Surf address. IZIPAY debits the corporate balance. The customer sees the card only after IZIPAY confirms issuance.
+
+1. Retain the current production configuration and a restore point. Test `database/finance/003-business-receipt.sql` after 002 on an isolated copy of the CMS ledger, then run it once as the ledger owner on the matching production database. The application cannot upgrade its own ledger. Keep `SURF_CUSTOMER_LEDGER_ENABLED=true`.
+2. Verify custody and the backup, issuer balance, tariff, webhook, budget, pilot subject and email. Configure the existing advanced transaction API and verify the provider's authorization and the approved threshold before enabling payments. Preserve the original public reviewer mandate for old signed orders.
+3. Set `AMLBOT_ENABLED=true` and enable `SURF_BUSINESS_AUTOMATIC=true` last. This enables processing of an existing signed and uncollected reservation as well as eligible new purchases. The Risk page shows configuration only. Inspect the payment and issuer events in Sales.
+4. Expect a single deposit claim, a clear transaction result, `business_received` and then `issuer_issued`. A waiting or uncertain result is not a debit authorization. Never create a second order to retry an ambiguous issue. A signed reservation must retain both valid signatures and pass its own transaction check. Holds and existing sweep attempts cannot take this route.
+
+The treasury job never signs a transfer for this mode. After a terminal issuer outcome it checks daily for a separate, verified transfer to treasury. This creates a treasury entry only when the transfer exists. Recording a refund still requires real treasury evidence. To pause automatic issues, turn off the automatic switch and keep the ledger, provider settings, evidence and issuer reconciliation intact. Flex+ and top-ups keep their existing controls.
+
 ## Dashboard states before activation
 
 The dashboard accepts simulated sales, Nile transfers and test top-ups only when `SURF_PROVIDER_MODE=sandbox` and neither invitation identifier matches the caller. In other modes the server rejects test requests and omits test data without deleting it. A public catalog price does not authorize a live order.

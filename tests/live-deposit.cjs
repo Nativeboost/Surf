@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {randomBytes,randomUUID,createHash} = require('node:crypto');
 const {accountInvoices} = require('../dist/src/customer/invoice');
 const {checkLiveDeposit,reconcileLiveDeposits} = require('../dist/src/finance/live-deposit');
-const {reconcileTreasury} = require('../dist/src/finance/tron-collection');
+const {reconcileTreasury,reconcileDeferredTreasury} = require('../dist/src/finance/tron-collection');
 const {liveSales} = require('../dist/src/finance/manual-activation');
 const {setupReceivingWallet,walletStatus,receivingConfig} = require('../dist/src/finance/receiving-wallet');
 const {addressHex} = require('../dist/src/finance/nile');
@@ -663,16 +663,66 @@ module.exports=async function testIntake(app) {
       assert.equal(scored.length,0);
       assert.equal(balanceDebits,1);
       if (automatic) {
-        const claims=await app.db.query('api::live-transfer-claim.live-transfer-claim').findMany({where:{orderReference:order.reference}});
+        const orderClaims=()=>app.db.query('api::live-transfer-claim.live-transfer-claim').findMany({where:{orderReference:order.reference}});
+        const claims=await orderClaims();
         assert.deepEqual(claims.map(c=>c.orderSlot),[order.reference+':deposit']);
-        const funds=await app.db.connection.withSchema('surf_customer_ledger').table('order_funds')
+        const orderFunds=()=>app.db.connection.withSchema('surf_customer_ledger').table('order_funds')
           .where({owner_ref:owner.subject,order_ref:order.reference}).first();
+        const funds=await orderFunds();
         assert.equal(String(funds.held_usdt_micro),'0');
         assert.equal(funds.treasury_confirmed,false);
         assert.equal(transactionChecks,1);
         assert.equal(broadcasts,0);
         assert.equal(resourceChecks,0);
         console.log('PASS: automatic Business receipt, one mock issuer debit, no treasury sweep or TRX');
+
+        // A later external sweep must reconcile exactly once, independently of issuance.
+        const due=async()=>{
+          await store.update({where:order,data:{nextCheckAt:new Date(0)}});
+          return store.findOne({where:order});
+        };
+        const treasuryEntries=()=>app.db.connection.withSchema('surf_customer_ledger').table('movements')
+          .where({owner_ref:owner.subject,order_ref:order.reference,kind:'treasury'});
+        const issued=await due();
+        await reconcileDeferredTreasury(app,issued);
+        const waiting=await store.findOne({where:order});
+        assert.equal(waiting.sweepState,'custody');
+        assert.equal(waiting.treasuryTxId,null);
+        assert.equal((await orderClaims()).length,1);
+        assert.equal((await treasuryEntries()).length,0);
+        treasuryTx='b'.repeat(64);
+        showOutgoing=true;
+        const pending=await due();
+        await Promise.all([reconcileDeferredTreasury(app,pending),reconcileDeferredTreasury(app,pending)]);
+        await reconcilePaidCards(app);
+        const settled=await store.findOne({where:order});
+        assert.equal(settled.sweepState,'confirmed');
+        assert.equal(settled.treasuryTxId,treasuryTx);
+        assert.equal(settled.treasuryTransferIndex,0);
+        assert.equal(settled.issuerState,'issued');
+        assert.equal(settled.issuerCardId,issued.issuerCardId);
+        assert.equal(settled.activationNoticeId,issued.activationNoticeId);
+        assert.equal(new Date(settled.paidAt).getTime(),new Date(issued.paidAt).getTime());
+        assert.equal((await accountInvoices(app,owner,'view',order)).state,'issued');
+        assert.equal(await app.db.query('api::payment-event.payment-event').count({
+          where:{reference:order.reference,eventKind:'collected'},
+        }),1);
+        const evidence='tron-mainnet:'+treasuryTx+':0';
+        const settledClaims=await orderClaims();
+        assert.equal(settledClaims.length,2);
+        assert.equal(settledClaims.find(c=>c.orderSlot===order.reference+':treasury')?.transferKey,evidence);
+        const entries=await treasuryEntries();
+        assert.equal(entries.length,1);
+        assert.equal(entries[0].evidence_ref,evidence);
+        assert.equal(String(entries[0].amount_minor),'5000000');
+        const finalFunds=await orderFunds();
+        assert.equal(finalFunds.treasury_confirmed,true);
+        assert.equal(String(finalFunds.held_usdt_micro),'0');
+        assert.equal(postCount,2);
+        assert.equal(balanceDebits,1);
+        assert.equal(broadcasts,0);
+        assert.equal(resourceChecks,0);
+        console.log('PASS: deferred treasury receipt recorded once after Business issuance');
         return;
       }
       console.log('PASS: signed Business review before invoice and after confirmed transfer, one mock issuer debit');

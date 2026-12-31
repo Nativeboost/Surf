@@ -102,7 +102,8 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
       return;
     }
     await transition(app,row.id,'business_received',{where:guard,data:{
-      paymentState:'confirmed',sweepState:'custody',paidAt:new Date(tx.at),issuerCheckAt:new Date(),nextCheckAt:null,
+      paymentState:'confirmed',sweepState:'custody',paidAt:new Date(tx.at),issuerCheckAt:new Date(),
+      nextCheckAt:new Date(Date.now()+24*60*60_000),
     }});
     return;
   }
@@ -163,4 +164,32 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
     await recordEvent(app,row.id,'rpc_error',{attemptTx:tx.txID});
     throw error;
   }
+}
+
+// Match a later, independently executed treasury transfer. This read-only
+// reconciliation never reopens an order or requests a card or transaction.
+export async function reconcileDeferredTreasury(app: Core.Strapi,row:Collection & {issuerState?:string}) {
+  if (row.sweepState!=='custody' || row.amlProvider!==automaticBusinessProvider ||
+      row.paymentState!=='confirmed' || !['issued','issuer_failed'].includes(row.issuerState ?? '') ||
+      !ledgerEnabled(app) || !amlCleared(row)) return;
+  const where={id:row.id,paymentState:'confirmed',sweepState:'custody',issuerState:row.issuerState,
+    amlProvider:automaticBusinessProvider,txId:row.txId,treasuryTxId:{$null:true},refundTxId:{$null:true}};
+  const nextCheckAt=new Date(Date.now()+24*60*60_000);
+  const claim=await app.db.query(uid).updateMany({where:{...where,nextCheckAt:{$lte:new Date()}},data:{nextCheckAt}});
+  if (!claim.count) return;
+  const {transfers,overflow}=await mainnetTransfers(row.address,new Date(row.receivedAt).toISOString(),row.treasuryAddress);
+  if (!overflow && transfers.length===0) return;
+  const tx=transfers[0];
+  if (!overflow && transfers.length===1 && tx.units===BigInt(row.receivedUnits) && tx.id!==row.txId) {
+    try {
+      await transition(app,row.id,'collected',{where:{...where,nextCheckAt},data:{
+        sweepState:'confirmed',treasuryTxId:tx.id,treasuryTransferIndex:tx.index,nextCheckAt:null,
+      }},{deferred:true},{reference:row.reference,kind:'treasury',id:tx.id,index:tx.index});
+      return;
+    } catch (error) {
+      if (!(error instanceof TransferAlreadyAllocated)) throw error;
+    }
+  }
+  await transition(app,row.id,'collection_review',{where:{...where,nextCheckAt},data:{nextCheckAt:null}},
+    {deferred:true,overflow,transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))});
 }

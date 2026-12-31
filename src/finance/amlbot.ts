@@ -171,6 +171,7 @@ export async function screenDeposit(app:Core.Strapi,row:Order) {
     transferIndex:row.transferIndex,receivedUnits:row.receivedUnits};
   const now = Date.now();
   const automatic = row.amlProvider === automaticBusinessProvider;
+  if (automatic && process.env.SURF_BUSINESS_AUTOMATIC !== 'true') return;
   const config = row.amlProvider == null || (automatic && automaticBusinessReady()) ? amlConfig() : null;
   const uid = row.amlDetails?.uid;
   const attempts = (row.amlDetails?.attempts ?? 0) + 1;

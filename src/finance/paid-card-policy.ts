@@ -239,6 +239,7 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
     // A NULL provider belongs to the pre-cutover path. Never backfill it from today's policy.
     if (!await hasConstraint(table, screening)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
       (prior_business_review IS NULL OR (aml_provider IS NOT DISTINCT FROM 'amlbot_business_v1'
+        AND prior_business_review->'manual'->>'intake' IS NOT DISTINCT FROM 'reserved_tron_5_v1'
         AND prior_business_review->'manual'->'admission'->>'decision' IS NOT DISTINCT FROM 'pass'
         AND prior_business_review->'manual'->'transfer'->>'decision' IS NOT DISTINCT FROM 'pass'
         AND prior_business_review->'manual'->'admission'->>'signature' IS NOT NULL
