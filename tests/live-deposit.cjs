@@ -528,7 +528,7 @@ module.exports=async function testIntake(app) {
       assert.equal(row.amlProvider,'scorechain');
       assert.equal(row.scorechainMinimum,85);
       if (hasLedger) await assert.rejects(app.db.connection('surf_live_tron_deposits').where({id:row.id})
-        .update({scorechain_minimum:null}), /surf_izipay_aml_v[23]/);
+        .update({scorechain_minimum:null}), /surf_izipay_aml_v4_topup/);
       assert.equal(scored.length,0);
       process.env.SCORECHAIN_MIN_SCORE='95'; // Changing policy cannot mutate an existing invoice.
       assert.equal(Date.parse(row.nextCheckAt)-Date.parse(row.receivedAt),300000);
