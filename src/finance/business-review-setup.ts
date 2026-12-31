@@ -8,7 +8,7 @@ import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { businessKeyStatus } from './issuers/paid-key';
 import { existingBusinessOrder, heldCheckout, heldOrder, manualMode, pendingReservation, reviewableReceipt, payerReview, recordPayerReport, pilotReviewer, reservedReviewer } from './manual-aml';
-import { admissionFacts, mandate, manualCleared, pilotReviewerId as reviewer, pilotReviewerEmailHash, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
+import { directBusinessIssue, verifyBusinessReceipt, admissionFacts, mandate, manualCleared, pilotReviewerId as reviewer, pilotReviewerEmailHash, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
 import { issuanceConfig, paidWebhookSecret, topUpLimits } from './paid-card-policy';
 import { receivingConfig } from './receiving-wallet';
 
@@ -287,7 +287,7 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   if (app.db.dialect.client !== 'postgres') return {checks:null};
   const {assigned,pinned,owner} = await enrollment(app);
   const config = mandate();
-  const wallet = await receivingConfig(app,process.env.SURF_BUSINESS_DIRECT_ISSUE==='true');
+  const wallet = await receivingConfig(app,verifyBusinessReceipt());
   const checks = {
     assigned, pinned, manual:manualMode(),
     receiving:!!wallet,
@@ -320,7 +320,7 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
     role:combined ? 'operator_reviewer' : 'operator',
     keyId:proposal ? digest(proposal.spki).slice(0,16) : null,
   };
-  const direct = process.env.SURF_BUSINESS_DIRECT_ISSUE==='true';
+  const direct = verifyBusinessReceipt();
   const invoice = reserved ? {invoice:invoiceSummary(reserved),issuerTopUpBps:reserved.issuerTopUpBps,
     ...(!direct && combined && (!order || ['allocating','awaiting','received'].includes(order.paymentState))
       ? await businessCollectionStatus(app) : {})} : {};
@@ -334,7 +334,9 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
     if (direct && current && !changed && checks.enrolled && wallet?.treasury===order.treasuryAddress &&
         ['received','confirmed'].includes(order.paymentState) && manualCleared(order) &&
         (await payerReview(app,subject))?.signature===order.amlDetails.manual.admission.signature)
-      return {checks,registration,proposal,...invoice,reviewComplete:true};
+      return {checks,registration,proposal,...invoice,reviewComplete:true,
+        verificationPending:order.paymentState==='received',
+        issuePaused:order.sweepState==='custody' && order.issuerState==='not_requested' && !directBusinessIssue()};
   }
   // Collection is an outbound transfer. Only the assigned operator can
   // resolve a real gas wait after both signed decisions. Never gate intake.
@@ -359,7 +361,7 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
 
   // A single response drives the two panels. Never skip the key setup or
   // the signed case simply because the reviewer is also the operator.
-  const ready = checks.receiving && checks.issue && checks.hook && checks.limits;
+  const ready = (!direct || directBusinessIssue()) && checks.receiving && checks.issue && checks.hook && checks.limits;
   const canReserve = !reserved && ready && await unused(app);
   const canOpen = reserved && !order && wallet && ready && await heldCheckout(app,buyer,wallet.treasury);
   const canRenew = reserved && order?.paymentState==='expired' && ready && await renewableOrder(app,buyer);

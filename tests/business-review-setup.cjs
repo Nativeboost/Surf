@@ -272,7 +272,7 @@ function checkoutFixture() {
   const buyer={subject:'surf-account-6',email:'pilot@example.invalid'};
   const terms={slug:'apple-google-pay',quantity:1,quotedCents:500};
   const cfg={maxFeeCents:1000};
-  const policy={directBusinessIssue:()=>env.SURF_BUSINESS_DIRECT_ISSUE==='true',issuanceConfig:()=>cfg,paidWebhookSecret:()=>true,topUpLimits:()=>true,
+  const policy={issuanceConfig:()=>cfg,paidWebhookSecret:()=>true,topUpLimits:()=>true,
     businessProduct:terms.slug,paidCheckout:'paid_izipay',paidTopUp:'izipay_topup',
     pilotProduct:()=>terms.slug,paidCheckoutConfig:()=>null,pilotIssueCents:500,hasManagedIntake:k=>k==='paid_izipay',
     businessSubsidyLimit:()=>500,businessRetailBps:350,liveOrders:'api::live-deposit.live-deposit'};
@@ -1091,6 +1091,22 @@ withPilot('a pre-bound reviewer can handle a renewed Business receipt only after
   assert.equal(await funding(),undefined);
 });
 
+withPilot('receipt verification alone cannot solicit funds or allocate another order',
+  async({db,make,setup,state,pin,pay,observe,view,review})=>{
+  env.SURF_BUSINESS_DIRECT_ISSUE='verify';
+  assert.equal((await setup.reviewSetup(db,reviewer)).canReserve,undefined);
+  await assert.rejects(make());
+  env.SURF_BUSINESS_DIRECT_ISSUE='true';
+  await make();
+  await pin();
+  const order=await pay();
+  assert.ok((await view()).address);
+  env.SURF_BUSINESS_DIRECT_ISSUE='verify';
+  assert.equal((await view()).address,null);
+  assert.deepEqual(await pay(),order);
+  assert.equal(state.rows.length,1);
+});
+
 withPilot('direct Business skips gas lookup without skipping the two signed decisions',
   async({db,make,setup,state,pin,pay,observe,review})=>{
   await make();
@@ -1136,7 +1152,15 @@ withPilot('direct Business skips gas lookup without skipping the two signed deci
   const before=structuredClone(state.row);
   const signed=await inspect();
   assert.equal(signed.reviewComplete,true);
-  assert.equal(signed.payment.state,'issuer_pending');
+  assert.equal(signed.payment.state,'received');
+  assert.equal(signed.verificationPending,true);
+  env.SURF_BUSINESS_DIRECT_ISSUE='verify';
+  state.row={...before,paymentState:'confirmed',sweepState:'custody'};
+  const paused=await inspect();
+  assert.equal(paused.payment.state,'issuer_pending');
+  assert.equal(paused.issuePaused,true);
+  assert.equal(paused.verificationPending,false);
+  state.row=structuredClone(before);
   assert.equal(signed.signer,undefined);
   assert.equal(signed.device,undefined);
   assert.equal(signed.payment.qrReady,false);

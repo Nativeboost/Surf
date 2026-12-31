@@ -14,7 +14,6 @@ export const managedIntake = [paidCheckout, paidTopUp] as const;
 export const hasManagedIntake = (kind: unknown) => kind === paidCheckout || kind === paidTopUp;
 
 export const businessProduct = 'apple-google-pay';
-export const directBusinessIssue = () => process.env.SURF_BUSINESS_DIRECT_ISSUE === 'true';
 export const pilotIssueCents = 500;
 export const businessRetailBps = 350;
 export const minTopUpCents = 500;

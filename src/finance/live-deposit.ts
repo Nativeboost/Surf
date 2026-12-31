@@ -1,6 +1,6 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice, saveInvoice } from './business-invoice';
 import { existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview, pendingReservation, reservedOrders, reservedReviewer, unpaidReservation } from './manual-aml';
-import { manualProvider, mandate, reservedIntake, validAdmission } from './manual-aml-evidence';
+import { directBusinessIssue, verifyBusinessReceipt, manualProvider, mandate, reservedIntake, validAdmission } from './manual-aml-evidence';
 import { cardMailReady } from '../customer/pilot-mail';
 import { relayLiveNotices } from './activation-receipt';
 import { amlQueue, retiredBusinessProvider, screenDeposit } from './amlbot';
@@ -20,7 +20,7 @@ import { activationUid, acceptedReceipt } from './manual-activation';
 import { purchaseCents } from './product-price';
 import { businessKeyStatus } from './issuers/paid-key';
 import { izipayPaidCard } from './issuers/izipay';
-import { directBusinessIssue, businessProduct, businessWalletRequired, liveOnly, orderReference, pilotIssueCents, businessSubsidyLimit, businessRetailBps, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, issuanceConfig, paidWebhookSecret, paidTopUp, topUpLimits } from './paid-card-policy';
+import { businessProduct, businessWalletRequired, liveOnly, orderReference, pilotIssueCents, businessSubsidyLimit, businessRetailBps, pilotProduct, flexProduct, liveOrders as deposits, managedIntake, hasManagedIntake, paidCheckout, paidCheckoutConfig, issuanceConfig, paidWebhookSecret, paidTopUp, topUpLimits } from './paid-card-policy';
 import { reconcilePaidCards } from './paid-card-issuance';
 import { assertLedgerReady, receiptLedgerReady } from './customer-ledger';
 import { listTopUpTariffs } from './top-up-settings';
@@ -73,6 +73,8 @@ export async function renewableOrder(app:Core.Strapi,buyer:Buyer) {
 }
 
 async function businessCheckout(app: Core.Strapi, buyer: Buyer) {
+  // A receipt-only rollout must never invite another payment.
+  if (verifyBusinessReceipt() && !directBusinessIssue()) return null;
   if (buyer.subject==='surf-account-6' && await reservedInvoice(app)) {
     const wallet=await receivingConfig(app,directBusinessIssue());
     if (!wallet || !paidWebhookSecret() || !await reservedReviewer(app,buyer)) return null;
@@ -139,6 +141,7 @@ async function dedicatedAddress(app:Core.Strapi, xpub:string, index:number) {
 export async function reserveBusinessInvoice(app:Core.Strapi,buyer:Buyer,operator:number,
   ready:()=>Promise<boolean>) {
   const unavailable = () => new errors.ValidationError('Business invoice unavailable.');
+  if (verifyBusinessReceipt() && !directBusinessIssue()) throw unavailable();
   if (app.db.dialect.client!=='postgres' || buyer.subject!=='surf-account-6' ||
       !businessKeyStatus().businessKeyBound || !paidWebhookSecret() || !await ready()) throw unavailable();
   const owner = buyerDigest(buyer);
@@ -184,6 +187,7 @@ async function verifyUnusedAddress(address:string) {
 export async function renewBusinessInvoice(app:Core.Strapi,buyer:Buyer,reference:string,
   offer?:Awaited<ReturnType<typeof businessIssueOffer>>) {
   const unavailable=()=>new errors.ValidationError('Business renewal unavailable.');
+  if (verifyBusinessReceipt() && !directBusinessIssue()) throw unavailable();
   const prior=await reservedInvoice(app);
   if (!prior || prior.reference!==reference || prior.owner!==buyerDigest(buyer) ||
       !paidWebhookSecret() || buyer.subject!=='surf-account-6') throw unavailable();
@@ -236,11 +240,9 @@ export async function createLiveDeposit(
   const issuer = topup ? null : pinned ? (paidWebhookSecret() ? issuanceConfig() : null)
     : input.slug === businessProduct && process.env.SURF_BUSINESS_AML_MANDATE !== undefined
       ? (paidWebhookSecret() && mandate() ? issuanceConfig() : null) : paidCheckoutConfig();
-  const direct = !topup && input.slug===businessProduct && directBusinessIssue() &&
+  const direct = !topup && input.slug===businessProduct && verifyBusinessReceipt() &&
     (pinned || process.env.SURF_BUSINESS_AML_MANDATE!==undefined);
   const config = await receivingConfig(app,direct);
-  if (direct && !await receiptLedgerReady(app.db.connection))
-    throw new errors.ValidationError('Business invoice unavailable.');
   const store = app.db.query(deposits);
   // Top-ups inherit the owned card's product, never a caller-supplied slug.
   const target = topup && typeof input.cardReference === 'string' && orderReference.test(input.cardReference)
@@ -265,6 +267,8 @@ export async function createLiveDeposit(
   if (previous) return resultIfSaved(previous);
   const open = await store.findOne({where:{openOrderKey:buyer.subject}});
   if (open) return resultIfSaved(open);
+  if (direct && (!directBusinessIssue() || !await receiptLedgerReady(app.db.connection)))
+    throw new errors.ValidationError('Business invoice unavailable.');
   if (app.db.dialect.client === 'postgres') await assertLedgerReady(app);
   const load = topup ? await quoteLiveTopUp(app,buyer,input) : null;
   const business = product === businessProduct;
@@ -505,8 +509,8 @@ export function purchaseState(row: {
   if (row.paymentState === 'received') {
     if (row.amlProvider === retiredBusinessProvider) return 'review';
     if (row.checkoutKind === paidCheckout && row.amlProvider === manualProvider &&
-        row.amlStatus === 'clear' && directBusinessIssue() && ['waiting','waiting_gas'].includes(row.sweepState ?? ''))
-      return 'issuer_pending';
+        row.amlStatus === 'clear' && verifyBusinessReceipt() && ['waiting','waiting_gas'].includes(row.sweepState ?? ''))
+      return 'received';
     return row.amlStatus === 'clear' ? 'treasury_pending' : 'aml_pending';
   }
   if (row.paymentState === 'awaiting' && Date.parse(row.expiresAt) <= Date.now()) return 'checking';
@@ -531,7 +535,8 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
     const activation = await app.db.query(activationUid).findOne({where:{reference,customerRef:buyer.subject}});
     state = activation ? 'simulated_active' : 'payment_received';
   }
-  if (state === 'awaiting' && row.amlProvider === retiredBusinessProvider) state='review';
+  if (state === 'awaiting' && (row.amlProvider === retiredBusinessProvider ||
+      (row.amlProvider === manualProvider && verifyBusinessReceipt() && !directBusinessIssue()))) state='review';
   if (state === 'awaiting' && row.amlProvider === manualProvider) {
     const c = mandate();
     const held = row.customerEmail===buyer.email && await heldOrder(app,row) &&

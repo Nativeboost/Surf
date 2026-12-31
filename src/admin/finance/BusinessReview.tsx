@@ -34,6 +34,8 @@ type Grant={pilot:string;owner:string;reviewer:number;spki:string;proof:string};
 type Rotation={reference:string;incidentId:string;keyId:string;replacement:Grant;ready:boolean};
 type Setup = {
   reviewComplete?:boolean;
+  verificationPending?:boolean;
+  issuePaused?:boolean;
   signingIncident?:SigningIncident;
   rotation?:Rotation; canRotate?:boolean;
   checks:Record<keyof typeof checkLabels,boolean>|null;
@@ -354,6 +356,8 @@ export function BusinessReview() {
         <p>Нет подтверждённого поступления, доступного для проверки.</p>}
       {setup.reviewComplete ? <>
         <p>Оплата получена. Оба заключения приняты. Повторно платить и подписывать документы не нужно.</p>
+        {setup.verificationPending && <p>Сервер сверяет поступление с сетью TRON и реестром Surf.</p>}
+        {setup.issuePaused && <p>Поступление подтверждено. Автовыпуск выключен. Запрос эмитенту не отправлен.</p>}
         <a href="/admin/surf-sales" target="_blank" rel="noreferrer" style={{color:'var(--link)'}}>Проверить статус выпуска в «Продажах карт»</a>
       </> : <p>Расчёты и выпуск требуют проверки плательщика и поступившего перевода.</p>}
     </div>}

@@ -9,7 +9,7 @@ import { events, transition, transferClaims, transferKey, txHash } from './payme
 import { receivingConfig } from './receiving-wallet';
 import { mainnetTransfers } from './tron-mainnet';
 import { addressHex } from './nile';
-import { admissionFacts, authentic, belongs, mandate, manualCleared, manualProvider,
+import { verifyBusinessReceipt, admissionFacts, authentic, belongs, mandate, manualCleared, manualProvider,
   pilotReviewerEmailHash, pilotReviewerId, pilotScope, readMandate, reservedIntake, reviewDay, scopeOf, transferFacts, validAdmission, type Mandate, type Report } from './manual-aml-evidence';
 
 const uid = 'api::live-deposit.live-deposit';
@@ -26,7 +26,7 @@ type Actor = { id:number; email:string };
 // same immutable slot as an offline report, so even an unbound hold bars
 // replacement. Eligibility always verifies it against the Worker key.
 export async function recordPayerReport(app: Core.Strapi, c: Mandate, report: Report) {
-  const wallet = await receivingConfig(app,process.env.SURF_BUSINESS_DIRECT_ISSUE==='true');
+  const wallet = await receivingConfig(app,verifyBusinessReceipt());
   const row = await existingBusinessOrder(app,c);
   if (!wallet || !manualMode() || !await assignedReviewer(app,c) ||
       !authentic(c,admissionFacts(c,wallet.treasury),report) ||
@@ -79,7 +79,7 @@ async function reviewQueueReady(app: Core.Strapi) {
   if (!manualMode()) return false;
   const c = mandate();
   if (!c) return false;
-  return await assignedReviewer(app,c) && !!await receivingConfig(app,process.env.SURF_BUSINESS_DIRECT_ISSUE==='true');
+  return await assignedReviewer(app,c) && !!await receivingConfig(app,verifyBusinessReceipt());
 }
 
 // Never downgrade an existing obligation, retry a denied invoice via a second
@@ -156,7 +156,7 @@ export async function heldOrder(app:Core.Strapi,row:Order) {
     invoice.addressIndex===row.addressIndex &&
     invoice.owner===buyerDigest({subject:row.customerRef,email:row.customerEmail}) &&
     invoice.destinationHash===digest(row.address) && invoice.treasuryHash===digest(row.treasuryAddress) &&
-    (await receivingConfig(app,process.env.SURF_BUSINESS_DIRECT_ISSUE==='true'))?.treasury===row.treasuryAddress &&
+    (await receivingConfig(app,verifyBusinessReceipt()))?.treasury===row.treasuryAddress &&
     (await existingBusinessOrder(app,{subject:row.customerRef}))?.id===row.id;
 }
 
@@ -221,7 +221,7 @@ export async function customerReview(app: Core.Strapi, buyer: Buyer) {
   const record = await ticket(app);
   const decision = await payerReview(app,buyer.subject);
   if (decision) {
-    const wallet = await receivingConfig(app,process.env.SURF_BUSINESS_DIRECT_ISSUE==='true');
+    const wallet = await receivingConfig(app,verifyBusinessReceipt());
     return {state:wallet && await manualAdmission(app,buyer,wallet.treasury) ? 'preparing' : 'support'} as const;
   }
   if (buyer.subject==='surf-account-6' && manualMode()) {
@@ -340,7 +340,7 @@ async function reviewReceipt(app:Core.Strapi,row:Order,sender:string|null,claimK
 }
 
 async function inspect(app: Core.Strapi, c: Mandate) {
-  const cfg = await receivingConfig(app,process.env.SURF_BUSINESS_DIRECT_ISSUE==='true');
+  const cfg = await receivingConfig(app,verifyBusinessReceipt());
   if (!cfg) return {state:'wallet_unavailable'} as const;
   let row = await existingBusinessOrder(app,c);
   const r = await payerReview(app,c.subject);

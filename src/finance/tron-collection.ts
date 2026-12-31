@@ -1,8 +1,8 @@
-import { manualProvider } from './manual-aml-evidence';
+import { manualProvider, verifyBusinessReceipt } from './manual-aml-evidence';
 import { signedReceiptReady } from './manual-aml';
 import { amlCleared, type ScreenedPayment } from './amlbot';
 import { recordEvent, transition, transferClaims, transferKey, TransferAlreadyAllocated } from './payment-events';
-import { directBusinessIssue, hasManagedIntake } from './paid-card-policy';
+import { hasManagedIntake } from './paid-card-policy';
 import { allocated } from './overpayment';
 import { collectionSigner, receivingConfig } from './receiving-wallet';
 import { deriveTronAddress } from './tron-public-address';
@@ -71,7 +71,7 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
         transferKey:transferKey(row.txId,row.transferIndex),orderSlot:row.reference+':deposit',
       }}))) return;
   const store=app.db.query(uid);
-  const direct = row.amlProvider === manualProvider && directBusinessIssue() &&
+  const direct = row.amlProvider === manualProvider && verifyBusinessReceipt() &&
     ['waiting','waiting_gas'].includes(row.sweepState ?? '');
   if (direct && (!ledgerEnabled(app) || !await receiptLedgerReady(app.db.connection) ||
       !await signedReceiptReady(app,row))) return;
@@ -107,7 +107,7 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
     await transition(app,row.id,'business_received',{where:guard,data:{
       paymentState:'confirmed',sweepState:'custody',paidAt:new Date(tx.at),issuerCheckAt:new Date(),
       nextCheckAt:new Date(Date.now()+24*60*60_000),
-    }});
+    }},{verification:'signed_business_receipt_v1',transferKey:transferKey(tx.id,tx.index)});
     return;
   }
   const {transfers,overflow}=await mainnetTransfers(row.address,row.receivedAt,row.treasuryAddress);

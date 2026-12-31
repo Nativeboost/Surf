@@ -177,7 +177,9 @@ export class SurfStrapi extends Container {
       { SURF_IZIPAY_BUSINESS_KEY_PIN: env.SURF_IZIPAY_BUSINESS_KEY_PIN } : {}),
     ...(env.IZIPAY_FLEX_ISSUE_KEY || env.SURF_IZIPAY_BUSINESS_KEY_PIN ? {
       ...(env.SURF_BUSINESS_AML_MANDATE ? { SURF_BUSINESS_AML_MANDATE: env.SURF_BUSINESS_AML_MANDATE } : {}),
-      SURF_BUSINESS_DIRECT_ISSUE: env.SURF_BUSINESS_DIRECT_ISSUE ?? 'false',
+      // The pinned pilot checks receipt custody without moving funds.
+      // Only an explicit true can authorize a new issuer debit from custody.
+      SURF_BUSINESS_DIRECT_ISSUE: env.SURF_BUSINESS_DIRECT_ISSUE ?? (env.SURF_IZIPAY_BUSINESS_KEY_PIN ? 'verify' : 'false'),
       SURF_BUSINESS_SUBSIDY_MAX_CENTS: env.SURF_BUSINESS_SUBSIDY_MAX_CENTS ?? '',
       SURF_BUSINESS_PILOT_ENABLED: env.SURF_BUSINESS_PILOT_ENABLED ?? 'false',
       SURF_PAID_IZIPAY_ENABLED: env.SURF_PAID_IZIPAY_ENABLED ?? '',

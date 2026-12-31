@@ -571,6 +571,7 @@ module.exports=async function testIntake(app) {
         assert.equal((await store.findOne({where:order})).sweepState,'custody');
         throw rollback;
       }),error=>error===rollback);
+      process.env.SURF_BUSINESS_DIRECT_ISSUE='verify';
       await store.update({where:order,data:{sweepState:'waiting_gas'}});
       await collect();
       assert.equal(resourceChecks,0);
@@ -593,6 +594,15 @@ module.exports=async function testIntake(app) {
     assert.equal((await accountInvoices(app,owner,'view',order)).state,'issuer_pending');
     assert.equal(postCount,0);
     const {reconcilePaidCards} = require('../dist/src/finance/paid-card-issuance');
+    if (direct) {
+      await reconcilePaidCards(app);
+      const paused=await store.findOne({where:order});
+      assert.equal(paused.issuerState,'not_requested');
+      assert.equal(paused.issuerAttemptAt,null);
+      assert.equal(postCount,0);
+      assert.equal(broadcasts,0);
+      process.env.SURF_BUSINESS_DIRECT_ISSUE='true';
+    }
     const inbox = app.db.query('api::webhook-event.webhook-event');
     const {receiveNotice} = require('../dist/src/finance/issuers/inbox');
     const {izipayPaidIssueNotice} = require('../dist/src/finance/issuers/izipay-notice');
