@@ -85,6 +85,21 @@ test('Business automation is opt-in and never replaces an existing manual or dis
   assert.equal(fetch.mock.callCount(),0);
 });
 
+test('Explicit pause keeps the receipt queued without a paid request or a release', async t => {
+  configure(t);
+  const check=receipt();
+  const fetch=t.mock.method(global,'fetch',async()=>Response.json({result:true,data:result}));
+  process.env.SURF_BUSINESS_AUTOMATIC='false';
+  await check.run();
+  assert.equal(check.row.amlStatus,'queued');
+  assert.equal(amlCleared(check.row),false);
+  assert.equal(fetch.mock.callCount(),0);
+  process.env.SURF_BUSINESS_AUTOMATIC='true';
+  await check.run();
+  assert.equal(fetch.mock.callCount(),1);
+  assert.equal(amlCleared(check.row),true);
+});
+
 test('Business polls only the leased UID, preserving Tatum and the invoice threshold across outages', async t => {
   configure(t);
   const check=receipt();
