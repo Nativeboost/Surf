@@ -112,3 +112,34 @@ test('Business refuses retired evidence, missing signatures and address-only fla
   }
   assert.equal(fetch.mock.callCount(),0);
 });
+
+test('TRON diagnostics omit credentials, addresses and response text, retry only short read throttles',async t=>{
+  const original=process.env.TATUM_API_KEY;
+  t.after(()=>{if(original===undefined)delete process.env.TATUM_API_KEY;else process.env.TATUM_API_KEY=original;});
+  process.env.TATUM_API_KEY='fixture-only';
+  const {request,transferHistory,tronFailure}=require('../dist/src/finance/tron-mainnet');
+  let status=402, attempts=0, delay='1';
+  t.mock.method(global,'fetch',async()=>{
+    attempts++;
+    if(status===429 && attempts===2)return Response.json({transactions:[]});
+    if(!status)throw Error('private-test-source');
+    return new Response('private-test-source',{status,headers:{'retry-after':delay}});
+  });
+  for (const code of [401,402,403,503,0]) {
+    status=code;
+    attempts=0;
+    await assert.rejects(transferHistory(address,0,true),error=>
+      tronFailure(error)==='Tatum history-out '+(code?'HTTP '+code:'transport'));
+    assert.equal(attempts,1);
+  }
+  assert.equal(tronFailure(new Error('private-test-source')),'local verification');
+  status=429;attempts=0;
+  assert.equal((await transferHistory(address,0)).ids.size,0);
+  assert.equal(attempts,2);
+  attempts=0;
+  await assert.rejects(request('wallet/broadcasttransaction',{}),error=>tronFailure(error)==='Tatum broadcast HTTP 429');
+  assert.equal(attempts,1);
+  attempts=0;delay='60';
+  await assert.rejects(transferHistory(address,0),error=>tronFailure(error)==='Tatum history-in HTTP 429');
+  assert.equal(attempts,1);
+});

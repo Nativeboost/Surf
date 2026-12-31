@@ -92,9 +92,9 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
       refundTxId:{$null:true},sweepTxId:{$null:true},signedSweep:{$null:true},
       paymentReviewReason:{$null:true},$or:[{additionalPaymentReview:false},{additionalPaymentReview:{$null:true}}]};
     const since=new Date(row.openedAt!);
-    const [incoming,outgoing]=await Promise.all([
-      mainnetTransfers(row.address,since.toISOString()),transferHistory(row.address,since.getTime(),true),
-    ]);
+    // Read sequentially to avoid a burst and skip the outgoing lookup when the first read fails.
+    const incoming=await mainnetTransfers(row.address,since.toISOString());
+    const outgoing=await transferHistory(row.address,since.getTime(),true);
     const tx=incoming.transfers[0];
     if (incoming.overflow || incoming.transfers.length!==1 || tx.id!==row.txId || tx.index!==row.transferIndex ||
         tx.units!==BigInt(row.receivedUnits) || tx.at!==new Date(row.receivedAt).getTime() ||
