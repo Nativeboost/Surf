@@ -1,6 +1,8 @@
-import { amlCleared, automaticBusinessProvider, automaticBusinessReady, type ScreenedPayment } from './amlbot';
+import { manualProvider } from './manual-aml-evidence';
+import { signedReceiptReady } from './manual-aml';
+import { amlCleared, type ScreenedPayment } from './amlbot';
 import { recordEvent, transition, transferClaims, transferKey, TransferAlreadyAllocated } from './payment-events';
-import { hasManagedIntake } from './paid-card-policy';
+import { directBusinessIssue, hasManagedIntake } from './paid-card-policy';
 import { allocated } from './overpayment';
 import { collectionSigner, receivingConfig } from './receiving-wallet';
 import { deriveTronAddress } from './tron-public-address';
@@ -69,9 +71,10 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
         transferKey:transferKey(row.txId,row.transferIndex),orderSlot:row.reference+':deposit',
       }}))) return;
   const store=app.db.query(uid);
-  const automatic = row.amlProvider === automaticBusinessProvider;
-  if (automatic && (!automaticBusinessReady() || !ledgerEnabled(app) ||
-      !await receiptLedgerReady(app.db.connection))) return;
+  const direct = row.amlProvider === manualProvider && directBusinessIssue() &&
+    ['waiting','waiting_gas'].includes(row.sweepState ?? '');
+  if (direct && (!ledgerEnabled(app) || !await receiptLedgerReady(app.db.connection) ||
+      !await signedReceiptReady(app,row))) return;
   const where={id:row.id,paymentState:'received',
     ...(paid ? {amlStatus:'clear',amlProvider:row.amlProvider ?? {$null:true}} : {})};
   const lease=new Date(Date.now()+60000);
@@ -79,11 +82,11 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
   if(!claim.count) return;
   // The receiving wallet already belongs to Surf. This branch is read-only
   // on TRON and can never fall through to the sweep signer.
-  if (automatic) {
+  if (direct) {
     const wallet=await receivingConfig(app,true);
     if (!wallet || wallet.treasury!==row.treasuryAddress ||
         (await deriveTronAddress(wallet.xpub,row.addressIndex)).address!==row.address) return;
-    const guard={...where,nextCheckAt:lease,sweepState:'waiting',issuerState:'not_requested',
+    const guard={...where,nextCheckAt:lease,sweepState:row.sweepState,issuerState:'not_requested',
       reference:row.reference,txId:row.txId,transferIndex:row.transferIndex,address:row.address,
       customerRef:row.customerRef,receivedUnits:row.receivedUnits,treasuryTxId:{$null:true},
       refundTxId:{$null:true},sweepTxId:{$null:true},signedSweep:{$null:true},
@@ -95,7 +98,7 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
     const tx=incoming.transfers[0];
     if (incoming.overflow || incoming.transfers.length!==1 || tx.id!==row.txId || tx.index!==row.transferIndex ||
         tx.units!==BigInt(row.receivedUnits) || tx.at!==new Date(row.receivedAt).getTime() ||
-        outgoing.overflow || outgoing.ids.size) {
+        '41'+tx.from!==row.amlDetails?.manual?.sender || outgoing.overflow || outgoing.ids.size) {
       await transition(app,row.id,'collection_review',{where:guard,data:{
         paymentState:'review',sweepState:'review',paymentReviewReason:'receipt_conflict',nextCheckAt:null,
       }});
@@ -169,11 +172,11 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
 // Match a later, independently executed treasury transfer. This read-only
 // reconciliation never reopens an order or requests a card or transaction.
 export async function reconcileDeferredTreasury(app: Core.Strapi,row:Collection & {issuerState?:string}) {
-  if (row.sweepState!=='custody' || row.amlProvider!==automaticBusinessProvider ||
+  if (row.sweepState!=='custody' || row.amlProvider!==manualProvider ||
       row.paymentState!=='confirmed' || !['issued','issuer_failed'].includes(row.issuerState ?? '') ||
       !ledgerEnabled(app) || !amlCleared(row)) return;
   const where={id:row.id,paymentState:'confirmed',sweepState:'custody',issuerState:row.issuerState,
-    amlProvider:automaticBusinessProvider,txId:row.txId,treasuryTxId:{$null:true},refundTxId:{$null:true}};
+    amlProvider:manualProvider,txId:row.txId,treasuryTxId:{$null:true},refundTxId:{$null:true}};
   const nextCheckAt=new Date(Date.now()+24*60*60_000);
   const claim=await app.db.query(uid).updateMany({where:{...where,nextCheckAt:{$lte:new Date()}},data:{nextCheckAt}});
   if (!claim.count) return;

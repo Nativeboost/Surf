@@ -45,37 +45,6 @@ const {reviewSetup,createBusinessMandate}=load('business-review-setup',{
   ...receiving,
   './paid-card-policy':{issuanceConfig:()=>null,paidWebhookSecret:()=>true,topUpLimits:()=>true},
 });
-test('automatic Business shows only authenticated configuration flags even if screening is unavailable',async()=>{
-  let screening=false, reads=0;
-  const db={db:{dialect:{client:'postgres'},connection:{}}};
-  const setup=load('business-review-setup',{
-    '@strapi/utils':utils,
-    './amlbot':{automaticBusinessReady:()=>screening},
-    './receiving-wallet':{receivingConfig:async(app,receiptOnly)=>{
-      assert.equal(app,db);
-      assert.equal(receiptOnly,true);
-      reads++;
-      return {xpub:'private-config',treasury:'wallet'};
-    }},
-    './customer-ledger':{ledgerEnabled:()=>true,receiptLedgerReady:async trx=>trx===db.db.connection},
-    './paid-card-policy':{issuanceConfig:()=>({limits:1}),paidWebhookSecret:()=>'private-config'},
-  });
-  const settings={SURF_BUSINESS_AUTOMATIC:'true',SURF_BUSINESS_PILOT_ENABLED:'true',TATUM_API_KEY:'private-config'};
-  Object.assign(env,settings);
-  try {
-    await assert.rejects(setup.reviewSetup(db,former));
-    assert.equal(reads,0);
-    for (const actor of [otherAdmin,reviewer]) {
-      assert.deepEqual(await setup.reviewSetup(db,actor),{
-        checks:null,automatic:{receiving:true,screening,ledger:true,issuer:true},
-      });
-      screening=true;
-    }
-    assert.equal(reads,2);
-  } finally {
-    for (const name of Object.keys(settings)) delete env[name];
-  }
-});
 function app(row,order=false) {
   const slots=new Map();
   return {store:()=>({get:async({key})=>slots.get(key),set:async({key,value})=>slots.set(key,value)}),
@@ -303,7 +272,7 @@ function checkoutFixture() {
   const buyer={subject:'surf-account-6',email:'pilot@example.invalid'};
   const terms={slug:'apple-google-pay',quantity:1,quotedCents:500};
   const cfg={maxFeeCents:1000};
-  const policy={issuanceConfig:()=>cfg,paidWebhookSecret:()=>true,topUpLimits:()=>true,
+  const policy={directBusinessIssue:()=>env.SURF_BUSINESS_DIRECT_ISSUE==='true',issuanceConfig:()=>cfg,paidWebhookSecret:()=>true,topUpLimits:()=>true,
     businessProduct:terms.slug,paidCheckout:'paid_izipay',paidTopUp:'izipay_topup',
     pilotProduct:()=>terms.slug,paidCheckoutConfig:()=>null,pilotIssueCents:500,hasManagedIntake:k=>k==='paid_izipay',
     businessSubsidyLimit:()=>500,businessRetailBps:350,liveOrders:'api::live-deposit.live-deposit'};
@@ -318,7 +287,8 @@ function checkoutFixture() {
     './issuers/paid-key':binding,'./manual-aml-evidence':evidence,'./paid-card-policy':policy,
     './receiving-wallet':{receivingConfig:async()=>clock,
       walletStatus:async()=>({configured:true,verified:true,feeLimit:100,treasury:clock.treasury})},
-    './customer-ledger':{assertLedgerReady:async()=>true},
+    './customer-ledger':{assertLedgerReady:async()=>true,receiptLedgerReady:async()=>true},
+    './amlbot':{retiredBusinessProvider:'amlbot_business_v1'},
     '../customer/pilot-mail':{cardMailReady:async()=>true},
     './top-up-settings':{listTopUpTariffs:async()=>[{purpose:'apple_google_top_up_v1',retailBps:350}]},
     './issuers/izipay':{izipayPaidCard:()=>({businessOffer:async()=>state.quote})},
@@ -444,6 +414,7 @@ function withPilot(title,run){
       delete env.SURF_BUSINESS_AML_MANDATE;
       delete env.SURF_IZIPAY_BUSINESS_KEY_PIN;
       delete env.TATUM_API_KEY;
+      delete env.SURF_BUSINESS_DIRECT_ISSUE;
     }
   });
 }
@@ -1116,6 +1087,51 @@ withPilot('a pre-bound reviewer can handle a renewed Business receipt only after
   state.resources={};
   state.row.sweepState='broadcast';
   assert.equal(await funding(),undefined);
+});
+
+withPilot('direct Business skips gas lookup without skipping the two signed decisions',
+  async({db,make,setup,state,pin,pay,observe,review})=>{
+  await make();
+  const {pair}=await pin();
+  await pay();
+  await observe();
+  env.SURF_BUSINESS_DIRECT_ISSUE='true';
+  state.resources={};
+  const reads=state.resourceReads;
+  const inspect=async(actor=reviewer)=>{
+    const result=await setup.reviewSetup(db,actor);
+    assert.equal(result.collection,undefined);
+    assert.equal(result.trxFundingAddress,undefined);
+    assert.equal(state.resourceReads,reads);
+    return result;
+  };
+  await assert.rejects(inspect(former));
+  assert.equal((await inspect(otherAdmin)).signer,undefined);
+  for(const [stage,assessment] of [['payer','d'],['transfer','e']]){
+    const pending=await inspect();
+    assert.equal(pending.payment.state,'aml_pending');
+    assert.equal(pending.reviewComplete,undefined);
+    assert.ok(pending.signer);
+    const current=await review.businessReview(db,reviewer);
+    assert.equal(current.state,stage);
+    await review.submitBusinessReview(db,reviewer,signedReport(pair,current.scope,'pass',assessment));
+  }
+  assert.equal(evidence.manualCleared(state.row),true);
+  state.row.sweepState='waiting_gas';
+  const before=structuredClone(state.row);
+  const signed=await inspect();
+  assert.equal(signed.reviewComplete,true);
+  assert.equal(signed.payment.state,'issuer_pending');
+  assert.equal(signed.signer,undefined);
+  assert.equal(signed.device,undefined);
+  assert.equal(signed.payment.qrReady,false);
+  assert.deepEqual(state.row,before);
+  assert.equal(state.row.issuerState,'not_requested');
+  state.row.amlDetails.manual.transfer.signature='invalid';
+  assert.equal((await inspect()).reviewComplete,undefined);
+  state.row=before;
+  env.SURF_BUSINESS_DIRECT_ISSUE='false';
+  assert.equal((await setup.reviewSetup(db,reviewer)).trxFundingAddress,state.row.address);
 });
 
 withPilot('TRX on the receiving address never gates the quote, new QR or unpaid renewal',

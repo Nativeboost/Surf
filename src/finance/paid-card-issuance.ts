@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { automaticBusinessProvider, automaticBusinessReady } from './amlbot';
 import type { Core } from '@strapi/strapi';
-import { businessProduct, businessSubsidyLimit, pilotProduct, flexProduct, issuanceConfig, liveOrders, paidCheckout, releasablePayment, confirmedOrderFunds } from './paid-card-policy';
+import { directBusinessIssue, businessProduct, businessSubsidyLimit, pilotProduct, flexProduct, issuanceConfig, liveOrders, paidCheckout, releasablePayment, confirmedOrderFunds } from './paid-card-policy';
 import { transition } from './payment-events';
 import { paidKeyAllows } from './issuers/paid-key';
 import { izipayPaidCard } from './issuers/izipay';
@@ -73,7 +72,7 @@ async function reserve(app: Core.Strapi, id: number, dailyBudgetCents: number, m
     if (!row || !paidKeyAllows(row.productSlug, row.customerRef, row.customerEmail)) return null;
     // Pausing checkout must not start a debit timer. Already submitted
     // requests still need read-only reconciliation by client reference.
-    if (row.amlProvider === automaticBusinessProvider && !row.issuerAttempts && !automaticBusinessReady()) return null;
+    if (row.sweepState === 'custody' && !row.issuerAttempts && !directBusinessIssue()) return null;
     const deferMissingEvidence = async () => {
       await transition(app, row.id, 'issuer_missing_payment_evidence', {
         where, data: { issuerReviewReason:'missing_payment_evidence',issuerCheckAt:new Date(now.getTime()+24*60*minute) },
@@ -179,7 +178,7 @@ export async function reconcilePaidCards(app: Core.Strapi) {
           continue;
         }
       }
-      if (row.amlProvider === automaticBusinessProvider && !automaticBusinessReady()) {
+      if (row.sweepState === 'custody' && !directBusinessIssue()) {
         await finish('issuer_waiting');
         continue;
       }

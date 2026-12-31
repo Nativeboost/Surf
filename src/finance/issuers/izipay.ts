@@ -1,5 +1,5 @@
 import { manualProvider } from '../manual-aml-evidence';
-import { amlCleared, automaticBusinessProvider, automaticBusinessReady, type ScreenedPayment } from '../amlbot';
+import { amlCleared, retiredBusinessPayment, type ScreenedPayment } from '../amlbot';
 import { scorechainPolicy } from '../scorechain';
 import { paidKeySource } from './paid-key';
 import { izipayTestNotice } from './izipay-notice';
@@ -166,14 +166,17 @@ function connection(prefix: string, sandbox: boolean, liveWrite?: 'issue' | 'top
   ) {
     const token = apiKey();
     const secret = source && process.env[source + '_SIGNING_SECRET'];
-    const automatic = evidence?.amlProvider === automaticBusinessProvider;
-    if (prefix === 'IZIPAY_FLEX_ISSUE' && (source === 'IZIPAY_FLEX_PILOT' || automatic) && body !== undefined) {
+    const businessIssue = liveWrite === 'issue' && body?.card_type === 'mastercard_applepay';
+    const reviewed = businessIssue && evidence?.productSlug === 'apple-google-pay' &&
+      evidence.reference === body?.client_card_ref && evidence.customerEmail === body?.cardholder_email &&
+      evidence.amlStatus === 'clear' && amlCleared(evidence);
+    if (body !== undefined && evidence) requireValue(!retiredBusinessPayment(evidence));
+    if (businessIssue || (body !== undefined && evidence?.amlProvider === manualProvider)) requireValue(!!reviewed);
+    if (prefix === 'IZIPAY_FLEX_ISSUE' && source === 'IZIPAY_FLEX_PILOT' && body !== undefined) {
       requireValue(paidKeySource() === source && process.env.SURF_BUSINESS_PILOT_ENABLED === 'true');
       if (liveWrite === 'issue' || liveWrite === 'topup') {
         const flag = liveWrite === 'issue' ? 'SURF_PAID_IZIPAY_ENABLED' : 'SURF_PAID_IZIPAY_TOPUP_ENABLED';
-        const reviewed = liveWrite === 'issue' && evidence && evidence.reference === body?.client_card_ref &&
-          evidence.customerEmail === body?.cardholder_email && (!automatic || automaticBusinessReady()) && amlCleared(evidence);
-        requireValue(process.env[flag] === 'true' && (automatic || evidence?.amlProvider === manualProvider
+        requireValue(process.env[flag] === 'true' && (evidence?.amlProvider === manualProvider
           ? !!reviewed : scorechainPolicy().state === 'required'));
       }
       if (liveWrite === 'issue') requireValue(body?.card_type === 'mastercard_applepay' &&

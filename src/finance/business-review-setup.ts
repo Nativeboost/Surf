@@ -11,8 +11,6 @@ import { existingBusinessOrder, heldCheckout, heldOrder, manualMode, pendingRese
 import { admissionFacts, mandate, manualCleared, pilotReviewerId as reviewer, pilotReviewerEmailHash, pilotScope, readMandate, scopeOf, type PilotGrant, type Report } from './manual-aml-evidence';
 import { issuanceConfig, paidWebhookSecret, topUpLimits } from './paid-card-policy';
 import { receivingConfig } from './receiving-wallet';
-import { automaticBusinessReady } from './amlbot';
-import { ledgerEnabled, receiptLedgerReady } from './customer-ledger';
 
 type Actor = {id:number; email:string; roles?:{code:string}[]};
 const subject = 'surf-account-6';
@@ -285,21 +283,11 @@ export async function rotateSigningKey(app:Core.Strapi,actor:Actor,body:unknown)
 export async function reviewSetup(app: Core.Strapi, actor: Actor) {
   const operator = actor?.roles?.some(r=>r.code==='strapi-super-admin');
   if (!operator) throw new errors.ForbiddenError();
-  // Return configuration flags only. Order decisions and history belong in Sales.
-  if (process.env.SURF_BUSINESS_AUTOMATIC==='true') {
-    const postgres=app.db.dialect.client==='postgres';
-    return {checks:null,automatic:{
-      receiving:postgres && !!process.env.TATUM_API_KEY?.trim() && !!await receivingConfig(app,true),
-      screening:automaticBusinessReady(),
-      ledger:ledgerEnabled(app) && await receiptLedgerReady(app.db.connection),
-      issuer:process.env.SURF_BUSINESS_PILOT_ENABLED==='true' && !!issuanceConfig() && !!paidWebhookSecret(),
-    }};
-  }
   const combined = pilotReviewer(actor);
   if (app.db.dialect.client !== 'postgres') return {checks:null};
   const {assigned,pinned,owner} = await enrollment(app);
   const config = mandate();
-  const wallet = await receivingConfig(app);
+  const wallet = await receivingConfig(app,process.env.SURF_BUSINESS_DIRECT_ISSUE==='true');
   const checks = {
     assigned, pinned, manual:manualMode(),
     receiving:!!wallet,
@@ -332,8 +320,9 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
     role:combined ? 'operator_reviewer' : 'operator',
     keyId:proposal ? digest(proposal.spki).slice(0,16) : null,
   };
+  const direct = process.env.SURF_BUSINESS_DIRECT_ISSUE==='true';
   const invoice = reserved ? {invoice:invoiceSummary(reserved),issuerTopUpBps:reserved.issuerTopUpBps,
-    ...(combined && (!order || ['allocating','awaiting','received'].includes(order.paymentState))
+    ...(!direct && combined && (!order || ['allocating','awaiting','received'].includes(order.paymentState))
       ? await businessCollectionStatus(app) : {})} : {};
   if (reserved && order) {
     const current=await liveInvoice(app,buyer,reserved.reference);
@@ -341,11 +330,16 @@ export async function reviewSetup(app: Core.Strapi, actor: Actor) {
       current.totalCents===500 && digest(current.address)===reserved.destinationHash &&
       new Date(current.expiresAt).getTime()>Date.now();
     Object.assign(invoice,{payment:{state:current?.state,expiresAt:current?.expiresAt,qrReady}});
+    // This is a read-only summary. Only the issuer worker can request a card.
+    if (direct && current && !changed && checks.enrolled && wallet?.treasury===order.treasuryAddress &&
+        ['received','confirmed'].includes(order.paymentState) && manualCleared(order) &&
+        (await payerReview(app,subject))?.signature===order.amlDetails.manual.admission.signature)
+      return {checks,registration,proposal,...invoice,reviewComplete:true};
   }
   // Collection is an outbound transfer. Only the assigned operator can
   // resolve a real gas wait after both signed decisions. Never gate intake.
   let funding:{trxFundingAddress?:string}={};
-  if (combined && checks.enrolled && reserved && order?.paymentState==='received' &&
+  if (!direct && combined && checks.enrolled && reserved && order?.paymentState==='received' &&
       order.sweepState==='waiting_gas' && manualCleared(order) &&
       ('collection' in invoice && (invoice.collection==='inactive' || invoice.collection==='low'))) {
     const current=await existingBusinessOrder(app,buyer);
