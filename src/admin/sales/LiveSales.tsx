@@ -3,9 +3,9 @@ import { useFetchClient } from '@strapi/strapi/admin';
 
 const labels:Record<string,string>={take:'Взято в работу',release:'Возвращено в очередь',opened:'Счёт создан',expired:'Срок истёк',accepted:'Платёж принят',review:'На сверке',
   business_rescreen_queued:'Перевод направлен на автоматическую проверку',business_received:'Платёж подтверждён на адресе Surf',
-  issuer_request:'Запрос выпуска отправлен',issuer_denied:'Эмитент отклонил запрос',
+  issuer_request:'Попытка выпуска',issuer_denied:'Эмитент отклонил запрос',
   issuer_closure_attested:'Оператор подтвердил закрытие выпуска по журналу IZIPAY',
-  issuer_check_deferred:'Карта пока не найдена. Повторный выпуск остановлен',
+  issuer_check_deferred:'Сверка отложена. Повторный выпуск остановлен',
   issuer_review:'Сверка с эмитентом',issuer_reconciliation_needed:'Ответ о выпуске не подтверждён',
   issuer_reserved:'Начата сверка заказа',issuer_issued:'Карта выпущена',
   aml_queued:'В очереди на проверку AML',aml_pending:'Проверка AMLBot',aml_review:'Нужна проверка AML',aml_clear:'Проверка AML пройдена',
@@ -15,12 +15,25 @@ const labels:Record<string,string>={take:'Взято в работу',release:'�
   approved:'Переплата согласована',waiting_gas:'Ожидание ресурсов',signed:'Перевод подписан',attempt:'Попытка отправки',
   rpc_error:'Ошибка запроса к сети',signature_expired:'Подпись просрочена',collection_review:'Сбор на сверке',
   collected:'Казначейство получило перевод',test_activation:'Тестовая карта активирована'};
+const lookupLabels:Record<string,string> = {
+  absent:'В списке IZIPAY нет карты с номером этого заказа',unknown:'Не удалось проверить весь список карт',
+  issued:'Выпуск подтверждён эмитентом',pending:'Эмитент готовит карту',failed:'Эмитент сообщил об ошибке выпуска',
+};
+const stageLabels:Record<string,string> = {
+  lookup:'Поиск карты',terms:'Проверка условий',issue:'Выпуск',local:'Обработка в Surf',
+};
+const failureLabels:Record<string,string> = {
+  timeout:'истекло время ожидания',network:'нет ответа по сети',http:'ошибка запроса',
+  invalid_json:'не удалось прочитать ответ',unverified:'результат не подтверждён',
+};
 interface Receipt {
   amlProvider?:string; scorechainMinimum?:number;
   amlStatus?:string; amlDetails?:{uid?:string;score?:number;reason?:string;threshold?:number;
     scorechain?:{id?:string;score?:number;reason?:string}};
   owner?:string; mine?:boolean; sweepTxId?:string; openedAt:string;
-  history?:{id:number;createdAt:string;eventKind:string;details:{issuerHttpStatus?:number;issuerRequestId?:string;tatumSender?:'not_listed'|'flagged'|'unavailable';actor?:string;reviewer?:string;attemptTx?:string;sweepTxId?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
+  history?:{id:number;createdAt:string;eventKind:string;details:{
+    issuerLookup?:string;issuerStage?:string;issuerFailure?:string;
+    issuerHttpStatus?:number;issuerRequestId?:string;tatumSender?:'not_listed'|'flagged'|'unavailable';actor?:string;reviewer?:string;attemptTx?:string;sweepTxId?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
   reference:string; productName:string; customerEmail:string; address:string; txId?:string; treasuryTxId?:string; sweepState?:string; treasuryAddress?:string; receivedUnits?:string;
   creditUnits?:string; reviewedBy?:string; reviewedAt?:string; checkoutKind?:string; paymentReviewReason?:string;
   productSlug?:string; issuerState:string; issuerReviewReason?:string; issuerFeeCents?:number; refundTxId?:string; refundedAt?:string;
@@ -38,7 +51,7 @@ const states:Record<string,string> = {allocating:'Подготовка адре�
 const issueReasons:Record<string,string> = {
   card_type_closed:'IZIPAY закрыл выпуск этого типа карт. Оплата сохранена. Повторный выпуск остановлен.',
   issuer_forbidden:'IZIPAY отклонил запрос. Проверьте ответ в журнале API. Повторный выпуск остановлен.',
-  issuer_confirmation_unavailable:'Эмитент не подтвердил выпуск. Сверьте номер заказа с журналом IZIPAY.',
+  issuer_confirmation_unavailable:'Эмитент не подтвердил выпуск. Сверьте номер заказа с журналом IZIPAY. Не создавайте второй заказ.',
 };
 const issuerStates:Record<string,string> = {not_requested:'Ожидает подтверждения расчёта',issuing:'Запрос отправляется',
   issuer_pending:'Ожидает эмитента',issuer_review:'Сверка с эмитентом',issuer_failed:'Требуется сверка возврата',issued:'Карта выпущена'};
@@ -134,6 +147,8 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
                 {d.tatumSender==='unavailable' && <><br/>{labels.tatum_sender_unavailable}</>}
                 {d.creditUnits && <> · Долг {units(d.creditUnits)} USDT</>}
                 {eventKind==='approved' && <> · {d.reviewer}</>}{d.actor && <> · {d.actor}</>}
+                {d.issuerLookup && <><br/>{lookupLabels[d.issuerLookup]}</>}
+                {d.issuerStage && d.issuerFailure && <><br/>{stageLabels[d.issuerStage]} · {failureLabels[d.issuerFailure]}</>}
                 {d.issuerHttpStatus && <> · HTTP {d.issuerHttpStatus}</>}{d.issuerRequestId && <> · IZIPAY №{d.issuerRequestId}</>}
                 {tx && <a href={'https://tronscan.org/#/transaction/'+tx} target="_blank" rel="noreferrer"> TX ↗</a>}</p>;
             })}
@@ -141,7 +156,7 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
         <td><code>{r.address}</code>{r.txId && <div><a href={'https://tronscan.org/#/transaction/'+r.txId}
           target="_blank" rel="noreferrer">Перевод покупателя ↗</a></div>}{r.treasuryTxId && <div><a href={'https://tronscan.org/#/transaction/'+r.treasuryTxId} target="_blank" rel="noreferrer">Поступление в казначейство ↗</a></div>}
         {reconciliation && r.sweepTxId && !r.treasuryTxId && <div><a target="_blank" rel="noreferrer" href={'https://tronscan.org/#/transaction/'+r.sweepTxId}>Проверить отправку ↗</a></div>}
-        {r.sweepState==='custody' && <div>Средства на адресе Surf. Сбор в казначейство выполняется отдельно.</div>}
+        {r.sweepState==='custody' && <div>USDT поступили на отдельный адрес этого заказа. Перевод в казначейство не подтверждён. Выпуск оплачивается с баланса Surf в IZIPAY.</div>}
         {r.sweepState==='waiting_gas' && <div>Нужны TRX или делегированные ресурсы на адресе заказа</div>}
         {r.amlStatus!=='review' && r.sweepState==='review' && <div>Проверьте перевод в казначейство</div>}</td>
         <td>{states[r.paymentState]} · {usdt(r.totalCents)}{r.receivedUnits && <div>Получено {units(r.receivedUnits)} USDT</div>}

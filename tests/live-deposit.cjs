@@ -156,6 +156,7 @@ module.exports=async function testIntake(app) {
     let addressChecks=0, deferAddress=false;
     let postCount=0, balanceDebits=0, issuedReference;
     const issuedId = 'card_paid_fixture';
+    let unavailableList = false;
     let showIssuerCard = false, failedOrder, failAt, refundId;
     let walletRequests = 0;
     let topupPosts = 0, dropTopupResponse = false, topupOrder;
@@ -230,6 +231,8 @@ module.exports=async function testIntake(app) {
           const cards = priorCard ? [priorCard] : [];
           return Response.json({success:true,data:{page:1,total_pages:1,total:cards.length,cards}});
         }
+        if (path.endsWith('/cards') && unavailableList)
+          return Response.json({error:'fixture-private-upstream-message'}, {status:503});
         if (path.endsWith('/cards')) return Response.json({success:true,data:{cards:showIssuerCard ? [{
           card_id:issuedId,client_card_ref:issuedReference,cardholder_email:owner.email,
         }] : []}});
@@ -646,6 +649,37 @@ module.exports=async function testIntake(app) {
     await Promise.all([reconcilePaidCards(app),reconcilePaidCards(app)]);
     assert.equal(postCount,1);
     assert.equal((await store.findOne({where:order})).issuerState,'issuer_pending');
+    const latestIssuerEvent = eventKind => app.db.query('api::payment-event.payment-event').findOne({
+      where:{reference:order.reference,eventKind},orderBy:{id:'desc'},
+    });
+    const lost = await latestIssuerEvent('issuer_reconciliation_needed');
+    assert.equal(lost.details.issuerStage,'issue');
+    assert.equal(lost.details.issuerFailure,'network');
+    assert.doesNotMatch(JSON.stringify(lost.details),/Fixture timed out/);
+    if (direct) {
+      // Model three uncertain attempts, then a missing card and an HTTP error during read-only review.
+      const rollback = new Error('restore the first attempt');
+      await assert.rejects(app.db.transaction(async()=>{
+        await store.update({where:order,data:{issuerAttempts:3,issuerCheckAt:new Date(0)}});
+        await reconcilePaidCards(app);
+        assert.equal((await latestIssuerEvent('issuer_review')).details.issuerLookup,'absent');
+        await store.update({where:order,data:{issuerCheckAt:new Date(0)}});
+        unavailableList = true;
+        try { await reconcilePaidCards(app); } finally { unavailableList = false; }
+        const checked = await store.findOne({where:order});
+        assert.equal(checked.issuerState,'issuer_review');
+        assert.equal(checked.issuerAttempts,3);
+        assert.equal(checked.issuerReviewReason,'issuer_confirmation_unavailable');
+        const {details} = await latestIssuerEvent('issuer_review');
+        assert.equal(details.issuerStage,'lookup');
+        assert.equal(details.issuerFailure,'http');
+        assert.equal(details.issuerHttpStatus,503);
+        assert.doesNotMatch(JSON.stringify(details),/fixture-private-upstream-message/);
+        assert.equal(postCount,1);
+        assert.equal(balanceDebits,1);
+        throw rollback;
+      }),error=>error===rollback);
+    }
     await store.update({where:order,data:{issuerCheckAt:new Date(0)}});
     await Promise.all([reconcilePaidCards(app),reconcilePaidCards(app)]);
     assert.equal(postCount,2);
