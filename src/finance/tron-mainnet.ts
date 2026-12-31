@@ -21,7 +21,7 @@ function stage(path:string) {
 }
 
 class TatumFailure extends Error {
-  constructor(path:string,reason:'transport'|'timeout'|'json'|'history'|'receipt'|'unconfigured'|number) {
+  constructor(path:string,reason:'transport'|'timeout'|'json'|'Invalid Tatum history'|'Invalid Tatum transaction'|'Solid receipt is not available yet'|'key unavailable'|number) {
     super('Tatum '+stage(path)+' '+(typeof reason==='number' ? 'HTTP '+reason : reason));
   }
 }
@@ -32,7 +32,7 @@ export function tronFailure(error:unknown) {
 
 async function tatumResponse(path: string, body?: object) {
   const key = process.env.TATUM_API_KEY?.trim();
-  if (!key) throw new TatumFailure(path,'unconfigured');
+  if (!key) throw new TatumFailure(path,'key unavailable');
   const base = path.startsWith('v3/') ? 'https://api.tatum.io/' : 'https://tron-mainnet.gateway.tatum.io/';
   const readOnly = path.startsWith('v3/tron/transaction/account/') || path==='walletsolidity/gettransactioninfobyid';
   for (let attempt=0;;attempt++) {
@@ -107,7 +107,7 @@ export function receiptTransfers(receipt: Receipt, id: string, address: string) 
 export async function confirmedTransfers(id: string, recipient: string) {
   if (!word.test(id)) throw new Error('Invalid mainnet transaction');
   const receipt = await request<Receipt>('walletsolidity/gettransactioninfobyid', {value:id});
-  if (!receipt?.id) throw new TatumFailure('walletsolidity/gettransactioninfobyid','receipt');
+  if (!receipt?.id) throw new TatumFailure('walletsolidity/gettransactioninfobyid','Solid receipt is not available yet');
   return receiptTransfers(receipt,id,recipient);
 }
 
@@ -118,11 +118,11 @@ export async function transferHistory(address: string, since: number, outgoing =
   const path='v3/tron/transaction/account/' + encodeURIComponent(address) + '/trc20?' + params;
   const result = await request<{transactions?: unknown; data?: unknown; next?: unknown; success?: boolean}>(path);
   const rows = result?.transactions ?? result?.data;
-  if (result?.success === false || !Array.isArray(rows)) throw new TatumFailure(path,'history');
+  if (result?.success === false || !Array.isArray(rows)) throw new TatumFailure(path,'Invalid Tatum history');
   const ids = new Set<string>();
   for (const row of rows) {
     const id = row?.transaction_id ?? row?.transactionId ?? row?.txID ?? row?.txId;
-    if (typeof id !== 'string' || !word.test(id)) throw new TatumFailure(path,'history');
+    if (typeof id !== 'string' || !word.test(id)) throw new TatumFailure(path,'Invalid Tatum transaction');
     ids.add(id.toLowerCase());
   }
   return { ids, overflow: Boolean(result.next) || rows.length >= 200 || ids.size > 3 };
