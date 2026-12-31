@@ -13,7 +13,7 @@ import { errors } from '@strapi/utils';
 import { createHmac, randomUUID } from 'node:crypto';
 import type { Buyer } from '../customer/invoice';
 import { deriveTronAddress } from './tron-public-address';
-import { checkMainnetReader, checkTatumSender, mainnetTransfers, transferHistory } from './tron-mainnet';
+import { tronFailure, checkMainnetReader, checkTatumSender, mainnetTransfers, transferHistory } from './tron-mainnet';
 import { addressHex } from './nile';
 import { reconcileDeferredTreasury, reconcileTreasury } from './tron-collection';
 import { activationUid, acceptedReceipt } from './manual-activation';
@@ -602,7 +602,10 @@ export async function reconcileLiveDeposits(app: Core.Strapi) {
         (hasManagedIntake(row.checkoutKind) ? row.amlStatus !== 'clear' : row.amlStatus != null && row.amlStatus !== 'clear')) {
       await screenDeposit(app,row).catch(()=>app.log.warn('AML screening deferred.'));
     } else {
-      await reconcileTreasury(app,row).catch(()=>app.log.warn('Mainnet collection deferred.'));
+      await reconcileTreasury(app,row).catch(error=>{
+        const job=row.amlProvider===manualProvider && verifyBusinessReceipt() ? 'Business receipt' : 'Mainnet collection';
+        app.log.warn(job+' deferred. '+tronFailure(error));
+      });
     }
   }
   for (const row of [...unpaid,...expired])

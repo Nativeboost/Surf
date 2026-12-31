@@ -11,23 +11,55 @@ type Receipt = {
   log?: { address?: string; topics?: string[]; data?: string }[];
 };
 
+// Only bounded labels reach logs. Never include a URL, response body or request headers.
+function stage(path:string) {
+  if (path.startsWith('v3/tron/transaction/account/')) return path.includes('onlyFrom=') ? 'history-out' : 'history-in';
+  if (path==='walletsolidity/gettransactioninfobyid') return 'solid-receipt';
+  if (path==='wallet/broadcasttransaction') return 'broadcast';
+  if (path.startsWith('v3/security/')) return 'sender';
+  return 'rpc';
+}
+
+class TatumFailure extends Error {
+  constructor(path:string,reason:'transport'|'timed out'|'json'|'Invalid Tatum history'|'Invalid Tatum transaction'|'Solid receipt is not available yet'|'key unavailable'|number) {
+    super('Tatum '+stage(path)+' '+(typeof reason==='number' ? 'HTTP '+reason : reason));
+  }
+}
+
+export function tronFailure(error:unknown) {
+  return error instanceof TatumFailure ? error.message : 'local verification';
+}
+
 async function tatumResponse(path: string, body?: object) {
   const key = process.env.TATUM_API_KEY?.trim();
-  if (!key) throw new Error('Tatum mainnet key unavailable');
+  if (!key) throw new TatumFailure(path,'key unavailable');
   const base = path.startsWith('v3/') ? 'https://api.tatum.io/' : 'https://tron-mainnet.gateway.tatum.io/';
-  const response = await fetch(base + path, {
-    method: body ? 'POST' : 'GET',
-    headers: { 'Content-Type': 'application/json', 'x-api-key': key },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(7000), redirect: 'error',
-  });
-  if (!response.ok) throw new Error('Mainnet lookup unavailable');
-  return response;
+  const readOnly = path.startsWith('v3/tron/transaction/account/') || path==='walletsolidity/gettransactioninfobyid';
+  for (let attempt=0;;attempt++) {
+    const response = await fetch(base + path, {
+      method: body ? 'POST' : 'GET',
+      headers: { 'Content-Type': 'application/json', 'x-api-key': key },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(7000), redirect: 'error',
+    }).catch(error=>{
+      const timedOut=error?.name==='TimeoutError' || /timed out/i.test(error?.message ?? '');
+      throw new TatumFailure(path,timedOut ? 'timed out' : 'transport');
+    });
+    if (response.ok) return response;
+    const retry=response.headers?.get('retry-after') ?? '1';
+    await response.body?.cancel().catch(()=>{});
+    // Retry one short server-directed rate limit for history or receipt reads only.
+    // Longer delays, unavailable credentials and exhausted credits wait for a later tick.
+    if (!readOnly || attempt || response.status!==429 || !/^[012]$/.test(retry))
+      throw new TatumFailure(path,response.status);
+    await new Promise(resolve=>setTimeout(resolve,Math.max(1,Number(retry))*1000));
+  }
 }
 
 export async function request<T>(path: string, body?: object): Promise<T> {
   const response = await tatumResponse(path,body);
-  return response.json() as Promise<T>;
+  try { return await response.json() as T; }
+  catch { throw new TatumFailure(path,'json'); }
 }
 
 // This is a list match on the actual TRC-20 sender. It cannot clear an
@@ -78,7 +110,7 @@ export function receiptTransfers(receipt: Receipt, id: string, address: string) 
 export async function confirmedTransfers(id: string, recipient: string) {
   if (!word.test(id)) throw new Error('Invalid mainnet transaction');
   const receipt = await request<Receipt>('walletsolidity/gettransactioninfobyid', {value:id});
-  if (!receipt.id) throw new Error('Solid receipt is not available yet');
+  if (!receipt?.id) throw new TatumFailure('walletsolidity/gettransactioninfobyid','Solid receipt is not available yet');
   return receiptTransfers(receipt,id,recipient);
 }
 
@@ -86,14 +118,14 @@ export async function confirmedTransfers(id: string, recipient: string) {
 export async function transferHistory(address: string, since: number, outgoing = false) {
   const params = new URLSearchParams({ onlyConfirmed:'true', ...(outgoing ? {onlyFrom:'true'} : {onlyTo:'true'}),
     contractAddress:contract, minTimestamp:String(since) });
-  const result = await request<{transactions?: unknown; data?: unknown; next?: unknown; success?: boolean}>(
-    'v3/tron/transaction/account/' + encodeURIComponent(address) + '/trc20?' + params);
-  const rows = result.transactions ?? result.data;
-  if (result.success === false || !Array.isArray(rows)) throw new Error('Invalid Tatum history');
+  const path='v3/tron/transaction/account/' + encodeURIComponent(address) + '/trc20?' + params;
+  const result = await request<{transactions?: unknown; data?: unknown; next?: unknown; success?: boolean}>(path);
+  const rows = result?.transactions ?? result?.data;
+  if (result?.success === false || !Array.isArray(rows)) throw new TatumFailure(path,'Invalid Tatum history');
   const ids = new Set<string>();
   for (const row of rows) {
     const id = row?.transaction_id ?? row?.transactionId ?? row?.txID ?? row?.txId;
-    if (typeof id !== 'string' || !word.test(id)) throw new Error('Invalid Tatum transaction');
+    if (typeof id !== 'string' || !word.test(id)) throw new TatumFailure(path,'Invalid Tatum transaction');
     ids.add(id.toLowerCase());
   }
   return { ids, overflow: Boolean(result.next) || rows.length >= 200 || ids.size > 3 };
