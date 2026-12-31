@@ -1,9 +1,9 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice, saveInvoice } from './business-invoice';
-import { queueSignedBusinessCheck, existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview, pendingReservation, reservedOrders, reservedReviewer, unpaidReservation } from './manual-aml';
-import { manualProvider, mandate, reservedIntake, validAdmission } from './manual-aml-evidence';
+import { existingBusinessOrder, heldCheckout, heldOrder, manualAdmission, payerReview, pendingReservation, reservedOrders, reservedReviewer, unpaidReservation } from './manual-aml';
+import { directBusinessIssue, verifyBusinessReceipt, manualProvider, mandate, reservedIntake, validAdmission } from './manual-aml-evidence';
 import { cardMailReady } from '../customer/pilot-mail';
 import { relayLiveNotices } from './activation-receipt';
-import { amlConfig, amlQueue, screenDeposit, automaticBusinessProvider, automaticBusinessReady } from './amlbot';
+import { amlQueue, retiredBusinessProvider, screenDeposit } from './amlbot';
 import { scorechainPolicy } from './scorechain';
 import { events, recordEvent, transition, transferClaims, TransferAlreadyAllocated } from './payment-events';
 import { receivingConfig } from './receiving-wallet';
@@ -72,28 +72,11 @@ export async function renewableOrder(app:Core.Strapi,buyer:Buyer) {
   return order;
 }
 
-const automaticBusiness = () => process.env.SURF_BUSINESS_AUTOMATIC === 'true';
-
-// Recheck under the allocation lock. An unresolved order, reservation or
-// prior payer decision must never be replaced by a fresh automatic invoice.
-async function automaticCheckout(app: Core.Strapi, buyer: Buyer, db = app.db.connection) {
-  if (!automaticBusinessReady() || !paidWebhookSecret() || !process.env.TATUM_API_KEY?.trim() ||
-      pilotProduct(app,buyer,businessProduct) !== businessProduct ||
-      !await receiptLedgerReady(db) || await payerReview(app,buyer.subject) ||
-      (buyer.subject==='surf-account-6' && await reservedInvoice(app))) return null;
-  const previous = await app.db.query(deposits).findMany({where:{
-    $or:[{customerRef:buyer.subject},{customerEmail:buyer.email}], checkoutKind:paidCheckout,
-  }});
-  if (previous.some(r=>r.amlProvider!==automaticBusinessProvider || r.paymentState!=='expired' ||
-      r.amlStatus!=='required' || r.issuerState!=='not_requested' || r.openOrderKey || r.txId ||
-      r.receivedAt || r.receivedUnits || r.paymentReviewReason || r.additionalPaymentReview)) return null;
-  return issuanceConfig();
-}
-
 async function businessCheckout(app: Core.Strapi, buyer: Buyer) {
-  if (automaticBusiness()) return automaticCheckout(app,buyer);
+  // A receipt-only rollout must never invite another payment.
+  if (verifyBusinessReceipt() && !directBusinessIssue()) return null;
   if (buyer.subject==='surf-account-6' && await reservedInvoice(app)) {
-    const wallet=await receivingConfig(app);
+    const wallet=await receivingConfig(app,directBusinessIssue());
     if (!wallet || !paidWebhookSecret() || !await reservedReviewer(app,buyer)) return null;
     // An existing decision, including a hold, must never switch to deferred review.
     if (await payerReview(app,buyer.subject))
@@ -108,7 +91,7 @@ async function businessCheckout(app: Core.Strapi, buyer: Buyer) {
     if (app.db.dialect.client === 'postgres' && await payerReview(app,buyer.subject)) return null;
     return paidCheckoutConfig();
   }
-  const wallet = await receivingConfig(app);
+  const wallet = await receivingConfig(app,directBusinessIssue());
   if (!wallet || !paidWebhookSecret() || !await manualAdmission(app,buyer,wallet.treasury)) return null;
   return issuanceConfig();
 }
@@ -130,7 +113,7 @@ async function businessTerms(app: Core.Strapi, buyer: Buyer, config: ReturnType<
   // funding. Keep the approved limits and tariff mandatory even in this case.
   const fundingReady = businessKeyStatus().businessKeyBound
     ? !!topUpLimits() : canOfferLiveTopUp(app, buyer);
-  if (!config || !fundingReady || !await receivingConfig(app,automaticBusiness()) ||
+  if (!config || !fundingReady || !await receivingConfig(app,directBusinessIssue()) ||
       !await assertLedgerReady(app).then(() => true, () => false)) return null;
   if (await alreadyIssued(app, buyer)) return null;
   // No top-up amount is chosen or reserved at purchase. Funding gets its own quote.
@@ -158,6 +141,7 @@ async function dedicatedAddress(app:Core.Strapi, xpub:string, index:number) {
 export async function reserveBusinessInvoice(app:Core.Strapi,buyer:Buyer,operator:number,
   ready:()=>Promise<boolean>) {
   const unavailable = () => new errors.ValidationError('Business invoice unavailable.');
+  if (verifyBusinessReceipt() && !directBusinessIssue()) throw unavailable();
   if (app.db.dialect.client!=='postgres' || buyer.subject!=='surf-account-6' ||
       !businessKeyStatus().businessKeyBound || !paidWebhookSecret() || !await ready()) throw unavailable();
   const owner = buyerDigest(buyer);
@@ -166,7 +150,7 @@ export async function reserveBusinessInvoice(app:Core.Strapi,buyer:Buyer,operato
     if (previous.owner!==owner) throw unavailable();
     return invoiceSummary(previous);
   }
-  const wallet = await receivingConfig(app);
+  const wallet = await receivingConfig(app,directBusinessIssue());
   const terms = await businessTerms(app,buyer,issuanceConfig());
   if (!wallet || !terms) throw unavailable();
   await checkMainnetReader();
@@ -183,7 +167,7 @@ export async function reserveBusinessInvoice(app:Core.Strapi,buyer:Buyer,operato
       if (existing.owner!==owner) throw unavailable();
       return invoiceSummary(existing);
     }
-    const current = await receivingConfig(app);
+    const current = await receivingConfig(app,directBusinessIssue());
     if (!current || current.treasury!==wallet.treasury || current.xpub!==wallet.xpub ||
         await lastIndex(app)+1!==index || !await issuePrice(app,pilotIssueCents,businessProduct) ||
         await app.db.query(deposits).findOne({where:{ $or:[{address},{addressIndex:index},
@@ -203,11 +187,12 @@ async function verifyUnusedAddress(address:string) {
 export async function renewBusinessInvoice(app:Core.Strapi,buyer:Buyer,reference:string,
   offer?:Awaited<ReturnType<typeof businessIssueOffer>>) {
   const unavailable=()=>new errors.ValidationError('Business renewal unavailable.');
+  if (verifyBusinessReceipt() && !directBusinessIssue()) throw unavailable();
   const prior=await reservedInvoice(app);
   if (!prior || prior.reference!==reference || prior.owner!==buyerDigest(buyer) ||
       !paidWebhookSecret() || buyer.subject!=='surf-account-6') throw unavailable();
   const old=await renewableOrder(app,buyer);
-  const wallet=await receivingConfig(app);
+  const wallet=await receivingConfig(app,directBusinessIssue());
   const terms=offer ?? await businessIssueOffer(app,buyer);
   if (!wallet || !old || old.reference!==reference || !terms || terms.issueCents>prior.issuerFeeLimitCents ||
       (await deriveTronAddress(wallet.xpub,prior.addressIndex)).address!==old.address) throw unavailable();
@@ -224,7 +209,7 @@ export async function renewBusinessInvoice(app:Core.Strapi,buyer:Buyer,reference
       if (offer) return invoiceSummary(current);
       throw unavailable();
     }
-    const config=await receivingConfig(app);
+    const config=await receivingConfig(app,directBusinessIssue());
     const row=await renewableOrder(app,buyer);
     const store=app.db.query(deposits);
     if (!row || row.id!==old.id || !config || config.xpub!==wallet.xpub || config.treasury!==wallet.treasury ||
@@ -250,13 +235,14 @@ export async function createLiveDeposit(
   app: Core.Strapi, buyer: Buyer, input: Record<string, unknown>, kind: typeof paidCheckout | typeof paidTopUp = paidCheckout,
 ) {
   const topup = kind === paidTopUp;
-  const automatic = !topup && input.slug===businessProduct && automaticBusiness();
-  const pinned = !automatic && !topup && input.slug===businessProduct && buyer.subject==='surf-account-6' &&
+  const pinned = !topup && input.slug===businessProduct && buyer.subject==='surf-account-6' &&
     businessKeyStatus().businessKeyBound && !!await reservedInvoice(app);
-  const issuer = topup ? null : automatic ? (automaticBusinessReady() && paidWebhookSecret() ? issuanceConfig() : null) : pinned ? (paidWebhookSecret() ? issuanceConfig() : null)
+  const issuer = topup ? null : pinned ? (paidWebhookSecret() ? issuanceConfig() : null)
     : input.slug === businessProduct && process.env.SURF_BUSINESS_AML_MANDATE !== undefined
       ? (paidWebhookSecret() && mandate() ? issuanceConfig() : null) : paidCheckoutConfig();
-  const config = await receivingConfig(app,automatic);
+  const direct = !topup && input.slug===businessProduct && verifyBusinessReceipt() &&
+    (pinned || process.env.SURF_BUSINESS_AML_MANDATE!==undefined);
+  const config = await receivingConfig(app,direct);
   const store = app.db.query(deposits);
   // Top-ups inherit the owned card's product, never a caller-supplied slug.
   const target = topup && typeof input.cardReference === 'string' && orderReference.test(input.cardReference)
@@ -281,6 +267,8 @@ export async function createLiveDeposit(
   if (previous) return resultIfSaved(previous);
   const open = await store.findOne({where:{openOrderKey:buyer.subject}});
   if (open) return resultIfSaved(open);
+  if (direct && (!directBusinessIssue() || !await receiptLedgerReady(app.db.connection)))
+    throw new errors.ValidationError('Business invoice unavailable.');
   if (app.db.dialect.client === 'postgres') await assertLedgerReady(app);
   const load = topup ? await quoteLiveTopUp(app,buyer,input) : null;
   const business = product === businessProduct;
@@ -334,9 +322,7 @@ export async function createLiveDeposit(
       active:true,asset:'USDT',network:'TRON',addressSource:'trust_wallet',publicAddress:destination}});
     if (!pool || first.address===destination) throw new errors.ValidationError('Mainnet receiving account is not configured.');
     const reserved = await reservedInvoice(app);
-    if (automatic && !await automaticCheckout(app,buyer,trx))
-      throw new errors.ValidationError('Automatic Business checkout unavailable.');
-    const activate = !automatic && business && !topup && buyer.subject==='surf-account-6' ? reserved : null;
+    const activate = business && !topup && buyer.subject==='surf-account-6' ? reserved : null;
     const index = activate?.addressIndex ?? Math.max(await lastIndex(app),reserved?.addressIndex ?? 0)+1;
     const address = await dedicatedAddress(app,config.xpub,index);
     if (activate && (!businessKeyStatus().businessKeyBound || activate.owner!==buyerDigest(buyer) ||
@@ -352,16 +338,15 @@ export async function createLiveDeposit(
       throw new errors.ValidationError('Business reviewer unavailable.');
     const held = !!activate && await heldCheckout(app,buyer,destination) &&
       !await existingBusinessOrder(app,buyer) && !await alreadyIssued(app,buyer);
-    const manual = !automatic && business && !topup && !held && process.env.SURF_BUSINESS_AML_MANDATE !== undefined;
+    const manual = business && !topup && !held && process.env.SURF_BUSINESS_AML_MANDATE !== undefined;
     if (activate && !manual && !held) throw new errors.ValidationError('Business review unavailable.');
     const admission = manual ? await manualAdmission(app,buyer,destination) : null;
     if (business && !topup && !manual && app.db.dialect.client === 'postgres' &&
         await payerReview(app,buyer.subject)) throw new errors.ValidationError('Business under review.');
-    if (!automatic && (manual ? !admission : !held && policy.state !== 'required'))
+    if (manual ? !admission : !held && policy.state !== 'required')
       throw new errors.ValidationError('Paid card checkout unavailable.');
     const created = await store.create({data:{
-      ...(automatic ? {amlProvider:automaticBusinessProvider,amlDetails:{threshold:amlConfig()!.threshold}} :
-        held ? {amlProvider:manualProvider,amlDetails:{manual:{intake:reservedIntake}}} :
+      ...(held ? {amlProvider:manualProvider,amlDetails:{manual:{intake:reservedIntake}}} :
         admission ? {amlProvider:manualProvider,amlDetails:{manual:{admission}}} :
         {amlProvider:'scorechain',scorechainMinimum:policy.minimum}),
       ...(business ? { surfSubsidyCents: Math.max(0, load ? load.issuerCents - load.customerCents : feeLimit - pilotIssueCents) } : {}),
@@ -388,7 +373,6 @@ export async function createLiveDeposit(
 }
 
 interface PendingDeposit {
-  amlDetails?: {threshold?:number} | null;
   amlStatus?:string;
   amlProvider?:string | null;
   checkoutKind?:string;
@@ -484,9 +468,7 @@ export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
     first.units < BigInt(row.totalCents)*10000n ? 'underpayment' : 'overpayment';
   // Only the worker holding the invoice lease can make the billable call.
   const senderCheck = exact ? await businessSenderCheck(row,first.from) : undefined;
-  const automatic = row.amlProvider === automaticBusinessProvider;
-  const hold = senderCheck === 'flagged' || senderCheck === 'unavailable' ||
-    (automatic && exact && senderCheck!=='not_listed');
+  const hold = senderCheck === 'flagged' || senderCheck === 'unavailable';
   // A negative list match still requires the invoice's original signed or automated review.
   const queue = hold ? {amlStatus:'review',nextCheckAt:null} :
     exact && row.amlProvider === manualProvider ? {amlStatus:'pending',nextCheckAt:null} :
@@ -499,7 +481,6 @@ export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
       txId:first?.id,transferIndex:first?.index,receivedUnits:first?.units.toString(),
       receivedAt:exact?new Date(first.at):null,sweepState:hold?'review':exact?'waiting':null,
       nextCheckAt:exact?new Date():null,...queue,
-      ...(automatic && exact && !hold ? {amlDetails:{threshold:row.amlDetails?.threshold,tatumSender:senderCheck}} : {}),
       ...(isPaid && exact ? {paymentAuditAt:new Date(now+60*minute)} : {}),
     }},{overflow,...(senderCheck ? {tatumSender:senderCheck} : {}),
       transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))},
@@ -513,7 +494,7 @@ export async function checkLiveDeposit(app: Core.Strapi, row: PendingDeposit) {
 }
 
 export function purchaseState(row: {
-  checkoutKind?: string; paymentState:string; issuerState:string; amlStatus?:string; amlProvider?:string;
+  checkoutKind?: string; paymentState:string; issuerState:string; amlStatus?:string; amlProvider?:string|null;
   sweepState?:string; expiresAt:string; refundedAt?:string; issuerReviewReason?:string;
 }) {
   if (row.refundedAt) return 'refunded';
@@ -525,18 +506,23 @@ export function purchaseState(row: {
   if (row.paymentState === 'confirmed')
     return row.issuerReviewReason === 'missing_payment_evidence' ? 'issuer_review' :
       row.issuerState === 'not_requested' ? 'issuer_pending' : row.issuerState;
-  if (row.paymentState === 'received')
-    return row.amlStatus === 'clear' && row.amlProvider !== automaticBusinessProvider ? 'treasury_pending' : 'aml_pending';
+  if (row.paymentState === 'received') {
+    if (row.amlProvider === retiredBusinessProvider) return 'review';
+    if (row.checkoutKind === paidCheckout && row.amlProvider === manualProvider &&
+        row.amlStatus === 'clear' && verifyBusinessReceipt() && ['waiting','waiting_gas'].includes(row.sweepState ?? ''))
+      return 'received';
+    return row.amlStatus === 'clear' ? 'treasury_pending' : 'aml_pending';
+  }
   if (row.paymentState === 'awaiting' && Date.parse(row.expiresAt) <= Date.now()) return 'checking';
   return row.paymentState;
 }
 
 export async function recentLiveDeposits(app: Core.Strapi, buyer: Buyer) {
   const rows = await app.db.query(deposits).findMany({where:{customerRef:buyer.subject},orderBy:{id:'desc'},limit:10,
-    select:['reference','productSlug','productName','totalCents','paymentState','issuerState','checkoutKind','amlStatus','amlProvider','expiresAt','refundedAt','issuerReviewReason','openedAt','topupObservedCents']});
-  return rows.map(({checkoutKind,amlStatus,amlProvider,expiresAt,refundedAt,issuerReviewReason,topupObservedCents,...row})=>({
+    select:['reference','productSlug','productName','totalCents','paymentState','issuerState','checkoutKind','amlStatus','amlProvider','sweepState','expiresAt','refundedAt','issuerReviewReason','openedAt','topupObservedCents']});
+  return rows.map(({checkoutKind,amlStatus,amlProvider,sweepState,expiresAt,refundedAt,issuerReviewReason,topupObservedCents,...row})=>({
     ...(checkoutKind === paidTopUp && row.issuerState === 'funded' ? { creditCents:topupObservedCents } : {}),
-    ...row,purpose:checkoutKind === paidTopUp ? 'topup' : 'issue',state:purchaseState({...row,checkoutKind,amlStatus,amlProvider,expiresAt,refundedAt,issuerReviewReason}),
+    ...row,purpose:checkoutKind === paidTopUp ? 'topup' : 'issue',state:purchaseState({...row,checkoutKind,amlStatus,amlProvider,sweepState,expiresAt,refundedAt,issuerReviewReason}),
   }));
 }
 
@@ -549,6 +535,8 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
     const activation = await app.db.query(activationUid).findOne({where:{reference,customerRef:buyer.subject}});
     state = activation ? 'simulated_active' : 'payment_received';
   }
+  if (state === 'awaiting' && (row.amlProvider === retiredBusinessProvider ||
+      (row.amlProvider === manualProvider && verifyBusinessReceipt() && !directBusinessIssue()))) state='review';
   if (state === 'awaiting' && row.amlProvider === manualProvider) {
     const c = mandate();
     const held = row.customerEmail===buyer.email && await heldOrder(app,row) &&
@@ -556,9 +544,6 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
     if ((!held && (!c || !validAdmission(c,row))) || row.customerEmail !== buyer.email || row.amlStatus !== 'required')
       state = 'review';
   }
-  if (state === 'awaiting' && row.amlProvider===automaticBusinessProvider &&
-      (!automaticBusinessReady() || row.customerEmail!==buyer.email || !await receiptLedgerReady(app.db.connection)))
-    state='review';
   const showAddress = state === 'awaiting' && hasManagedIntake(row.checkoutKind);
   return {reference,mode:'tron_mainnet',state,totalCents:row.totalCents,productName:row.productName,productSlug:row.productSlug,
     ...(row.checkoutKind === paidTopUp ? { purpose:'topup', cardReference:row.topupCardReference, creditCents:row.topupCreditCents } : {}),
@@ -613,14 +598,9 @@ export async function reconcileLiveDeposits(app: Core.Strapi) {
     store.findMany({where:{paymentState:'received',nextCheckAt},orderBy,limit:8}),
   ]);
   for (const row of received) {
-    if (hasManagedIntake(row.checkoutKind) ? row.amlStatus !== 'clear' : row.amlStatus != null && row.amlStatus !== 'clear') {
+    if (row.amlProvider === retiredBusinessProvider ||
+        (hasManagedIntake(row.checkoutKind) ? row.amlStatus !== 'clear' : row.amlStatus != null && row.amlStatus !== 'clear')) {
       await screenDeposit(app,row).catch(()=>app.log.warn('AML screening deferred.'));
-    } else if (automaticBusiness() && row.amlProvider===manualProvider &&
-        row.sweepState==='waiting_gas' && row.customerRef==='surf-account-6') {
-      // The one reserved receipt keeps its signatures and must pass a new,
-      // independent transaction screen before it can use direct settlement.
-      if (automaticBusinessReady() && await receiptLedgerReady(app.db.connection))
-        await queueSignedBusinessCheck(app,row).catch(()=>app.log.warn('Business receipt recheck deferred.'));
     } else {
       await reconcileTreasury(app,row).catch(()=>app.log.warn('Mainnet collection deferred.'));
     }
@@ -629,12 +609,11 @@ export async function reconcileLiveDeposits(app: Core.Strapi) {
     await checkLiveDeposit(app,row).catch(()=>app.log.warn('Mainnet payment verification deferred.'));
   await reconcileLiveCardTopUps(app).catch(()=>app.log.warn('Card top-up reconciliation deferred.'));
   await reconcilePaidCards(app).catch(()=>app.log.warn('Paid card issuance reconciliation deferred.'));
-  if (automaticBusiness()) {
-    const settled=await store.findMany({where:{paymentState:'confirmed',sweepState:'custody',
-      amlProvider:automaticBusinessProvider,issuerState:{$in:['issued','issuer_failed']},nextCheckAt},orderBy,limit:2});
-    for (const row of settled)
-      await reconcileDeferredTreasury(app,row).catch(()=>app.log.warn('Treasury receipt reconciliation deferred.'));
-  }
+  // A paused rollout must not stop read-only reconciliation of earlier receipts.
+  const settled=await store.findMany({where:{paymentState:'confirmed',sweepState:'custody',
+    amlProvider:manualProvider,issuerState:{$in:['issued','issuer_failed']},nextCheckAt},orderBy,limit:2});
+  for (const row of settled)
+    await reconcileDeferredTreasury(app,row).catch(()=>app.log.warn('Treasury receipt reconciliation deferred.'));
   await checkAdditionalPayments(app).catch(()=>app.log.warn('Additional TRON transfer queue unavailable.'));
   await relayLiveNotices(app).catch(()=>app.log.warn('Card payment email relay deferred.'));
 }

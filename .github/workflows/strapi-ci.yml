@@ -143,9 +143,9 @@ jobs:
           sql 'create database surf_review_ci'
           docker run --rm --network cms-ci -e SURF_TEST_POSTGRES_URL=postgres://postgres:ci-only@postgres/surf_review_ci \
             surf-cms-ci node tests/customer-checkout.cjs --container-postgres --business-pilot --manual-review
-          sql 'create database surf_auto_ci'
-          docker run --rm --network cms-ci -e SURF_TEST_POSTGRES_URL=postgres://postgres:ci-only@postgres/surf_auto_ci \
-            surf-cms-ci node tests/customer-checkout.cjs --container-postgres --business-pilot --automatic
+          sql 'create database surf_direct_ci'
+          docker run --rm --network cms-ci -e SURF_TEST_POSTGRES_URL=postgres://postgres:ci-only@postgres/surf_direct_ci \
+            surf-cms-ci node tests/customer-checkout.cjs --container-postgres --business-pilot --manual-review --direct
           start_cms true
           node tests/finance-persistence.cjs setup
           test "$(sql 'select count(*) from surf_card_products')" = 3

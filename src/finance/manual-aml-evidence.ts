@@ -5,6 +5,8 @@ import { businessKeyStatus, paidKeyAllows } from './issuers/paid-key';
 // A single external compliance mandate. No signing key, client-supplied
 // reviewer identity, default approver or "manual clear" flag in this service.
 export const manualProvider = 'manual_business_v1';
+export const directBusinessIssue = () => process.env.SURF_BUSINESS_DIRECT_ISSUE === 'true';
+export const verifyBusinessReceipt = () => directBusinessIssue() || process.env.SURF_BUSINESS_DIRECT_ISSUE === 'verify';
 export const reservedIntake = 'reserved_tron_5_v1';
 const product = 'apple-google-pay';
 const units = '5000000';

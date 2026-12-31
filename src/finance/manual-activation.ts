@@ -1,4 +1,5 @@
-import { automaticBusinessProvider, amlCleared, type ScreenedPayment } from './amlbot';
+import { manualProvider } from './manual-aml-evidence';
+import { amlCleared, type ScreenedPayment } from './amlbot';
 import { events, recordEvent } from './payment-events';
 import { allocated } from './overpayment';
 import type { Core } from '@strapi/strapi';
@@ -35,7 +36,7 @@ export function acceptedReceipt(app:Core.Strapi,row:Parameters<typeof allocated>
 }) {
   if (!amlCleared(row) || !row.txId || !allocated(app,row)) return false;
   if (row.paymentState==='confirmed') return !!row.paidAt && (!!row.treasuryTxId ||
-    (row.sweepState==='custody' && row.amlProvider===automaticBusinessProvider && !!row.receivedAt));
+    (row.sweepState==='custody' && row.amlProvider===manualProvider && !!row.receivedAt));
   return row.paymentState==='received' && !!row.receivedAt && !row.treasuryTxId &&
     ['waiting','waiting_gas','broadcast'].includes(row.sweepState ?? '');
 }

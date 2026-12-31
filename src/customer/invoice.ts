@@ -37,8 +37,7 @@ export async function accountInvoices(
     if (action === 'view' && !/^live-[0-9a-f]{32}$/.test(String(input.reference))) return null;
     if (['simulate','create','nile','test-card-details','card-name','card-status','fund'].includes(action)) return null;
   }
-  const automaticBusiness = process.env.SURF_BUSINESS_AUTOMATIC === 'true';
-  if (action === 'business-review') return automaticBusiness ? null : requestBusinessReview(app,buyer,input);
+  if (action === 'business-review') return requestBusinessReview(app,buyer,input);
   if (action === 'live-fund-quote') {
     const { customerCents, creditCents, feeCents, cardReference } = await quoteLiveTopUp(app,buyer,input);
     return { customerCents, creditCents, feeCents, cardReference };
@@ -67,7 +66,7 @@ export async function accountInvoices(
       issuedCards(app,buyer), sandbox ? testCards(app,buyer) : [], recentLiveDeposits(app,buyer), paidFlexPrice(app,buyer), customerOrderFunds(app,buyer.subject),
       isolated ? businessPilotPrice(app,buyer) : null,
     ]);
-    const invitation = !automaticBusiness && canShowBusinessPrice(buyer) && historical.length === 0 && !businessPrice
+    const invitation = canShowBusinessPrice(buyer) && historical.length === 0 && !businessPrice
       ? { priceUsd: pilotIssueCents / 100, accountRef: buyer.subject } : null;
     const review = invitation && data.catalog.some(p => p.slug === 'apple-google-pay')
       ? await customerReview(app,buyer) : null;

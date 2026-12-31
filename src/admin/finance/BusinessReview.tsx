@@ -19,12 +19,6 @@ const labels = {
 type Review = {receipt?:ReviewReceipt|null; request?:{reference:string;requestedAt:string}; state:keyof typeof labels; scope?:string; subject?:string; facts?:Record<string,unknown>};
 const path = '/surf-finance/business-review';
 
-const automaticLabels = {
-  receiving:'Приём USDT в TRON и Tatum',
-  screening:'Проверка перевода в AMLBot',
-  ledger:'Финансовый реестр',
-  issuer:'Выпуск Business в IZIPAY',
-};
 const checkLabels = {
   assigned:'Проверяющий активен и имеет нужную роль',
   pinned:'Аккаунт привязан к Business',
@@ -39,7 +33,9 @@ type SigningIncident={id:string;reference:string;openedAt:string;keyId:string};
 type Grant={pilot:string;owner:string;reviewer:number;spki:string;proof:string};
 type Rotation={reference:string;incidentId:string;keyId:string;replacement:Grant;ready:boolean};
 type Setup = {
-  automatic?:Record<keyof typeof automaticLabels,boolean>;
+  reviewComplete?:boolean;
+  verificationPending?:boolean;
+  issuePaused?:boolean;
   signingIncident?:SigningIncident;
   rotation?:Rotation; canRotate?:boolean;
   checks:Record<keyof typeof checkLabels,boolean>|null;
@@ -257,11 +253,6 @@ export function BusinessReview() {
           ...(renew ? {renew:setup?.invoice?.reference} : open ? {reference:setup?.invoice?.reference} : {})}).catch(()=>null);
       }
       const current = await get<Setup>(path+'-setup');
-      if (current?.data?.automatic) {
-        setSetup({checks:null,automatic:current.data.automatic});
-        set(undefined);
-        return;
-      }
       if (!current?.data?.checks) throw Error();
       const {proposal,registration}=current.data;
       if (proposal) await verifyMandate(proposal,proposal.owner);
@@ -310,29 +301,9 @@ export function BusinessReview() {
       document.removeEventListener('visibilitychange',resume);
     };
   },[busy,enrollmentBusy,setup,data]);
-  if (!setup || setup.automatic) {
-    const flags=setup?.automatic;
-    const missing=(Object.keys(automaticLabels) as (keyof typeof automaticLabels)[])
-      .filter(key=>flags?.[key]!==true);
-    return <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,
-      display:'grid',gap:14,marginBottom:20}}>
-      <h2>{flags ? 'Business · Автоматическая проверка' : 'Business'}</h2>
-      {flags ? <>
-        {missing.length ? <div role="alert">Проверьте настройки
-          <ul>{missing.map(key=><li key={key}>{automaticLabels[key]}</li>)}</ul>
-        </div> : <p>Проверка платежей и выпуск через IZIPAY настроены.</p>}
-        <p>Статус платежа, результат проверки и ответ эмитента доступны в разделе «Продажи карт».</p>
-        <a href="/admin/surf-sales" style={{color:'var(--link)'}}>Открыть продажи карт</a>
-      </> : <p role="status">{error ? 'Не удалось получить статус Business.' : 'Проверяем настройки…'}</p>}
-      {(flags || error) && <button type="button" disabled={busy} onClick={()=>read()}
-        style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
-        {busy ? 'Проверяем…' : 'Проверить статус'}
-      </button>}
-    </section>;
-  }
   return <section style={{background:'var(--panel)',padding:24,borderRadius:14,maxWidth:760,
     display:'grid',gap:14,marginBottom:20,overflowWrap:'anywhere'}}>
-    <h2>Business · 5 USDT · Ручная проверка</h2>
+    <h2>Business · 5 USDT{setup?.reviewComplete ? '' : ' · Ручная проверка'}</h2>
     <p>Один выпуск на основной сети TRON. Пополнения проверяются отдельно.</p>
     {data?.request && <strong>Заявка {data.request.reference} · {new Date(data.request.requestedAt).toLocaleString('ru-RU')}</strong>}
     {canReserve && <>
@@ -378,12 +349,17 @@ export function BusinessReview() {
         style={{padding:12,borderRadius:8,background:'var(--primary)',color:'white',cursor:'pointer'}}>
         Открыть оплату на 30 минут
       </button>}
-      {setup.payment && <p>{setup.payment.state==='expired' ? 'Срок счёта истёк. Не отправляйте деньги на старый адрес.' : 'Статус счёта · '+setup.payment.state}</p>}
+      {setup.payment && !setup.reviewComplete && <p>{setup.payment.state==='expired' ? 'Срок счёта истёк. Не отправляйте деньги на старый адрес.' : 'Статус счёта · '+setup.payment.state}</p>}
       {setup.payment?.qrReady && <p>Адрес и QR проверены. Оплата до {new Date(setup.payment.expiresAt).toISOString()} ·{' '}
         <a href={'https://surf.cards/dashboard/cards?invoice='+setup.invoice.reference} target="_blank" rel="noreferrer">Страница оплаты</a></p>}
       {setup.waitingForReceipt && setup.payment?.state==='awaiting' &&
         <p>Нет подтверждённого поступления, доступного для проверки.</p>}
-      <p>Расчёты и выпуск требуют проверки плательщика и поступившего перевода.</p>
+      {setup.reviewComplete ? <>
+        <p>Оплата получена. Оба заключения приняты. Повторно платить и подписывать документы не нужно.</p>
+        {setup.verificationPending && <p>Сервер сверяет поступление с сетью TRON и реестром Surf.</p>}
+        {setup.issuePaused && <p>Поступление подтверждено. Автовыпуск выключен. Запрос эмитенту не отправлен.</p>}
+        <a href="/admin/surf-sales" target="_blank" rel="noreferrer" style={{color:'var(--link)'}}>Проверить статус выпуска в «Продажах карт»</a>
+      </> : <p>Расчёты и выпуск требуют проверки плательщика и поступившего перевода.</p>}
     </div>}
     {unconfirmed && <p role="alert">Сервер не подтвердил выставление счёта. Обновите статус Business.</p>}
     <button type="button" disabled={busy || enrollmentBusy} onClick={()=>read()}
@@ -417,7 +393,7 @@ export function BusinessReview() {
         Скачать · {file.name.endsWith('payer.json')?'Плательщик':'Перевод'} · {new Date(file.lastModified).toLocaleTimeString('ru-RU')}
       </button>)}
     </div>}
-    {!busy && setup?.invoice && setup.registration?.keyId && <SigningRecovery
+    {!busy && !setup?.reviewComplete && setup?.invoice && setup.registration?.keyId && <SigningRecovery
       key={setup.invoice.reference+setup.registration.keyId} reference={setup.invoice.reference}
       keyId={setup.registration.keyId} incident={setup.signingIncident}
       grant={reviewer && setup.canRotate ? setup.proposal : undefined} rotation={setup.rotation}
@@ -444,7 +420,7 @@ export function BusinessReview() {
           setEnrollmentBusy(active);
         }} onEnrolled={()=>{void read();}} />
       </fieldset>}
-    {!busy && setup?.proposal && !setup.rotation && <div style={{display:'grid',gap:10}}>
+    {!busy && !setup?.reviewComplete && setup?.proposal && !setup.rotation && <div style={{display:'grid',gap:10}}>
       <strong role="status">{setup.checks?.enrolled ? 'Подпись проверяющего настроена.' :
         'Strapi подтвердила подпись. Завершите привязку в Cloudflare.'}</strong>
       <details open={!setup.checks?.enrolled}>

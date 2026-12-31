@@ -1,4 +1,4 @@
-import { manualCleared, manualProvider, reservedIntake, type ManualEvidence, type ManualRow } from './manual-aml-evidence';
+import { manualCleared, manualProvider, type ManualEvidence, type ManualRow } from './manual-aml-evidence';
 import { createHash } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { mainnets } from './custody';
@@ -9,8 +9,7 @@ const deposits = 'api::live-deposit.live-deposit';
 const endpoint = 'https://extrnlapiendpoint.silencatech.com/';
 const minute = 60_000;
 const uidPattern = /^[a-zA-Z0-9_-]{1,128}$/;
-const riskSignals = ['sanctions','terrorism_financing','stolen_coins','ransom','mixer','scam'];
-export const automaticBusinessProvider = 'amlbot_business_v1';
+export const retiredBusinessProvider = 'amlbot_business_v1';
 
 export function amlConfig() {
   if (localScheduler() && process.env.AMLBOT_ENABLED !== 'true') return null;
@@ -20,12 +19,6 @@ export function amlConfig() {
   if (!accessId || !/^\d+$/.test(accessId) || !key ||
       !Number.isInteger(threshold) || threshold < 1 || threshold > 100) return null;
   return {accessId, key, threshold};
-}
-
-// Credentials used for old orders do not enroll new Business purchases.
-export function automaticBusinessReady() {
-  return process.env.SURF_BUSINESS_AUTOMATIC === 'true' &&
-    process.env.AMLBOT_ENABLED === 'true' && !!amlConfig();
 }
 
 export function localScheduler() {
@@ -48,50 +41,23 @@ type Decision = {
   scorechain?: ScorechainEvidence;
   uid?:string; score?:number; reason?:string; threshold?:number; attempts?:number;
   txId?:string; address?:string; transferIndex?:number; units?:string;
-  reference?:string; tatumSender?:'not_listed';
+  tatumSender?:string;
 };
 export type ScreenedPayment = Omit<ManualRow,'amlDetails'> & {
   amlDetails?:Decision | null;
   priorBusinessReview?:ManualRow['amlDetails'];
 };
 
-function automaticReceipt(row:ScreenedPayment) {
-  // A second assessment is additive. Revalidate the original evidence at
-  // submission, polling, collection and issue without changing the saved row.
-  const prior = row.priorBusinessReview;
-  if (prior != null && (prior.manual?.intake !== reservedIntake ||
-      !manualCleared({...row,amlProvider:manualProvider,amlStatus:'clear',amlDetails:prior}))) return false;
-  const d = row.amlDetails;
-  const at = new Date(row.receivedAt!).getTime();
-  return row.checkoutKind === 'paid_izipay' && row.issuerProvider === 'izipay' &&
-    row.productSlug === 'apple-google-pay' && row.totalCents === 500 && row.receivedUnits === '5000000' &&
-    /^surf-account-[1-9]\d*$/.test(row.customerRef ?? '') && row.customerRef === process.env.SURF_BUSINESS_PILOT_SUBJECT &&
-    !!row.customerEmail && row.customerEmail === process.env.SURF_BUSINESS_PILOT_EMAIL?.toLowerCase() &&
-    /^live-[a-f0-9]{32}$/.test(row.reference ?? '') && /^[a-f0-9]{64}$/.test(row.txId ?? '') &&
-    /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(row.address ?? '') && !!row.treasuryAddress && row.address !== row.treasuryAddress &&
-    Number.isSafeInteger(row.transferIndex) && row.transferIndex! >= 0 && !row.additionalPaymentReview &&
-    at >= new Date(row.openedAt!).getTime() && at <= new Date(row.expiresAt!).getTime() &&
-    row.scorechainMinimum == null && d?.tatumSender === 'not_listed' && !('manual' in d) && !('scorechain' in d) &&
-    typeof d.threshold === 'number' && Number.isInteger(d.threshold) && d.threshold >= 1 && d.threshold <= 100;
-}
-
-function sameBusinessCheck(row:ScreenedPayment) {
-  const d = row.amlDetails;
-  return typeof d?.uid === 'string' && uidPattern.test(d.uid) && d.reference === row.reference &&
-    Number.isSafeInteger(d.attempts) && d.attempts! >= 1 && d.attempts! <= 15 &&
-    d.txId === row.txId && d.address === row.address && d.transferIndex === row.transferIndex &&
-    d.units === row.receivedUnits;
+// Never reinterpret a retired invoice as a legacy check, even if its provider
+// field is missing. Its original evidence is retained for reconciliation.
+export function retiredBusinessPayment(row:ScreenedPayment) {
+  return row.amlProvider === retiredBusinessProvider || row.priorBusinessReview != null ||
+    row.amlDetails?.tatumSender !== undefined;
 }
 
 export function amlCleared(row:ScreenedPayment) {
-  if (row.priorBusinessReview != null && row.amlProvider !== automaticBusinessProvider) return false;
+  if (retiredBusinessPayment(row)) return false;
   if (row.amlProvider === manualProvider) return manualCleared(row);
-  if (row.amlProvider === automaticBusinessProvider) {
-    const d = row.amlDetails;
-    return row.amlStatus === 'clear' && automaticReceipt(row) && sameBusinessCheck(row) &&
-      typeof d?.score === 'number' && d.score >= 0 && d.score < d.threshold! / 100 && d.reason === undefined;
-  }
-  if (row.amlDetails?.tatumSender !== undefined) return false;
   if (row.amlDetails?.manual) return false;
   if (row.amlProvider != null) {
     const details = row.amlDetails;
@@ -151,11 +117,8 @@ async function request(row:Order, config:NonNullable<ReturnType<typeof amlConfig
       typeof score !== 'number' || !Number.isFinite(score) || score < 0 || score > 1 ||
       !signals || typeof signals !== 'object' || Array.isArray(signals) ||
       Object.values(signals).some(v=>typeof v !== 'number' || v < 0 || v > 1)) return invalid;
-  if (row.amlProvider === automaticBusinessProvider &&
-      (d.network !== 'TRX' || (typeof d.amount !== 'string' && typeof d.amount !== 'number') ||
-       typeof d.hasBlackListFlag !== 'boolean' ||
-       riskSignals.some(name => !Number.isFinite(signals[name])))) return invalid;
-  const flagged = riskSignals.find(name=>Number(signals[name]) > 0);
+  const flagged = ['sanctions','terrorism_financing','stolen_coins','ransom','mixer','scam']
+    .find(name=>Number(signals[name]) > 0);
   const reason = d.hasBlackListFlag || d.blackListsConnections ? 'blacklist' : flagged || (score >= threshold/100 ? 'threshold' : undefined);
   return {status:reason ? 'review' : 'clear',details:{uid:d.uid,score,threshold,reason}};
 }
@@ -164,15 +127,25 @@ async function request(row:Order, config:NonNullable<ReturnType<typeof amlConfig
 // the database. After an ambiguous POST, never spend a second credit automatically.
 export async function screenDeposit(app:Core.Strapi,row:Order) {
   if (row.amlProvider === manualProvider) return;
+  if (retiredBusinessPayment(row)) {
+    if (row.amlProvider === retiredBusinessProvider && row.amlStatus !== 'review') {
+      const reason='retired_business_provider';
+      await transition(app,row.id,'aml_review',{
+        where:{id:row.id,paymentState:'received',issuerState:'not_requested',
+          amlProvider:retiredBusinessProvider,amlStatus:row.amlStatus,txId:row.txId,
+          address:row.address,transferIndex:row.transferIndex,receivedUnits:row.receivedUnits},
+        data:{amlStatus:'review',paymentState:'review',sweepState:'review',paymentReviewReason:reason,nextCheckAt:null},
+      },{aml:{reason}});
+    }
+    return;
+  }
   if (!['queued','checking','pending'].includes(row.amlStatus || '')) return;
   const store = app.db.query(deposits);
   const where = {id:row.id,paymentState:'received',txId:row.txId,address:row.address,
     amlProvider:row.amlProvider ?? {$null:true},scorechainMinimum:row.scorechainMinimum ?? {$null:true},
     transferIndex:row.transferIndex,receivedUnits:row.receivedUnits};
   const now = Date.now();
-  const automatic = row.amlProvider === automaticBusinessProvider;
-  if (automatic && process.env.SURF_BUSINESS_AUTOMATIC === 'false') return;
-  const config = row.amlProvider == null || (automatic && automaticBusinessReady()) ? amlConfig() : null;
+  const config = row.amlProvider == null ? amlConfig() : null;
   const uid = row.amlDetails?.uid;
   const attempts = (row.amlDetails?.attempts ?? 0) + 1;
   const status = row.amlStatus;
@@ -187,12 +160,7 @@ export async function screenDeposit(app:Core.Strapi,row:Order) {
   let scorechain = row.amlDetails?.scorechain;
   if (status === 'checking' && !uid) {
     decision = {status:'review',details:{reason:'interrupted'}};
-  } else if (automatic && (!automaticReceipt(row) || (status === 'queued'
-      ? Object.keys(row.amlDetails!).some(k => k !== 'threshold' && k !== 'tatumSender')
-      : !sameBusinessCheck(row) || row.amlDetails?.score !== undefined ||
-        (row.amlDetails?.reason !== undefined && row.amlDetails.reason !== 'unavailable')))) {
-    decision = {status:'review',details:{reason:'invalid_business_receipt'}};
-  } else if (row.amlProvider != null && !automatic) {
+  } else if (row.amlProvider != null) {
     // Only a fresh, leased receipt can spend a credit. Never retry an uncertain submission
     // or substitute another provider when the pinned policy cannot be satisfied.
     if (row.amlProvider !== 'scorechain' || minimum == null || status !== 'queued' ||
@@ -215,17 +183,13 @@ export async function screenDeposit(app:Core.Strapi,row:Order) {
       decision = {status:'review',details:{uid,reason:'scorechain_' + (scorechain?.reason ?? 'missing_evidence')}};
     } else {
       try {
-        decision = await request(row,automatic ? {...config,threshold:row.amlDetails!.threshold!} : config);
+        decision = await request(row,config);
       } catch {
         decision = {status:uid ? 'pending' : 'review',details:{uid,reason:'unavailable'}};
       }
     }
   }
-  if (automatic) {
-    decision.details.reference = row.reference;
-    decision.details.threshold = row.amlDetails?.threshold;
-    decision.details.tatumSender = row.amlDetails?.tatumSender;
-  } else if (scorechain) decision.details.scorechain = scorechain;
+  if (scorechain) decision.details.scorechain = scorechain;
   const details = {...decision.details,attempts,txId:row.txId,address:row.address,
     transferIndex:row.transferIndex,units:row.receivedUnits};
   const review = decision.status === 'review';

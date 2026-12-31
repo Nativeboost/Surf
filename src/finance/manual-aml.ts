@@ -1,16 +1,15 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice } from './business-invoice';
-import { amlConfig, automaticBusinessProvider, automaticBusinessReady } from './amlbot';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
-import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { randomBytes } from 'node:crypto';
 import { businessKeyStatus, paidKeyAllows } from './issuers/paid-key';
 import type { Buyer } from '../customer/invoice';
 import { events, transition, transferClaims, transferKey, txHash } from './payment-events';
 import { receivingConfig } from './receiving-wallet';
 import { mainnetTransfers } from './tron-mainnet';
 import { addressHex } from './nile';
-import { admissionFacts, authentic, belongs, mandate, manualCleared, manualProvider,
+import { verifyBusinessReceipt, admissionFacts, authentic, belongs, mandate, manualCleared, manualProvider,
   pilotReviewerEmailHash, pilotReviewerId, pilotScope, readMandate, reservedIntake, reviewDay, scopeOf, transferFacts, validAdmission, type Mandate, type Report } from './manual-aml-evidence';
 
 const uid = 'api::live-deposit.live-deposit';
@@ -27,7 +26,7 @@ type Actor = { id:number; email:string };
 // same immutable slot as an offline report, so even an unbound hold bars
 // replacement. Eligibility always verifies it against the Worker key.
 export async function recordPayerReport(app: Core.Strapi, c: Mandate, report: Report) {
-  const wallet = await receivingConfig(app);
+  const wallet = await receivingConfig(app,verifyBusinessReceipt());
   const row = await existingBusinessOrder(app,c);
   if (!wallet || !manualMode() || !await assignedReviewer(app,c) ||
       !authentic(c,admissionFacts(c,wallet.treasury),report) ||
@@ -80,7 +79,7 @@ async function reviewQueueReady(app: Core.Strapi) {
   if (!manualMode()) return false;
   const c = mandate();
   if (!c) return false;
-  return await assignedReviewer(app,c) && !!await receivingConfig(app);
+  return await assignedReviewer(app,c) && !!await receivingConfig(app,verifyBusinessReceipt());
 }
 
 // Never downgrade an existing obligation, retry a denied invoice via a second
@@ -157,7 +156,7 @@ export async function heldOrder(app:Core.Strapi,row:Order) {
     invoice.addressIndex===row.addressIndex &&
     invoice.owner===buyerDigest({subject:row.customerRef,email:row.customerEmail}) &&
     invoice.destinationHash===digest(row.address) && invoice.treasuryHash===digest(row.treasuryAddress) &&
-    (await receivingConfig(app))?.treasury===row.treasuryAddress &&
+    (await receivingConfig(app,verifyBusinessReceipt()))?.treasury===row.treasuryAddress &&
     (await existingBusinessOrder(app,{subject:row.customerRef}))?.id===row.id;
 }
 
@@ -222,7 +221,7 @@ export async function customerReview(app: Core.Strapi, buyer: Buyer) {
   const record = await ticket(app);
   const decision = await payerReview(app,buyer.subject);
   if (decision) {
-    const wallet = await receivingConfig(app);
+    const wallet = await receivingConfig(app,verifyBusinessReceipt());
     return {state:wallet && await manualAdmission(app,buyer,wallet.treasury) ? 'preparing' : 'support'} as const;
   }
   if (buyer.subject==='surf-account-6' && manualMode()) {
@@ -312,47 +311,21 @@ async function confirmedSender(row:Order) {
   return '41'+t.from;
 }
 
-// Only a fully signed, unswept reservation can acquire a second obligation.
-// The original signed decisions remain attached to the same deposit claim.
-function signedAndUncollected(row:Order) {
-  return row.customerRef==='surf-account-6' && row.openOrderKey===row.customerRef &&
-    row.amlProvider===manualProvider && row.amlDetails?.manual?.intake===reservedIntake &&
-    row.paymentState==='received' && row.sweepState==='waiting_gas' && row.issuerState==='not_requested' &&
-    row.nextCheckAt!=null && new Date(row.nextCheckAt).getTime()<=Date.now() &&
-    (row.issuerAttempts??0)===0 && [row.priorBusinessReview,row.issuerLease,row.issuerReviewReason,
-      row.issuerAttemptAt,row.issuerCardId,row.issuerFailedAt,row.issuerFeeCents,row.paymentReviewReason,
-      row.signedSweep,row.sweepTxId,row.paidAt,row.treasuryTxId,row.treasuryTransferIndex,
-      row.refundTxId,row.refundedAt,row.overpayment].every(value=>value==null) && manualCleared(row);
-}
-
-export async function queueSignedBusinessCheck(app:Core.Strapi,row:Order):Promise<boolean> {
-  if (app.db.dialect.client!=='postgres' || !automaticBusinessReady() ||
-      !signedAndUncollected(row) || !await heldOrder(app,row)) return false;
-  // Never wait on a remote node while holding a database lock.
-  const sender=await confirmedSender(row);
-  if (!sender || sender!==row.amlDetails.manual.sender) return false;
-  return app.db.transaction(async ({trx})=>{
-    await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
-    await trx.raw('SELECT id FROM surf_live_tron_deposits WHERE id = ? FOR UPDATE',[row.id]);
-    const where={id:row.id,reference:row.reference,customerRef:row.customerRef,address:row.address,
-      txId:row.txId,transferIndex:row.transferIndex,receivedUnits:'5000000',receivedAt:row.receivedAt,
-      amlProvider:manualProvider,amlStatus:'clear',paymentState:'received',issuerState:'not_requested',
-      sweepState:'waiting_gas',priorBusinessReview:{$null:true},nextCheckAt:{$lte:new Date()}};
-    const current=await app.db.query(uid).findOne({where});
-    const config=amlConfig();
-    if (!current || !config || !automaticBusinessReady() || !signedAndUncollected(current) ||
-        current.amlDetails.manual.sender!==sender || !await heldOrder(app,current) ||
-        !isDeepStrictEqual(await payerReview(app,current.customerRef),current.amlDetails.manual.admission) ||
-        !await allocatedDeposit(app,current) || !await queuedScreening(app,current) ||
-        await app.db.query(transferClaims).findOne({where:{orderReference:current.reference,
-          orderSlot:{$in:[current.reference+':treasury',current.reference+':refund']}}})) return false;
-    const changed=await transition(app,current.id,'business_rescreen_queued',{where,data:{
-      priorBusinessReview:current.amlDetails,amlProvider:automaticBusinessProvider,amlStatus:'queued',
-      amlDetails:{threshold:config.threshold,tatumSender:'not_listed'},sweepState:'waiting',
-      nextCheckAt:new Date(Math.max(Date.now(),new Date(current.receivedAt).getTime()+5*60_000)),
-    }});
-    return changed.count===1;
-  });
+// Reuse the original two signatures and the recorded Tatum response.
+// Re-check the saved payer decision and allocation without issuing a new approval.
+export async function signedReceiptReady(app:Core.Strapi,row:Order) {
+  if (app.db.dialect.client!=='postgres' || row.amlProvider!==manualProvider ||
+      !manualCleared(row) || row.paymentState!=='received' || row.issuerState!=='not_requested' ||
+      !['waiting','waiting_gas'].includes(row.sweepState) || (row.issuerAttempts??0)!==0 ||
+      row.additionalPaymentReview || [row.priorBusinessReview,row.issuerLease,row.issuerReviewReason,
+        row.issuerAttemptAt,row.issuerCardId,row.issuerFailedAt,row.issuerFeeCents,row.paymentReviewReason,
+        row.signedSweep,row.sweepTxId,row.paidAt,row.treasuryTxId,row.treasuryTransferIndex,
+        row.refundTxId,row.refundedAt,row.overpayment].some(value=>value!=null)) return false;
+  if (row.amlDetails.manual.intake===reservedIntake &&
+      (row.openOrderKey!==row.customerRef || !await heldOrder(app,row))) return false;
+  return isDeepStrictEqual(await payerReview(app,row.customerRef),row.amlDetails.manual.admission) &&
+    !!await allocatedDeposit(app,row) && !!await queuedScreening(app,row) &&
+    await app.db.query(transferClaims).count({where:{orderReference:row.reference}})===1;
 }
 
 async function reviewReceipt(app:Core.Strapi,row:Order,sender:string|null,claimKey:string,payer?:Report) {
@@ -367,7 +340,7 @@ async function reviewReceipt(app:Core.Strapi,row:Order,sender:string|null,claimK
 }
 
 async function inspect(app: Core.Strapi, c: Mandate) {
-  const cfg = await receivingConfig(app);
+  const cfg = await receivingConfig(app,verifyBusinessReceipt());
   if (!cfg) return {state:'wallet_unavailable'} as const;
   let row = await existingBusinessOrder(app,c);
   const r = await payerReview(app,c.subject);

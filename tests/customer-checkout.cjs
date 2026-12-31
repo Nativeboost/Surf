@@ -92,9 +92,9 @@ async function main() {
   if (containerFixture) {
     const url = new URL(process.env.DATABASE_URL);
     assert.ok(['postgres', 'localhost', '127.0.0.1'].includes(url.hostname));
-    if (process.argv.includes('--automatic')) {
-      assert.ok(process.argv.includes('--business-pilot') && !process.argv.includes('--manual-review'));
-      assert.equal(url.pathname, '/surf_auto_ci');
+    if (process.argv.includes('--direct')) {
+      assert.ok(process.argv.includes('--business-pilot') && process.argv.includes('--manual-review'));
+      assert.equal(url.pathname, '/surf_direct_ci');
     } else assert.ok(url.pathname === '/surf_customer_ci' ||
       (process.argv.includes('--business-pilot') && ['/surf_business_ci','/surf_review_ci'].includes(url.pathname)));
     const { Client } = require('pg');

@@ -22,8 +22,9 @@ module.exports=async function testIntake(app) {
   ]) assert.equal(withinBusinessLimits(gross,used),expected);
   const hasLedger = app.db.dialect.client === 'postgres';
   const business = process.argv.includes('--business-pilot');
-  const automatic = business && process.argv.includes('--automatic');
-  const owner={subject:automatic?'surf-account-6':'surf-account-164',email:'pilot@example.test'};
+  const direct = process.argv.includes('--direct');
+  if (direct) assert.ok(business && process.argv.includes('--manual-review'));
+  const owner={subject:'surf-account-164',email:'pilot@example.test'};
   if (business) assert.ok(hasLedger, 'Business must use the isolated Postgres fixture');
   const pinKey = () => {
     delete process.env.IZIPAY_FLEX_ISSUE_KEY;
@@ -150,7 +151,7 @@ module.exports=async function testIntake(app) {
     const blockID='000000000000012c'+createHash('sha256').update(headerBytes).digest('hex').slice(16);
     let inboxId='a'.repeat(64);
     let row, showIncoming=false, showOutgoing=false,wrongSender=false, treasuryTx, signed, broadcasts=0, amount=issuePrice*10000;
-    let gas=!automatic, tatumUnavailable=false, transactionChecks=0, resourceChecks=0;
+    let gas=!direct, tatumUnavailable=false, resourceChecks=0, unexpectedChecks=0;
     let addressChecks=0, deferAddress=false;
     let postCount=0, balanceDebits=0, issuedReference;
     const issuedId = 'card_paid_fixture';
@@ -242,21 +243,8 @@ module.exports=async function testIntake(app) {
         }});
       }
       if (new URL(url).origin==='https://extrnlapiendpoint.silencatech.com') {
-        ++transactionChecks;
-        assert.ok(automatic);
-        assert.equal(url,'https://extrnlapiendpoint.silencatech.com/');
-        assert.equal(init.method,'POST');
-        assert.equal(init.redirect,'error');
-        assert.deepEqual(Object.fromEntries(init.body),{
-          accessId:'99',token:createHash('md5').update(inboxId+':automatic-fixture:99').digest('hex'),
-          hash:inboxId,address:row.address,asset:'TRX',direction:'deposit',flow:'advanced',
-        });
-        return Response.json({result:true,data:{
-          uid:'automatic_receipt',status:'success',tx:inboxId,address:row.address,asset:'TRX',network:'TRX',
-          flow:'advanced',direction:'deposit',amount:5000000,riskscore:0.1,hasBlackListFlag:false,
-          signals:{sanctions:0,terrorism_financing:0,stolen_coins:0,ransom:0,mixer:0,scam:0},
-          tokenDetails:{code:'USDT',precision:6,issuer:mainnets.TRON.tokens.USDT},
-        }});
+        unexpectedChecks++;
+        assert.fail('New IZIPAY invoices must never contact AMLBot');
       }
       assert.equal(init.headers['x-api-key'],'fixture');
       assert.equal(new URL(url).origin,new URL(url).pathname.startsWith('/v3/') ?
@@ -409,17 +397,6 @@ module.exports=async function testIntake(app) {
     } else assert.equal(Number((await accountInvoices(app,owner,'portfolio',{})).paidFlexPriceUsd),49.90);
     await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quotedCents:100}));
     await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,quantity:2}));
-    if (automatic) {
-      pinKey();
-      process.env.SCORECHAIN_MODE='off';
-      delete process.env.SCORECHAIN_API_KEY;
-      delete process.env.SCORECHAIN_MIN_SCORE;
-      Object.assign(process.env,{
-        SURF_BUSINESS_AUTOMATIC:'true', AMLBOT_ENABLED:'true', AMLBOT_ACCESS_ID:'99',
-        AMLBOT_ACCESS_KEY:'automatic-fixture', AMLBOT_REVIEW_PERCENT:'25',
-      });
-      assert.equal((await accountInvoices(app,owner,'portfolio',{})).paidBusinessPriceUsd,5);
-    }
     const manual = business && process.argv.includes('--manual-review')
       ? await require('./manual-business-review.cjs')(app,owner,other,input) : null;
     const initialChecks=addressChecks;
@@ -442,7 +419,7 @@ module.exports=async function testIntake(app) {
     }
     if (app.db.dialect.client==='postgres')
       await assert.rejects(app.db.connection('surf_live_tron_deposits')
-        .where({id:row.id}).update({issuer_state:'issuing'}),/surf_paid_izipay_evidence_(check|v2|v3|v4)/);
+        .where({id:row.id}).update({issuer_state:'issuing'}),/surf_paid_izipay_evidence_(check|v2|v3|v4|v5)/);
     assert.equal(row.address,(await derive(cfg.xpub,1)).address);assert.equal(row.treasuryAddress,treasury);
     assert.equal(addressChecks-initialChecks,business ? 1 : 0);
     if (!business || manual) {
@@ -524,25 +501,7 @@ module.exports=async function testIntake(app) {
     }] : []);
     row=await store.findOne({where:order});
     assert.equal(row.paymentState,'received');assert.equal(row.txId,inboxId);assert.equal(row.paidAt,null);
-    if (automatic) {
-      assert.equal(row.amlProvider,'amlbot_business_v1');
-      assert.equal(row.amlStatus,'queued');
-      assert.equal(row.amlDetails.tatumSender,'not_listed');
-      assert.equal(row.amlDetails.threshold,25);
-      assert.equal((await accountInvoices(app,owner,'view',order)).state,'aml_pending');
-      assert.equal(postCount,0);
-      assert.equal(transactionChecks,0);
-      await store.update({where:order,data:{nextCheckAt:new Date(0)}});
-      await Promise.all([job.job.invoke(),job.job.invoke()]);
-      row=await store.findOne({where:order});
-      assert.equal(row.amlStatus,'clear');
-      assert.equal(row.amlDetails.uid,'automatic_receipt');
-      assert.equal(row.amlDetails.txId,inboxId);
-      assert.equal(row.amlDetails.reference,order.reference);
-      assert.equal(transactionChecks,1);
-      assert.equal(postCount,0);
-      assert.equal(broadcasts,0);
-    } else if (manual) {
+    if (manual) {
       row = await manual(row,payer);
       assert.equal(broadcasts,0);
       assert.equal(postCount,0);
@@ -590,17 +549,30 @@ module.exports=async function testIntake(app) {
     }
     app.cron.remove('surfLiveDeposits');
     delete process.env.SURF_LIVE_SCHEDULER;
-    if (!automatic) delete process.env.AMLBOT_ENABLED;
+    delete process.env.AMLBOT_ENABLED;
     console.log('PASS: standalone Strapi AML cron, missing credentials and concurrent ticks');
-    assert.equal(scored.length,manual||automatic?0:1);
-    if (!automatic) assert.equal((await accountInvoices(app,owner,'view',order)).state,'treasury_pending');
+    assert.equal(scored.length,manual?0:1);
+    assert.equal((await accountInvoices(app,owner,'view',order)).state,'treasury_pending');
     assert.equal((await liveSales(app,1)).paidCents,0);
     assert.equal(postCount,0);
     const collect=async()=>{
       await store.update({where:order,data:{nextCheckAt:new Date(0)}});
       await reconcileTreasury(app,await store.findOne({where:order}));
     };
-    if (automatic) {
+    const signedReview=row.amlDetails;
+    if (direct) {
+      // Enable only after the two signed decisions. The same receipt must
+      // settle from both a fresh wait and a pre-existing wait for gas.
+      process.env.SURF_BUSINESS_DIRECT_ISSUE='true';
+      assert.equal(row.sweepState,'waiting');
+      const rollback=new Error('rollback fresh signed receipt');
+      await assert.rejects(app.db.transaction(async()=>{
+        await collect();
+        assert.equal((await store.findOne({where:order})).sweepState,'custody');
+        throw rollback;
+      }),error=>error===rollback);
+      process.env.SURF_BUSINESS_DIRECT_ISSUE='verify';
+      await store.update({where:order,data:{sweepState:'waiting_gas'}});
       await collect();
       assert.equal(resourceChecks,0);
       assert.equal(broadcasts,0);
@@ -610,11 +582,27 @@ module.exports=async function testIntake(app) {
       wrongSender=false;await collect();
     }
     row=await store.findOne({where:order});
-    assert.equal(row.paymentState,'confirmed');assert.equal(row.treasuryTxId,automatic?null:treasuryTx);assert.equal(row.signedSweep,null);
-    assert.equal(row.sweepState,automatic?'custody':'confirmed');
+    assert.equal(row.paymentState,'confirmed');assert.equal(row.treasuryTxId,direct?null:treasuryTx);assert.equal(row.signedSweep,null);
+    assert.equal(row.sweepState,direct?'custody':'confirmed');
+    if (direct) {
+      assert.equal(row.amlProvider,'manual_business_v1');
+      assert.equal(row.amlStatus,'clear');
+      assert.deepEqual(row.amlDetails,signedReview);
+      assert.equal(row.txId,inboxId);
+      assert.equal(scored.length,0);
+    }
     assert.equal((await accountInvoices(app,owner,'view',order)).state,'issuer_pending');
     assert.equal(postCount,0);
     const {reconcilePaidCards} = require('../dist/src/finance/paid-card-issuance');
+    if (direct) {
+      await reconcilePaidCards(app);
+      const paused=await store.findOne({where:order});
+      assert.equal(paused.issuerState,'not_requested');
+      assert.equal(paused.issuerAttemptAt,null);
+      assert.equal(postCount,0);
+      assert.equal(broadcasts,0);
+      process.env.SURF_BUSINESS_DIRECT_ISSUE='true';
+    }
     const inbox = app.db.query('api::webhook-event.webhook-event');
     const {receiveNotice} = require('../dist/src/finance/issuers/inbox');
     const {izipayPaidIssueNotice} = require('../dist/src/finance/issuers/izipay-notice');
@@ -646,10 +634,11 @@ module.exports=async function testIntake(app) {
       const moves = () => app.db.connection.withSchema('surf_customer_ledger').table('movements');
       const posted = await moves().where('order_ref',order.reference).orderBy('booked_at').orderBy('kind');
       assert.deepEqual(posted.map(row => [row.kind, row.currency, String(row.amount_minor)]), [
-        ['deposit','USDT',String(issuePrice*10000)], ...(automatic ? [] : [['treasury','USDT',String(issuePrice*10000)]]),
+        ['deposit','USDT',String(issuePrice*10000)], ...(direct ? [] : [['treasury','USDT',String(issuePrice*10000)]]),
         ['issue_revenue','USDT',String(issuePrice*10000)], ['issuer_fee','USD',business?'800':'300'],
       ]);
       assert.ok(posted.every(row => row.owner_ref === owner.subject));
+      assert.equal(posted.find(m => m.kind === 'issue_revenue').from_receipt,direct);
       await assert.rejects(moves().where('order_ref',order.reference).update('amount_minor','1'), /append-only/);
       assert.equal(await accountInvoices(app,other,'card-balance',order),null);
       fixtureObservation = Date.now();
@@ -658,11 +647,11 @@ module.exports=async function testIntake(app) {
     }
     assert.equal((await accountInvoices(app,owner,'portfolio',{})).liveCards[0].last4,'1234');
     assert.equal((await accountInvoices(app,other,'portfolio',{})).liveCards.length,0);
-    if (automatic || manual) {
+    if (manual) {
       await assert.rejects(accountInvoices(app,owner,'live-tron',{...input,nonce:nonce()}));
       assert.equal(scored.length,0);
       assert.equal(balanceDebits,1);
-      if (automatic) {
+      if (direct) {
         const orderClaims=()=>app.db.query('api::live-transfer-claim.live-transfer-claim').findMany({where:{orderReference:order.reference}});
         const claims=await orderClaims();
         assert.deepEqual(claims.map(c=>c.orderSlot),[order.reference+':deposit']);
@@ -671,10 +660,9 @@ module.exports=async function testIntake(app) {
         const funds=await orderFunds();
         assert.equal(String(funds.held_usdt_micro),'0');
         assert.equal(funds.treasury_confirmed,false);
-        assert.equal(transactionChecks,1);
         assert.equal(broadcasts,0);
         assert.equal(resourceChecks,0);
-        console.log('PASS: automatic Business receipt, one mock issuer debit, no treasury sweep or TRX');
+        console.log('PASS: direct issue from signed Business receipt, one mock issuer debit, no treasury sweep or TRX');
 
         // A later external sweep must reconcile exactly once, independently of issuance.
         const due=async()=>{
@@ -701,6 +689,7 @@ module.exports=async function testIntake(app) {
         assert.equal(settled.treasuryTransferIndex,0);
         assert.equal(settled.issuerState,'issued');
         assert.equal(settled.issuerCardId,issued.issuerCardId);
+        assert.deepEqual(settled.amlDetails,signedReview);
         assert.equal(settled.activationNoticeId,issued.activationNoticeId);
         assert.equal(new Date(settled.paidAt).getTime(),new Date(issued.paidAt).getTime());
         assert.equal((await accountInvoices(app,owner,'view',order)).state,'issued');
@@ -720,6 +709,8 @@ module.exports=async function testIntake(app) {
         assert.equal(String(finalFunds.held_usdt_micro),'0');
         assert.equal(postCount,2);
         assert.equal(balanceDebits,1);
+        assert.equal(scored.length,0);
+        assert.equal(unexpectedChecks,0);
         assert.equal(broadcasts,0);
         assert.equal(resourceChecks,0);
         console.log('PASS: deferred treasury receipt recorded once after Business issuance');
@@ -1106,7 +1097,7 @@ module.exports=async function testIntake(app) {
     for (const key of ['ENABLED','ACCESS_ID','ACCESS_KEY','REVIEW_PERCENT']) delete process.env['AMLBOT_'+key];
     for (const key of ['MODE','API_KEY','MIN_SCORE']) delete process.env['SCORECHAIN_'+key];
     delete process.env.SURF_BUSINESS_AML_MANDATE;
-    delete process.env.SURF_BUSINESS_AUTOMATIC;
+    delete process.env.SURF_BUSINESS_DIRECT_ISSUE;
     global.fetch=original;delete process.env.TATUM_API_KEY;
     await storeSettings.delete({key:'wallet-v1'});
     await users.delete({where:{id:recipient.id}});
