@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
 
 const labels:Record<string,string>={take:'Взято в работу',release:'Возвращено в очередь',opened:'Счёт создан',expired:'Срок истёк',accepted:'Платёж принят',review:'На сверке',
+  business_rescreen_queued:'Перевод направлен на автоматическую проверку',business_received:'Платёж подтверждён на адресе Surf',
   aml_queued:'В очереди на проверку AML',aml_pending:'Проверка AMLBot',aml_review:'Нужна проверка AML',aml_clear:'Проверка AML пройдена',
   tatum_sender_hold:'Проверка адреса отправителя в Tatum остановила обработку',
   tatum_sender_flagged:'Tatum обнаружил адрес отправителя в списке риска',
@@ -129,6 +130,7 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
         <td><code>{r.address}</code>{r.txId && <div><a href={'https://tronscan.org/#/transaction/'+r.txId}
           target="_blank" rel="noreferrer">Перевод покупателя ↗</a></div>}{r.treasuryTxId && <div><a href={'https://tronscan.org/#/transaction/'+r.treasuryTxId} target="_blank" rel="noreferrer">Поступление в казначейство ↗</a></div>}
         {reconciliation && r.sweepTxId && !r.treasuryTxId && <div><a target="_blank" rel="noreferrer" href={'https://tronscan.org/#/transaction/'+r.sweepTxId}>Проверить отправку ↗</a></div>}
+        {r.sweepState==='custody' && <div>Средства на адресе Surf. Сбор в казначейство выполняется отдельно.</div>}
         {r.sweepState==='waiting_gas' && <div>Нужны TRX или делегированные ресурсы на адресе заказа</div>}
         {r.amlStatus!=='review' && r.sweepState==='review' && <div>Проверьте перевод в казначейство</div>}</td>
         <td>{states[r.paymentState]} · {usdt(r.totalCents)}{r.receivedUnits && <div>Получено {units(r.receivedUnits)} USDT</div>}
@@ -159,7 +161,7 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
                 {txId:r.txId,receivedUnits:r.receivedUnits,totalCents:r.totalCents});});
             }}>Проверить и принять переплату</button>}
           {r.paidAt && <small>{new Date(r.paidAt).toLocaleString('ru-RU')}</small>}</td>
-        <td>{r.refundedAt ? 'Возврат подтверждён' : r.checkoutKind==='izipay_topup' ? (r.issuerState==='funded' ? 'Пополнение зачислено' : 'Пополнение · '+issuerStates[r.issuerState]) : r.checkoutKind==='paid_izipay' ? issuerStates[r.issuerState] : r.activated ? 'Демо-карта из истории' : '—'}
+        <td>{r.refundedAt ? 'Возврат подтверждён' : r.checkoutKind==='izipay_topup' ? (r.issuerState==='funded' ? 'Пополнение зачислено' : 'Пополнение · '+issuerStates[r.issuerState]) : r.checkoutKind==='paid_izipay' ? (r.sweepState==='custody' && r.issuerState==='not_requested' ? 'В очереди на выпуск' : issuerStates[r.issuerState]) : r.activated ? 'Демо-карта из истории' : '—'}
           {r.issuerFeeCents != null && <div>Эмитент · ${(r.issuerFeeCents/100).toFixed(2)}</div>}
           {r.issuerReviewReason && !r.refundedAt && <small>{r.issuerReviewReason}</small>}
           {r.topupReceiptId && <div>IZIPAY · {r.topupReceiptId}</div>}
@@ -174,7 +176,8 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
             <button type="submit" disabled={busy}>Сверить пополнение</button>
           </form>}
           {r.refundTxId && <div><a href={'https://tronscan.org/#/transaction/'+r.refundTxId} target="_blank" rel="noreferrer">Перевод возврата ↗</a></div>}
-          {r.issuerState==='issuer_failed' && !r.refundedAt && r.mine && <form onSubmit={event=>{
+          {r.issuerState==='issuer_failed' && r.sweepState==='custody' && <div>Для возврата сначала сверьте поступление в казначейство.</div>}
+          {r.issuerState==='issuer_failed' && r.sweepState==='confirmed' && !r.refundedAt && r.mine && <form onSubmit={event=>{
             event.preventDefault();
             const proof = new FormData(event.currentTarget);
             run(async()=>{ await post('/surf-finance/live-sales/'+r.reference+'/refund-proof', {

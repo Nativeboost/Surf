@@ -1,9 +1,9 @@
 import type { Core } from '@strapi/strapi';
 import { paidKeyAllows, paidKeySource } from './issuers/paid-key';
-import { amlCleared, type ScreenedPayment } from './amlbot';
+import { amlCleared, automaticBusinessProvider, type ScreenedPayment } from './amlbot';
 import { scorechainPolicy } from './scorechain';
 import { transferClaims, transferKey, txHash } from './payment-events';
-import { ledgerEnabled, ledgerSchema } from './customer-ledger';
+import { ledgerEnabled, ledgerSchema, receiptLedgerReady } from './customer-ledger';
 import { emailIdentity } from '../customer/email-code';
 import type { Buyer } from '../customer/invoice';
 
@@ -138,13 +138,19 @@ export type PaidEvidence = ScreenedPayment & {
   topupCreditCents?: number;
   paymentState: string;
   sweepState?: string;
+  sweepTxId?: string;
+  signedSweep?: unknown;
+  paymentReviewReason?: string;
+  refundedAt?: string;
+  refundTxId?: string;
   treasuryTxId?: string;
   treasuryTransferIndex?: number;
   paidAt?: string;
   receivedAt?: string;
 };
 
-export function verifiedTreasuryPayment(row: PaidEvidence) {
+// Only the confirmed deposit is common to both settlement routes.
+function verifiedDeposit(row: PaidEvidence) {
   const subsidy = row.surfSubsidyCents ?? 0;
   if (!Number.isSafeInteger(subsidy) || subsidy < 0 || (row.surfSubsidyCents != null && row.productSlug !== businessProduct))
     return false;
@@ -155,32 +161,60 @@ export function verifiedTreasuryPayment(row: PaidEvidence) {
       row.topupCreditCents === row.totalCents - Math.floor((row.totalCents * businessRetailBps + 5000) / 10000)));
   return hasManagedIntake(row.checkoutKind) && validProduct &&
     row.issuerProvider === 'izipay' && Number.isSafeInteger(row.totalCents) && row.totalCents > 0 &&
-    row.paymentState === 'confirmed' && row.sweepState === 'confirmed' &&
+    row.paymentState === 'confirmed' &&
     row.amlStatus === 'clear' && amlCleared(row) &&
     row.receivedUnits === String(BigInt(row.totalCents) * 10000n) &&
     txHash.test(row.txId ?? '') && Number.isSafeInteger(row.transferIndex) && row.transferIndex! >= 0 &&
+    Boolean(row.receivedAt && row.paidAt);
+}
+
+export function verifiedTreasuryPayment(row: PaidEvidence) {
+  return row.sweepState === 'confirmed' && verifiedDeposit(row) &&
     txHash.test(row.treasuryTxId ?? '') && Number.isSafeInteger(row.treasuryTransferIndex) &&
-    row.treasuryTransferIndex! >= 0 && Boolean(row.receivedAt && row.paidAt);
+    row.treasuryTransferIndex! >= 0;
+}
+
+// A card purchase can be backed by the isolated Surf receiving address.
+// No top-up, refund, disputed receipt or in-flight transfer qualifies.
+function custodyPayment(row: PaidEvidence) {
+  return row.sweepState === 'custody' && row.checkoutKind === paidCheckout &&
+    row.productSlug === businessProduct && row.amlProvider === automaticBusinessProvider &&
+    row.treasuryTxId == null && row.treasuryTransferIndex == null && row.signedSweep == null &&
+    row.sweepTxId == null && row.paymentReviewReason == null && row.refundTxId == null &&
+    row.refundedAt == null && !row.additionalPaymentReview && verifiedDeposit(row);
+}
+
+function verifiedPayment(row: PaidEvidence) {
+  return row.sweepState === 'custody' ? custodyPayment(row) : verifiedTreasuryPayment(row);
 }
 
 export function releasablePayment(row: PaidEvidence) {
-  return row.checkoutKind === paidCheckout && verifiedTreasuryPayment(row) &&
+  return row.checkoutKind === paidCheckout && verifiedPayment(row) &&
     Number.isSafeInteger(row.issuerFeeLimitCents) && row.issuerFeeLimitCents! > 0 && Math.max(0, row.issuerFeeLimitCents! - row.totalCents) === (row.surfSubsidyCents ?? 0);
 }
 
 export async function confirmedOrderFunds(app: Core.Strapi, trx: Core.Strapi['db']['connection'],
   row: PaidEvidence & { reference: string; customerRef: string }) {
-  if (!verifiedTreasuryPayment(row)) return false;
+  if (!verifiedPayment(row)) return false;
+  const custody = row.sweepState === 'custody';
   const claims = await app.db.query(transferClaims).findMany({
-    where: { orderReference: row.reference, orderSlot: { $in: [row.reference + ':deposit', row.reference + ':treasury'] } },
+    where: { orderReference: row.reference },
     select: ['orderSlot', 'transferKey'],
   });
   const keys = new Map(claims.map(claim => [claim.orderSlot, claim.transferKey]));
-  if (keys.get(row.reference + ':deposit') !== transferKey(row.txId!, row.transferIndex!) ||
-      keys.get(row.reference + ':treasury') !== transferKey(row.treasuryTxId!, row.treasuryTransferIndex!)) return false;
+  const receipt = transferKey(row.txId!, row.transferIndex!);
+  if (keys.get(row.reference + ':deposit') !== receipt) return false;
+  if (custody) {
+    if (claims.length !== 1 || !ledgerEnabled(app) || !await receiptLedgerReady(trx)) return false;
+    const deposit = await trx.withSchema(ledgerSchema).table('movements').where({
+      owner_ref: row.customerRef, order_ref: row.reference, kind:'deposit', currency:'USDT',
+      amount_minor: row.receivedUnits, evidence_ref: receipt,
+    }).first('order_ref');
+    if (!deposit) return false;
+  } else if (keys.get(row.reference + ':treasury') !== transferKey(row.treasuryTxId!, row.treasuryTransferIndex!)) return false;
   if (app.db.dialect.client !== 'postgres') return true;
   const backing = await trx.withSchema(ledgerSchema).table('order_funds')
-    .where({ owner_ref: row.customerRef, order_ref: row.reference, treasury_confirmed: true }).first('held_usdt_micro');
+    .where({ owner_ref: row.customerRef, order_ref: row.reference, treasury_confirmed: !custody }).first('held_usdt_micro');
   return Boolean(backing && String(backing.held_usdt_micro) === row.receivedUnits);
 }
 
@@ -196,15 +230,39 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
       .whereRaw('conrelid = to_regclass(?)', [relation]).first();
     const previous = 'surf_paid_izipay_evidence_check';
     const revised = 'surf_paid_izipay_evidence_v2';
-    const evidence = 'surf_paid_izipay_evidence_v3';
+    const evidence = 'surf_paid_izipay_evidence_v4';
     const topup = 'surf_izipay_topup_evidence_v2';
     const subsidy = 'surf_business_subsidy_v1';
-    const screening = 'surf_izipay_aml_v2_renew';
+    const screening = 'surf_izipay_aml_v3_receipt';
     // Only the reserved pilot may wait for both signatures after receipt.
     // Its unsigned record is an exact marker and cannot move funds or issue.
     // A NULL provider belongs to the pre-cutover path. Never backfill it from today's policy.
     if (!await hasConstraint(table, screening)) await trx.raw(`ALTER TABLE ?? ADD CONSTRAINT ?? CHECK (
-      (aml_provider IS NULL AND (aml_details->'manual') IS NULL) OR (
+      (prior_business_review IS NULL OR (aml_provider IS NOT DISTINCT FROM 'amlbot_business_v1'
+        AND prior_business_review->'manual'->'admission'->>'decision' IS NOT DISTINCT FROM 'pass'
+        AND prior_business_review->'manual'->'transfer'->>'decision' IS NOT DISTINCT FROM 'pass'
+        AND prior_business_review->'manual'->'admission'->>'signature' IS NOT NULL
+        AND prior_business_review->'manual'->'transfer'->>'signature' IS NOT NULL))
+      AND ((aml_provider IS NULL AND (aml_details->'manual') IS NULL AND (aml_details->'tatumSender') IS NULL) OR (
+        aml_provider IS NOT DISTINCT FROM 'amlbot_business_v1'
+        AND checkout_kind IS NOT DISTINCT FROM 'paid_izipay'
+        AND product_slug IS NOT DISTINCT FROM 'apple-google-pay'
+        AND total_cents IS NOT DISTINCT FROM 500 AND issuer_provider IS NOT DISTINCT FROM 'izipay'
+        AND customer_ref IS NOT NULL AND customer_email IS NOT NULL AND scorechain_minimum IS NULL
+        AND aml_status IS NOT NULL AND aml_status IN ('required','queued','checking','pending','clear','review')
+        AND aml_details IS NOT NULL AND aml_details->'manual' IS NULL AND aml_details->'scorechain' IS NULL
+        AND coalesce(aml_details->>'threshold' ~ '^([1-9][0-9]{0,1}|100)$', false)
+        AND (aml_status <> 'clear' OR coalesce((
+          aml_details->>'tatumSender' = 'not_listed' AND aml_details->>'uid' ~ '^[A-Za-z0-9_-]{1,128}$'
+          AND aml_details->>'reference' = reference AND aml_details->>'txId' = tx_id
+          AND aml_details->>'address' = address AND aml_details->>'transferIndex' = transfer_index::text
+          AND aml_details->>'units' = '5000000' AND received_units = '5000000'
+          AND aml_details->'reason' IS NULL AND jsonb_typeof((aml_details->'score')::jsonb)='number'
+          AND (aml_details->>'score')::numeric >= 0
+          AND (aml_details->>'score')::numeric * 100 < (aml_details->>'threshold')::numeric
+          AND received_at BETWEEN opened_at AND expires_at
+        ),false))
+      ) OR (
         aml_provider IS NOT DISTINCT FROM 'manual_business_v1' AND scorechain_minimum IS NULL
         AND checkout_kind IS NOT DISTINCT FROM 'paid_izipay'
         AND product_slug IS NOT DISTINCT FROM 'apple-google-pay'
@@ -272,7 +330,7 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
           AND aml_details->'scorechain'->>'minimum' IS NOT DISTINCT FROM scorechain_minimum::text
           AND aml_details->'scorechain'->>'reason' IS NULL AND aml_details->>'reason' IS NULL
         ))
-      )
+      ))
     )`, [table, screening]);
     // Only validated, superseded reservations release the slot. Signed reports
     // and ordinary expired invoices still count. Install before retiring v1.
@@ -302,12 +360,18 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
         AND issuer_fee_limit_cents > 0 AND total_cents::bigint + coalesce(surf_subsidy_cents, 0) >= issuer_fee_limit_cents
         AND aml_status IS NOT NULL AND issuer_state IS NOT NULL
         AND (issuer_state = 'not_requested' OR (
-          payment_state IS NOT DISTINCT FROM 'confirmed' AND sweep_state IS NOT DISTINCT FROM 'confirmed'
+          payment_state IS NOT DISTINCT FROM 'confirmed'
           AND aml_status IS NOT DISTINCT FROM 'clear' AND aml_details IS NOT NULL
           AND received_units IS NOT DISTINCT FROM (total_cents::bigint * 10000)::text
           AND tx_id IS NOT NULL AND transfer_index IS NOT NULL AND transfer_index >= 0
-          AND treasury_tx_id IS NOT NULL AND treasury_transfer_index IS NOT NULL AND treasury_transfer_index >= 0
           AND paid_at IS NOT NULL AND received_at IS NOT NULL
+          AND ((sweep_state IS NOT DISTINCT FROM 'confirmed' AND treasury_tx_id IS NOT NULL
+                AND treasury_transfer_index IS NOT NULL AND treasury_transfer_index >= 0)
+            OR (sweep_state IS NOT DISTINCT FROM 'custody'
+                AND aml_provider IS NOT DISTINCT FROM 'amlbot_business_v1'
+                AND treasury_tx_id IS NULL AND treasury_transfer_index IS NULL
+                AND sweep_tx_id IS NULL AND signed_sweep IS NULL
+                AND refund_tx_id IS NULL AND refunded_at IS NULL AND payment_review_reason IS NULL))
         ))
         AND (issuer_state <> 'issued' OR (
           issuer_card_id IS NOT NULL AND issuer_last_4 IS NOT NULL
@@ -341,8 +405,33 @@ export async function protectPaidOrderStates(app: Core.Strapi) {
         ))
       )
     )`, [table, topup]);
+    // Historical signatures cannot be removed by switching provider or
+    // clearing a nullable JSON field. New automatic invoices start without them.
+    if (!await trx('pg_trigger').where('tgname','surf_keep_business_evidence')
+      .whereRaw('tgrelid = to_regclass(?)',[table]).first()) {
+      await trx.raw(`CREATE OR REPLACE FUNCTION surf_keep_business_evidence() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+          IF OLD.aml_provider IS NOT DISTINCT FROM 'manual_business_v1'
+             AND NEW.aml_provider IS NOT DISTINCT FROM 'amlbot_business_v1' THEN
+            IF OLD.aml_status IS DISTINCT FROM 'clear' OR OLD.payment_state IS DISTINCT FROM 'received'
+               OR OLD.sweep_state IS DISTINCT FROM 'waiting_gas' OR OLD.issuer_state IS DISTINCT FROM 'not_requested'
+               OR NEW.aml_status IS DISTINCT FROM 'queued' OR OLD.aml_details IS NULL
+               OR OLD.aml_details::jsonb IS DISTINCT FROM NEW.prior_business_review::jsonb THEN
+              RAISE EXCEPTION 'Invalid Business review handover';
+            END IF;
+          ELSIF OLD.prior_business_review::jsonb IS DISTINCT FROM NEW.prior_business_review::jsonb
+             OR (OLD.aml_provider IS DISTINCT FROM NEW.aml_provider AND
+               (OLD.aml_provider IN ('manual_business_v1','amlbot_business_v1') OR NEW.aml_provider = 'amlbot_business_v1')) THEN
+            RAISE EXCEPTION 'Business review evidence is immutable';
+          END IF;
+          RETURN NEW;
+        END $$`);
+      await trx.raw(`CREATE TRIGGER surf_keep_business_evidence BEFORE UPDATE OF aml_provider, prior_business_review
+        ON ?? FOR EACH ROW EXECUTE FUNCTION surf_keep_business_evidence()`, [table]);
+    }
     // Only retire old checks after validating all replacements in this transaction.
-    for (const old of ['surf_izipay_aml_v2_held', 'surf_izipay_aml_v2', 'surf_izipay_scorechain_v1', previous, revised, 'surf_business_pilot_load_amount', 'surf_izipay_topup_evidence_check']) {
+    for (const old of ['surf_paid_izipay_evidence_v3', 'surf_izipay_aml_v2_renew', 'surf_izipay_aml_v2_held', 'surf_izipay_aml_v2', 'surf_izipay_scorechain_v1', previous, revised, 'surf_business_pilot_load_amount', 'surf_izipay_topup_evidence_check']) {
       if (await hasConstraint(table, old)) await trx.raw('ALTER TABLE ?? DROP CONSTRAINT ??', [table, old]);
     }
     const owner = 'surf_live_transfer_claim_owned';

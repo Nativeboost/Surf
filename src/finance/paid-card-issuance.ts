@@ -17,7 +17,7 @@ const reconcilableReviews = ['issuer_confirmation_unavailable','issuer_unavailab
 
 const fundedOrder = {
   checkoutKind: paidCheckout, productSlug: { $in: [flexProduct, businessProduct] }, issuerProvider: 'izipay',
-  paymentState: 'confirmed', sweepState: 'confirmed', amlStatus: 'clear',
+  paymentState: 'confirmed', sweepState: { $in: ['confirmed', 'custody'] }, amlStatus: 'clear',
 };
 const activeOrder = {
   ...fundedOrder,

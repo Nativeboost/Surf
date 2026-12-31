@@ -15,7 +15,7 @@ export async function recordPaidCardRefund(
       !/^admin:[1-9]\d*$/.test(actor)) throw invalid();
   const store = app.db.query(liveOrders);
   const row = await store.findOne({where:{reference,checkoutKind:paidCheckout,issuerState:'issuer_failed'}});
-  if (!row || !releasablePayment(row) || !row.issuerFailedAt) throw invalid();
+  if (!row || row.sweepState!=='confirmed' || !releasablePayment(row) || !row.issuerFailedAt) throw invalid();
   if (row.refundedAt) {
     if (row.refundTxId !== txId) throw invalid();
     return {reference,status:'refunded'};

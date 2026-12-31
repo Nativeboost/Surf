@@ -123,7 +123,7 @@ module.exports = async function start(app,owner,other,input) {
     assert.equal((await accountInvoices(app,owner,'view',{reference:row.reference})).state,'aml_pending');
     await reconcileLiveDeposits(app);
     await assert.rejects(app.db.connection('surf_live_tron_deposits').where({id:row.id})
-      .update({aml_status:'clear'}),/surf_izipay_aml_v2/);
+      .update({aml_status:'clear'}),/surf_izipay_aml_v[23]/);
     const pending=await inspect();
     assert.equal(pending.state,'transfer');
     assert.equal(pending.facts.sender,'41'+addressHex(payer));

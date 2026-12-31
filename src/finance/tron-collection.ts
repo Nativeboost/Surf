@@ -1,15 +1,17 @@
-import { amlCleared, type ScreenedPayment } from './amlbot';
+import { amlCleared, automaticBusinessProvider, automaticBusinessReady, type ScreenedPayment } from './amlbot';
 import { recordEvent, transition, transferClaims, transferKey, TransferAlreadyAllocated } from './payment-events';
 import { hasManagedIntake } from './paid-card-policy';
 import { allocated } from './overpayment';
-import { collectionSigner } from './receiving-wallet';
+import { collectionSigner, receivingConfig } from './receiving-wallet';
+import { deriveTronAddress } from './tron-public-address';
+import { ledgerEnabled, receiptLedgerReady } from './customer-ledger';
 import type { Core } from '@strapi/strapi';
 import { createHash } from 'node:crypto';
 import { TW } from '@trustwallet/wallet-core';
 import { walletCore } from './network';
 import { addressHex } from './nile';
 import { mainnets } from './custody';
-import { mainnetTransfers, request } from './tron-mainnet';
+import { mainnetTransfers, transferHistory, request } from './tron-mainnet';
 
 const uid = 'api::live-deposit.live-deposit';
 const hash = /^[a-f0-9]{64}$/;
@@ -67,10 +69,43 @@ export async function reconcileTreasury(app:Core.Strapi,row:Collection) {
         transferKey:transferKey(row.txId,row.transferIndex),orderSlot:row.reference+':deposit',
       }}))) return;
   const store=app.db.query(uid);
-  // Only the scheduled worker claims the time slot used for signing and broadcasting.
-  const where={id:row.id,paymentState:'received'};
-  const claim=await store.updateMany({where:{...where,nextCheckAt:{$lte:new Date()}},data:{nextCheckAt:new Date(Date.now()+60000)}});
+  const automatic = row.amlProvider === automaticBusinessProvider;
+  if (automatic && (!automaticBusinessReady() || !ledgerEnabled(app) ||
+      !await receiptLedgerReady(app.db.connection))) return;
+  const where={id:row.id,paymentState:'received',
+    ...(paid ? {amlStatus:'clear',amlProvider:row.amlProvider ?? {$null:true}} : {})};
+  const lease=new Date(Date.now()+60000);
+  const claim=await store.updateMany({where:{...where,nextCheckAt:{$lte:new Date()}},data:{nextCheckAt:lease}});
   if(!claim.count) return;
+  // The receiving wallet already belongs to Surf. This branch is read-only
+  // on TRON and can never fall through to the sweep signer.
+  if (automatic) {
+    const wallet=await receivingConfig(app,true);
+    if (!wallet || wallet.treasury!==row.treasuryAddress ||
+        (await deriveTronAddress(wallet.xpub,row.addressIndex)).address!==row.address) return;
+    const guard={...where,nextCheckAt:lease,sweepState:'waiting',issuerState:'not_requested',
+      reference:row.reference,txId:row.txId,transferIndex:row.transferIndex,address:row.address,
+      customerRef:row.customerRef,receivedUnits:row.receivedUnits,treasuryTxId:{$null:true},
+      refundTxId:{$null:true},sweepTxId:{$null:true},signedSweep:{$null:true},
+      paymentReviewReason:{$null:true},$or:[{additionalPaymentReview:false},{additionalPaymentReview:{$null:true}}]};
+    const since=new Date(row.openedAt!);
+    const [incoming,outgoing]=await Promise.all([
+      mainnetTransfers(row.address,since.toISOString()),transferHistory(row.address,since.getTime(),true),
+    ]);
+    const tx=incoming.transfers[0];
+    if (incoming.overflow || incoming.transfers.length!==1 || tx.id!==row.txId || tx.index!==row.transferIndex ||
+        tx.units!==BigInt(row.receivedUnits) || tx.at!==new Date(row.receivedAt).getTime() ||
+        outgoing.overflow || outgoing.ids.size) {
+      await transition(app,row.id,'collection_review',{where:guard,data:{
+        paymentState:'review',sweepState:'review',paymentReviewReason:'receipt_conflict',nextCheckAt:null,
+      }});
+      return;
+    }
+    await transition(app,row.id,'business_received',{where:guard,data:{
+      paymentState:'confirmed',sweepState:'custody',paidAt:new Date(tx.at),issuerCheckAt:new Date(),nextCheckAt:null,
+    }});
+    return;
+  }
   const {transfers,overflow}=await mainnetTransfers(row.address,row.receivedAt,row.treasuryAddress);
   if (overflow || transfers.length>1 || (transfers.length && transfers[0].units!==BigInt(row.receivedUnits))) {
     await transition(app,row.id,'collection_review',{where,data:{paymentState:'review',sweepState:'review',nextCheckAt:null}},{overflow,transfers:transfers.map(t=>({id:t.id,index:t.index,units:String(t.units),at:t.at}))});

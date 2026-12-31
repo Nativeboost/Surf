@@ -15,6 +15,10 @@ type Payment = {
   reference: string;
   customerRef: string;
   receivedUnits: string;
+  checkoutKind?: string;
+  productSlug?: string;
+  issuerProvider?: string;
+  sweepState?: string;
   issuerCardId?: string;
   issuerFeeCents?: number;
   topupGrossCents?: number;
@@ -33,6 +37,15 @@ export async function assertLedgerReady(app: Core.Strapi) {
     ...['movements', 'order_funds'].map(table => schema.withSchema(ledgerSchema).table(table).select('owner_ref').limit(0)),
     schema.withSchema(ledgerSchema).table('card_balances').select('owner_ref', 'refresh_after').limit(0),
   ]);
+}
+
+// Check the owner-installed migration before committing an issuer debit.
+export async function receiptLedgerReady(trx: Database): Promise<boolean> {
+  const marker = await trx('pg_catalog.pg_constraint')
+    .where({ conname: 'movement_prerequisite_v3_fk', contype: 'f', convalidated: true })
+    .whereRaw('conrelid = to_regclass(?) AND confrelid = conrelid', [ledgerSchema + '.movements'])
+    .first('oid');
+  return Boolean(marker);
 }
 
 export async function postPaymentMovement(
@@ -78,6 +91,9 @@ export async function postPaymentMovement(
     const entry = {
       owner_ref: row.customerRef, order_ref: row.reference, kind, currency,
       evidence_ref: evidence, amount_minor: String(amount), debit_account: debit, credit_account: credit,
+      ...(kind === 'issue_revenue' && row.sweepState === 'custody' && row.checkoutKind === 'paid_izipay' &&
+        row.productSlug === 'apple-google-pay' && row.issuerProvider === 'izipay' && usdt === '5000000'
+        ? { from_receipt: true } : {}),
     };
     const inserted = await journal().insert(entry).onConflict(['owner_ref', 'order_ref', 'kind']).ignore().returning('kind');
     // An identical retry is harmless. Conflicting evidence aborts the entire order transition.

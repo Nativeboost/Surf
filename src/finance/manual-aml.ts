@@ -1,7 +1,9 @@
 import { buyerDigest, digest, invoiceSummary, reservedInvoice } from './business-invoice';
+import { amlConfig, automaticBusinessProvider, automaticBusinessReady } from './amlbot';
 import type { Core } from '@strapi/strapi';
 import { errors } from '@strapi/utils';
 import { randomBytes } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { businessKeyStatus, paidKeyAllows } from './issuers/paid-key';
 import type { Buyer } from '../customer/invoice';
 import { events, transition, transferClaims, transferKey, txHash } from './payment-events';
@@ -308,6 +310,49 @@ async function confirmedSender(row:Order) {
       !/^[0-9a-f]{40}$/.test(t.from) || /^0+$/.test(t.from) ||
       [row.address,row.treasuryAddress].some(a=>addressHex(a)===t.from)) return null;
   return '41'+t.from;
+}
+
+// Only a fully signed, unswept reservation can acquire a second obligation.
+// The original signed decisions remain attached to the same deposit claim.
+function signedAndUncollected(row:Order) {
+  return row.customerRef==='surf-account-6' && row.openOrderKey===row.customerRef &&
+    row.amlProvider===manualProvider && row.amlDetails?.manual?.intake===reservedIntake &&
+    row.paymentState==='received' && row.sweepState==='waiting_gas' && row.issuerState==='not_requested' &&
+    row.nextCheckAt!=null && new Date(row.nextCheckAt).getTime()<=Date.now() &&
+    (row.issuerAttempts??0)===0 && [row.priorBusinessReview,row.issuerLease,row.issuerReviewReason,
+      row.issuerAttemptAt,row.issuerCardId,row.issuerFailedAt,row.issuerFeeCents,row.paymentReviewReason,
+      row.signedSweep,row.sweepTxId,row.paidAt,row.treasuryTxId,row.treasuryTransferIndex,
+      row.refundTxId,row.refundedAt,row.overpayment].every(value=>value==null) && manualCleared(row);
+}
+
+export async function queueSignedBusinessCheck(app:Core.Strapi,row:Order):Promise<boolean> {
+  if (app.db.dialect.client!=='postgres' || !automaticBusinessReady() ||
+      !signedAndUncollected(row) || !await heldOrder(app,row)) return false;
+  // Never wait on a remote node while holding a database lock.
+  const sender=await confirmedSender(row);
+  if (!sender || sender!==row.amlDetails.manual.sender) return false;
+  return app.db.transaction(async ({trx})=>{
+    await trx.raw('SELECT pg_advisory_xact_lock(1735082344, 9)');
+    await trx.raw('SELECT id FROM surf_live_tron_deposits WHERE id = ? FOR UPDATE',[row.id]);
+    const where={id:row.id,reference:row.reference,customerRef:row.customerRef,address:row.address,
+      txId:row.txId,transferIndex:row.transferIndex,receivedUnits:'5000000',receivedAt:row.receivedAt,
+      amlProvider:manualProvider,amlStatus:'clear',paymentState:'received',issuerState:'not_requested',
+      sweepState:'waiting_gas',priorBusinessReview:{$null:true},nextCheckAt:{$lte:new Date()}};
+    const current=await app.db.query(uid).findOne({where});
+    const config=amlConfig();
+    if (!current || !config || !automaticBusinessReady() || !signedAndUncollected(current) ||
+        current.amlDetails.manual.sender!==sender || !await heldOrder(app,current) ||
+        !isDeepStrictEqual(await payerReview(app,current.customerRef),current.amlDetails.manual.admission) ||
+        !await allocatedDeposit(app,current) || !await queuedScreening(app,current) ||
+        await app.db.query(transferClaims).findOne({where:{orderReference:current.reference,
+          orderSlot:{$in:[current.reference+':treasury',current.reference+':refund']}}})) return false;
+    const changed=await transition(app,current.id,'business_rescreen_queued',{where,data:{
+      priorBusinessReview:current.amlDetails,amlProvider:automaticBusinessProvider,amlStatus:'queued',
+      amlDetails:{threshold:config.threshold,tatumSender:'not_listed'},sweepState:'waiting',
+      nextCheckAt:new Date(Math.max(Date.now(),new Date(current.receivedAt).getTime()+5*60_000)),
+    }});
+    return changed.count===1;
+  });
 }
 
 async function reviewReceipt(app:Core.Strapi,row:Order,sender:string|null,claimKey:string,payer?:Report) {

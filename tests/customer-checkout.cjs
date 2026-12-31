@@ -38,17 +38,70 @@ Object.assign(process.env, {
   SURF_PROVIDER_MODE: 'sandbox',
   STRAPI_TELEMETRY_DISABLED: 'true',
 });
+async function checkReceiptLedger(connection) {
+  const { postPaymentMovement: post, receiptLedgerReady } = require('../dist/src/finance/customer-ledger');
+  const rollback = new Error('rollback ledger fixture');
+  const tx = () => 'tron-mainnet:' + secret() + ':0';
+  const ref = () => 'live-' + randomBytes(16).toString('hex');
+  const row = {
+    reference: ref(), customerRef: 'surf-account-6', receivedUnits: '5000000', sweepState: 'custody',
+    checkoutKind: 'paid_izipay', productSlug: 'apple-google-pay', issuerProvider: 'izipay',
+    issuerCardId: 'izipay:receipt_fixture', issuerFeeCents: 800,
+  };
+  await assert.rejects(connection.transaction(async trx => {
+    const table = name => trx.withSchema('surf_customer_ledger').table(name);
+    const funds = () => table('order_funds').where({order_ref:row.reference}).first(trx.raw('held_usdt_micro::text AS held'), 'treasury_confirmed');
+    const blocked = (data, event = 'issuer_issued', evidence) =>
+      assert.rejects(trx.transaction(t => post(t, data, event, evidence)),
+        /movement_prerequisite_v3_fk|does not match the confirmed amount/);
+    assert.equal(await receiptLedgerReady(trx), true);
+    await blocked(row);
+    await post(trx, row, 'aml_queued', tx());
+    await blocked({...row, customerRef:'surf-account-7'});
+    await blocked({...row, reference:ref()});
+    await blocked({...row, productSlug:'virtual-card'});
+    await blocked({...row, sweepState:'waiting_gas'});
+    await blocked(row, 'customer_refunded', tx());
+    await blocked({...row,topupGrossCents:500,topupObservedCents:490,topupReceiptId:'topup_fixture'}, 'topup_credited');
+    const wrongAmount = {...row, reference:ref(), receivedUnits:'4999999'};
+    await post(trx, wrongAmount, 'aml_queued', tx());
+    await blocked({...wrongAmount, receivedUnits:'5000000'});
+    await assert.rejects(trx.transaction(t => t.withSchema('surf_customer_ledger').table('movements').insert({
+      owner_ref: row.customerRef, order_ref: wrongAmount.reference, kind: 'issue_revenue', from_receipt: true,
+      currency: 'USDT', amount_minor: wrongAmount.receivedUnits, evidence_ref: row.issuerCardId,
+      debit_account: 'customer_deposit_hold', credit_account: 'issuance_revenue',
+    })), /movement_receipt_scope/);
+    await post(trx, row, 'issuer_issued');
+    await post(trx, row, 'issuer_issued');
+    const entries = await table('movements').where({order_ref:row.reference}).orderBy('kind');
+    assert.deepEqual(entries.map(m => [m.kind, m.previous_kind, m.from_receipt]), [
+      ['deposit',null,false], ['issue_revenue','deposit',true], ['issuer_fee','issue_revenue',false],
+    ]);
+    assert.deepEqual(await funds(), {held:'0', treasury_confirmed:false});
+    await post(trx, row, 'collected', tx());
+    assert.deepEqual(await funds(), {held:'0', treasury_confirmed:true});
+    await assert.rejects(trx.transaction(t => post(t, row, 'customer_refunded', tx())), /ledger_order_final_outcome/);
+    await trx.raw('ALTER TABLE surf_customer_ledger.movements RENAME CONSTRAINT movement_prerequisite_v3_fk TO missing_marker');
+    assert.equal(await receiptLedgerReady(trx), false);
+    throw rollback;
+  }), error => error === rollback);
+  assert.equal(await receiptLedgerReady(connection), true);
+}
+
 async function main() {
   if (containerFixture) {
     const url = new URL(process.env.DATABASE_URL);
     assert.ok(['postgres', 'localhost', '127.0.0.1'].includes(url.hostname));
-    assert.ok(url.pathname === '/surf_customer_ci' ||
+    if (process.argv.includes('--automatic')) {
+      assert.ok(process.argv.includes('--business-pilot') && !process.argv.includes('--manual-review'));
+      assert.equal(url.pathname, '/surf_auto_ci');
+    } else assert.ok(url.pathname === '/surf_customer_ci' ||
       (process.argv.includes('--business-pilot') && ['/surf_business_ci','/surf_review_ci'].includes(url.pathname)));
     const { Client } = require('pg');
     const client = new Client({ connectionString: url.href });
     await client.connect();
     try {
-      for (const migration of ['001-customer-ledger.sql','002-izipay-card-topup.sql'])
+      for (const migration of ['001-customer-ledger.sql','002-izipay-card-topup.sql','003-business-receipt.sql'])
         await client.query(readFileSync(path.join(__dirname, '../database/finance', migration), 'utf8'));
     } finally {
       await client.end();
@@ -62,6 +115,7 @@ async function main() {
     fundingMail = [], mail = new Map(),
     welcomes = new Map(), activations = [];
   try {
+    if (containerFixture) await checkReceiptLedger(app.db.connection);
     const catalogQuery = app.db.query('api::card-product.card-product');
     const { upgradeFlexRetailPrice } = require('../dist/src/finance/product-price');
     const retailPrices = async () => (await catalogQuery.findMany({ orderBy: { sortOrder: 'asc' } }))

@@ -1,4 +1,4 @@
-import { amlCleared, type ScreenedPayment } from './amlbot';
+import { automaticBusinessProvider, amlCleared, type ScreenedPayment } from './amlbot';
 import { events, recordEvent } from './payment-events';
 import { allocated } from './overpayment';
 import type { Core } from '@strapi/strapi';
@@ -34,7 +34,8 @@ export function acceptedReceipt(app:Core.Strapi,row:Parameters<typeof allocated>
   paymentState:string; receivedAt?:unknown; paidAt?:unknown; treasuryTxId?:string; sweepState?:string
 }) {
   if (!amlCleared(row) || !row.txId || !allocated(app,row)) return false;
-  if (row.paymentState==='confirmed') return !!row.paidAt && !!row.treasuryTxId;
+  if (row.paymentState==='confirmed') return !!row.paidAt && (!!row.treasuryTxId ||
+    (row.sweepState==='custody' && row.amlProvider===automaticBusinessProvider && !!row.receivedAt));
   return row.paymentState==='received' && !!row.receivedAt && !row.treasuryTxId &&
     ['waiting','waiting_gas','broadcast'].includes(row.sweepState ?? '');
 }
@@ -62,14 +63,14 @@ async function receiptTotals(app:Core.Strapi) {
         if (row.refundedAt) refunded+=BigInt(row.receivedUnits);
         else owed+=BigInt(row.receivedUnits);
       }
-      if (row.paymentState==='confirmed') collected+=BigInt(row.receivedUnits);
+      if (row.paymentState==='confirmed' && row.treasuryTxId) collected+=BigInt(row.receivedUnits);
     }
     if (batch.length<250) break;
   }
   return {paidCount,paidCents,receivedUnits:String(received),collectedUnits:String(collected),
     pendingUnits:String(received-collected),owedUnits:String(owed),refundedUnits:String(refunded)};
 }
-const receiptFields=['customerEmail','productSlug','issuerProvider','openedAt','expiresAt','amlStatus','amlDetails','amlProvider','scorechainMinimum','reference','customerRef','address','receivedUnits','totalCents','paymentState','paidAt',
+const receiptFields=['customerEmail','productSlug','issuerProvider','openedAt','expiresAt','amlStatus','amlDetails','priorBusinessReview','amlProvider','scorechainMinimum','reference','customerRef','address','receivedUnits','totalCents','paymentState','paidAt',
   'txId','treasuryTxId','sweepState','overpayment','receivedAt','transferIndex','treasuryAddress',
   'checkoutKind','issuerState','paymentReviewReason','issuerReviewReason','issuerFeeCents','refundedAt','refundTxId',
   'additionalPaymentReview','topupReceiptId','topupCreditCents','topupObservedCents'];
@@ -97,7 +98,7 @@ export async function liveSales(app:Core.Strapi,page:number,queue='all',search='
     all:{},open:{$or:[review,{paymentState:'received'},debt,{
       checkoutKind:{$in:['paid_izipay','izipay_topup']},paymentState:'confirmed',issuerState:{$in:['not_requested','issuing','issuer_pending']},
     }]},review,debt,
-    gas:{sweepState:'waiting_gas'},pending:{paymentState:'received'},collected:{paymentState:'confirmed'}
+    gas:{sweepState:'waiting_gas'},pending:{$or:[{paymentState:'received'},{sweepState:'custody'}]},collected:{paymentState:'confirmed',treasuryTxId:{$notNull:true}}
   };
   if (!Object.hasOwn(filters,queue) || search.length>128) throw new errors.ValidationError('Проверьте фильтр.');
   const where=search?{$and:[filters[queue],{$or:['reference','customerEmail','address','txId','sweepTxId','treasuryTxId']
@@ -119,7 +120,7 @@ export async function liveSales(app:Core.Strapi,page:number,queue='all',search='
     if (e.eventKind==='release') owners.delete(e.reference);
   }
   const refs = new Set(active.map(r=>r.reference));
-  return {rows:rows.map(({overpayment,transferIndex,treasuryAddress,amlDetails,...r})=>({...r,
+  return {rows:rows.map(({overpayment,transferIndex,treasuryAddress,amlDetails,priorBusinessReview,...r})=>({...r,
     ...(amlDetails?.manual ? {} : {amlDetails}),owner:owners.get(r.reference),mine:!!actor && owners.get(r.reference)===actor,history:history.filter(e=>e.reference===r.reference),creditUnits:overpayment?.creditUnits,reviewedBy:overpayment?.actor,reviewedAt:overpayment?.at,activated:refs.has(r.reference)})),
     count,...totals};
 }
