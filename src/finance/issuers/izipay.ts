@@ -332,6 +332,10 @@ export function izipayPaidCard(product: Product = 'virtual-card', evidence?: Scr
       return product === 'virtual-card' && Boolean(await issueTerms(maxFeeCents)) &&
         (await listedCardsFor(call, email)).length === 0;
     },
+    async noOpenCard(email: string) {
+      requireValue(product === 'apple-google-pay');
+      return (await listedCardsFor(call, email)).length === 0;
+    },
     async businessOffer(email: string, maxFeeCents: number) {
       requireValue(product === 'apple-google-pay');
       const quote = await issueTerms(maxFeeCents);

@@ -135,6 +135,8 @@
     },
     "activationNoticeId": { "type": "string", "unique": true, "column": { "unique": true }, "private": true },
     "activationNotifyAt": { "type": "datetime", "private": true },
+    "businessNoticeId": { "type": "string", "unique": true, "column": { "unique": true }, "private": true },
+    "businessNotifyAt": { "type": "datetime", "private": true },
     "issuerAttemptAt": {
       "type": "datetime"
     },

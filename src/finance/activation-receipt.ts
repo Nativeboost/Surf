@@ -1,6 +1,8 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
 import { acceptedReceipt, activationUid } from './manual-activation';
+import { businessNoticeOwner, events } from './payment-events';
+import { paidCheckout, paidTopUp, pilotIssueCents, releasablePayment, verifiedTreasuryPayment } from './paid-card-policy';
 
 const deposits = 'api::live-deposit.live-deposit';
 const sales = 'api::card-sale.card-sale';
@@ -31,8 +33,29 @@ export async function inspectActivationReceipt(app: Core.Strapi, proof: string) 
     return notice(reference, sale.accountSubject, sale.product?.slug ?? sale.productName, mode);
   }
   // Live notices use a separate random id. A payment link cannot authorize a receipt.
-  const row = await app.db.query(deposits).findOne({ where: { activationNoticeId: reference } });
+  const row = await app.db.query(deposits).findOne({
+    where: { $or: [{ activationNoticeId: reference }, { businessNoticeId: reference }] },
+  });
   if (!row || !acceptedReceipt(app, row)) return null;
+  if (row.businessNoticeId === reference) {
+    const owner = businessNoticeOwner();
+    if (!owner || row.customerRef !== owner.customerRef || row.customerEmail !== owner.customerEmail ||
+        row.productSlug !== owner.productSlug || row.issuerProvider !== owner.issuerProvider ||
+        row.refundedAt || row.refundTxId || row.additionalPaymentReview) return null;
+    const topup = row.checkoutKind === paidTopUp;
+    if (topup) {
+      if (!verifiedTreasuryPayment(row) || row.issuerState !== 'funded' || !row.topupReceiptId ||
+          row.topupObservedCents !== row.topupCreditCents) return null;
+    } else if (!releasablePayment(row)) return null;
+    const receipt = notice(reference, row.customerRef, row.productSlug,
+      topup ? 'business_topup' : 'business_payment', row.reference);
+    if (!receipt) return null;
+    return { ...receipt, receipt: {
+      emailHash: createHash('sha256').update(owner.customerEmail).digest('hex'),
+      grossCents: row.totalCents,
+      ...(topup ? { creditedCents: row.topupObservedCents } : {}),
+    } };
+  }
   const issued = row.paymentState === 'confirmed' && row.issuerState === 'issued' &&
     row.issuerStatus === 'active' && row.issuerCardId;
   const test = !issued && await app.db.query(activationUid).findOne({
@@ -53,15 +76,50 @@ export function relayPaidActivations(app: Core.Strapi) {
   return relayNotices(app, sales, 'reference');
 }
 
-export function relayLiveNotices(app: Core.Strapi) {
-  return relayNotices(app, deposits, 'activationNoticeId');
+// Recover only the pinned pilot's unique, paid direct order that reached issuer review
+// before receipt delivery existed. A retained notice ID also covers a previous successful relay.
+async function recoverBusinessReceipt(app: Core.Strapi) {
+  const owner = businessNoticeOwner();
+  if (!owner) return;
+  const store = app.db.query(deposits);
+  const where = {
+    ...owner, checkoutKind: paidCheckout, totalCents: pilotIssueCents,
+    paymentState: 'confirmed', sweepState: 'custody', issuerState: 'issuer_review',
+    $or: [{ issuerReviewReason: 'issuer_confirmation_unavailable' }, { issuerReviewReason: 'card_type_closed' }],
+    issuerAttempts: 3,
+    activationNoticeId: { $null: true }, activationNotifyAt: { $null: true },
+    businessNoticeId: { $null: true }, businessNotifyAt: { $null: true },
+  };
+  const rows = await store.findMany({ where, limit: 2 });
+  if (rows.length !== 1) return;
+  const row = rows[0];
+  if (!releasablePayment(row) || !acceptedReceipt(app, row)) return;
+  const proof = await app.db.query(events).findOne({
+    where: { reference: row.reference, eventKind: 'business_received' }, select: ['id'],
+  });
+  if (proof) await store.updateMany({
+    where: { ...where, id: row.id, reference: row.reference, txId: row.txId },
+    data: { businessNoticeId: randomUUID(), businessNotifyAt: new Date() },
+  });
 }
 
-async function relayNotices(app: Core.Strapi, uid: typeof sales | typeof deposits, field: 'reference' | 'activationNoticeId') {
+export async function relayLiveNotices(app: Core.Strapi) {
+  await recoverBusinessReceipt(app).catch(() => app.log.warn('Business receipt recovery deferred.'));
+  const receipts = await relayNotices(app, deposits, 'businessNoticeId').catch(() => {
+    app.log.warn('Business receipt relay deferred.');
+    return true;
+  });
+  const activations = await relayNotices(app, deposits, 'activationNoticeId');
+  return activations || receipts;
+}
+
+async function relayNotices(app: Core.Strapi, uid: typeof sales | typeof deposits,
+  field: 'reference' | 'activationNoticeId' | 'businessNoticeId') {
   const store = app.db.query(uid);
+  const due = field === 'businessNoticeId' ? 'businessNotifyAt' : 'activationNotifyAt';
   const pending = await store.findMany({
-    where: { activationNotifyAt: { $lte: new Date().toISOString() } },
-    orderBy: { activationNotifyAt: 'asc' }, select: ['id', field], limit: 20,
+    where: { [due]: { $lte: new Date().toISOString() } },
+    orderBy: { [due]: 'asc' }, select: ['id', field], limit: 20,
   });
   const [key] = app.config.get<string[]>('server.app.keys');
   for (const row of pending) {
@@ -73,10 +131,10 @@ async function relayNotices(app: Core.Strapi, uid: typeof sales | typeof deposit
     }).catch(() => null);
     // A newer activation may have replaced the payment notice during this request.
     await store.updateMany({
-      where: { id: row.id, [field]: reference, activationNotifyAt: { $notNull: true } },
-      data: { activationNotifyAt: response?.status === 202 ? null : new Date(Date.now() + 120000).toISOString() },
+      where: { id: row.id, [field]: reference, [due]: { $notNull: true } },
+      data: { [due]: response?.status === 202 ? null : new Date(Date.now() + 120000).toISOString() },
     });
     if (response?.status !== 202) break;
   }
-  return (await store.count({ where: { activationNotifyAt: { $notNull: true } } })) > 0;
+  return (await store.count({ where: { [due]: { $notNull: true } } })) > 0;
 }

@@ -693,6 +693,7 @@ def check(browser, width, height):
         b'<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192"><text x="24" y="96">UI test</text></svg>').decode()
     business_asset = 'USDT'
     business_state = 'awaiting'
+    issuer_block = None
     business_result = []
     address_attempts = []
     review_requests = []
@@ -788,7 +789,7 @@ def check(browser, width, height):
                                   expiresAt='2000-01-01T00:00:00Z',network='TRON',asset='USDT'))
             if action == 'view' and data.get('reference') == business_ref:
                 return reply(dict(invoice,reference=business_ref,mode='tron_mainnet',productName='Business',
-                                  productSlug='apple-google-pay',totalCents=500,state=business_state,
+                                  productSlug='apple-google-pay',totalCents=500,state=business_state,issuerBlock=issuer_block,
                                   expiresAt=business_expiry,address=business_address,qr=business_qr,
                                   network='TRON',asset=business_asset))
             if business_offer == 'issued':
@@ -886,7 +887,7 @@ def check(browser, width, height):
                             dict(state='preparing') if business_offer == 'preparing' else
                             (review_requests[0] if review_requests else dict(state='available')) if business_offer == 'review' else None),
                         livePurchases=([dict(reference=business_ref,productSlug='apple-google-pay',purpose='issue',
-                                             totalCents=500,state=business_state)] if business_offer == 'resume' else []) + expired_orders,
+                                             totalCents=500,state=business_state,issuerBlock=issuer_block)] if business_offer == 'resume' else []) + expired_orders,
                         pendingFlexPriceUsd=49.90 if business_offer == 'pending' else None,
                         paidFlexPriceUsd=49.90 if business_offer == 'ready' else None,
                         paidBusinessPriceUsd=5 if business_offer == 'ready' else None,
@@ -1843,6 +1844,42 @@ def check(browser, width, height):
     page.reload()
     expect(page.get_by_role('link',name='View order',exact=True)).to_have_attribute('href','/dashboard/cards?invoice=' + business_ref)
     expect(new_invoice).to_have_count(0)
+    assert len(address_attempts) == 4
+    # One paid order stays actionable while the issuer result is unknown.
+    # Old invoices remain accessible without advertising another purchase.
+    business_state = 'issuer_review'
+    page.goto(origin + '/dashboard/cards')
+    order = page.get_by_role('region', name='Business order')
+    expect(order.get_by_role('status')).to_contain_text('Card issuance unconfirmed')
+    expect(page.get_by_role('heading', name='Get a new card')).to_have_count(0)
+    history = page.locator('details').filter(has_text='Expired invoices (1)')
+    expect(history.get_by_role('link', include_hidden=True)).to_be_hidden()
+    history.locator('summary').click()
+    expect(history.get_by_role('link')).to_have_attribute('href','/dashboard/cards?invoice=' + expired_ref)
+    order.get_by_role('link', name='View order').click()
+    expect(page).to_have_url(origin + '/dashboard/cards?invoice=' + business_ref)
+    expect(page.get_by_text(business_ref, exact=True)).to_be_visible()
+    expect(page.get_by_role('link',name='Contact support')).to_have_attribute('href','/dashboard/support')
+    for issuer_block, reason in [
+        ('issuer_forbidden', 'The issuer blocked this card request.'),
+        ('card_type_closed', 'The issuer has stopped issuing new Business cards.'),
+    ]:
+        with page.expect_response('**/account-api/portfolio'):
+            page.get_by_role('button',name='Refresh order',exact=True).click()
+        expect(page.get_by_role('status')).to_contain_text(reason)
+        expect(page.get_by_text('No further payment is due.', exact=False)).to_be_visible()
+        page.get_by_role('link',name='Back to cards').click()
+        expect(order.get_by_role('status')).to_contain_text(reason)
+        expect(order.get_by_role('link', name='Contact support')).to_have_attribute('href','/dashboard/support')
+        order.get_by_role('link', name='View order').click()
+        expect(page.get_by_role('status')).to_contain_text(reason)
+    issuer_block = None
+    expect(page.get_by_alt_text('Invoice QR')).to_have_count(0)
+    expect(new_invoice).to_have_count(0)
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    business_state = 'issued'
+    page.get_by_role('button',name='Refresh order',exact=True).click()
+    expect(page.locator('[aria-current="step"]')).to_have_text('03 Done')
     assert len(address_attempts) == 4
     expired_orders.clear()
     # A confirmed receipt refreshes the cached Cards portfolio, even when

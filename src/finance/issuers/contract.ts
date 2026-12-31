@@ -201,7 +201,14 @@ export function requisites(
   return { pan, cvv, expMonth, expYear };
 }
 
-// Never include upstream bodies, card details or request headers in thrown errors.
+// Only a declined issue request may expose this allowlisted classification.
+// Never propagate upstream bodies, card details or request headers.
+export class CardIssueDenied extends Error {
+  constructor(readonly reason: 'card_type_closed' | 'issuer_forbidden') {
+    super('Provider returned 403');
+  }
+}
+
 export async function requestJson(
   url: string,
   headers: Record<string, string>,
@@ -222,6 +229,16 @@ export async function requestJson(
     });
   } catch {
     throw new Error('Issuer unavailable');
+  }
+  if (response.status === 403 && url === 'https://izipay.me/api/v1/cards/issue' && body !== undefined) {
+    const failure = await response.json().catch(() => null) as {
+      success?: boolean;
+      error?: { message?: unknown };
+    } | null;
+    const message = failure?.error?.message;
+    const closed = failure?.success === false && typeof message === 'string' &&
+      /^This card type is closed for new cards\.(?:\s|$)/i.test(message.trim());
+    throw new CardIssueDenied(closed ? 'card_type_closed' : 'issuer_forbidden');
   }
   if (!response.ok) throw new Error('Provider returned ' + response.status);
   try {
