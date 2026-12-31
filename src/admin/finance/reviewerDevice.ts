@@ -1,6 +1,7 @@
 import {createVault,openVault,pilot,reviewerId} from './reviewerKey';
 
 type SigningInput={
+  domain?:'manual_business_topup_v1';
   owner:string;spki?:string;scope:string;decision:'pass'|'hold';password:string;
   files:[File,File,File];backup?:File;
 };
@@ -196,6 +197,6 @@ export async function signOnDevice(params:SigningInput) {
   const {signer,newBackup}=await deviceKey(params);
   const {spki,proof}=signer;
   const at=Date.now();
-  const signature=await signer.sign(JSON.stringify(['manual_business_v1',scope,at,decision,sanctions,source,assessment]));
+  const signature=await signer.sign(JSON.stringify([params.domain??'manual_business_v1',scope,at,decision,sanctions,source,assessment]));
   return {spki,proof,report:{scope,at,decision,sanctions,source,assessment,signature},newBackup};
 }

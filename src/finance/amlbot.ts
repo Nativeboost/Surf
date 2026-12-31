@@ -1,3 +1,4 @@
+import {manualTopupCleared,topupProvider} from './manual-topup-evidence';
 import { manualCleared, manualProvider, type ManualEvidence, type ManualRow } from './manual-aml-evidence';
 import { createHash } from 'node:crypto';
 import type { Core } from '@strapi/strapi';
@@ -57,6 +58,7 @@ export function retiredBusinessPayment(row:ScreenedPayment) {
 
 export function amlCleared(row:ScreenedPayment) {
   if (retiredBusinessPayment(row)) return false;
+  if (row.amlProvider === topupProvider) return manualTopupCleared(row);
   if (row.amlProvider === manualProvider) return manualCleared(row);
   if (row.amlDetails?.manual) return false;
   if (row.amlProvider != null) {
@@ -126,7 +128,7 @@ async function request(row:Order, config:NonNullable<ReturnType<typeof amlConfig
 // Called only by the scheduled job. Reserve the paid submission before leaving
 // the database. After an ambiguous POST, never spend a second credit automatically.
 export async function screenDeposit(app:Core.Strapi,row:Order) {
-  if (row.amlProvider === manualProvider) return;
+  if (row.amlProvider === manualProvider || row.amlProvider === topupProvider) return;
   if (retiredBusinessPayment(row)) {
     if (row.amlProvider === retiredBusinessProvider && row.amlStatus !== 'review') {
       const reason='retired_business_provider';

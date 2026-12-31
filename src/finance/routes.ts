@@ -1,3 +1,4 @@
+import {businessTopupReview, submitBusinessTopupReview} from './manual-topup';
 import { createBusinessMandate, issueBusinessInvoice, reviewSetup, requestSigningRecovery, rotateSigningKey } from './business-review-setup';
 import { pilotReviewer, businessReview, submitBusinessReview } from './manual-aml';
 import { riskSandbox } from './risk-sandbox';
@@ -110,6 +111,23 @@ export function registerFinance(strapi: Core.Strapi) {
         async handler(ctx:Context) {
           requireFinanceAdmin(ctx);
           ctx.body = await submitBusinessReview(strapi,ctx.state.user,ctx.request.body);
+        },
+      },
+      {
+        method:'GET',path:'/surf-finance/business-topup-review',info:{type:'admin'},
+        config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          ctx.set('Cache-Control','no-store');
+          ctx.body=await businessTopupReview(strapi,ctx.state.user);
+        },
+      },
+      {
+        method:'POST',path:'/surf-finance/business-topup-review',info:{type:'admin'},
+        config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          ctx.body=await submitBusinessTopupReview(strapi,ctx.state.user,ctx.request.body);
         },
       },
       {

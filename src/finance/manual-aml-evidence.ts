@@ -61,12 +61,13 @@ export type Report = {
   source: string; assessment: string; signature: string;
 };
 export type ManualEvidence = {
-  intake?: typeof reservedIntake; admission?: Report; sender?: string; transfer?: Report;
+  intake?: typeof reservedIntake | 'business_topup_v1'; cardHash?:string; screeningEventId?:string; admission?: Report; sender?: string; transfer?: Report;
 };
 export type ManualRow = {
   amlProvider?: string | null; scorechainMinimum?: number | null;
   amlStatus?: string | null; amlDetails?: {manual?: ManualEvidence} | null;
   customerEmail?: string; customerRef?: string; checkoutKind?: string; issuerProvider?: string;
+  topupCardReference?:string; topupGrossCents?:number; topupCreditCents?:number;
   totalCents?: number; productSlug?: string; reference?: string; treasuryAddress?: string;
   address?: string; txId?: string; transferIndex?: number; receivedUnits?: string;
   receivedAt?: string; openedAt?: string; expiresAt?: string; additionalPaymentReview?: boolean;
@@ -88,14 +89,14 @@ export const scopeOf = (facts: object) => digest(JSON.stringify(facts));
 
 // Report hashes identify the three distinct case files retained by Compliance.
 // The authority signs the ordered tuple, independent of JSONB field ordering.
-export function authentic(c: Mandate, facts: object, r?: Report): r is Report {
+export function authentic(c: Mandate, facts: object, r?: Report, domain:typeof manualProvider|'manual_business_topup_v1'=manualProvider): r is Report {
   try {
     if (!r || Object.keys(r).length !== 7 || r.scope !== scopeOf(facts) ||
         !Number.isSafeInteger(r.at) || r.at < 1 || r.at > Date.now() ||
         !['pass','hold'].includes(r.decision) || ![r.sanctions,r.source,r.assessment].every(hash) ||
         new Set([r.sanctions,r.source,r.assessment]).size !== 3 ||
         typeof r.signature !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(r.signature)) return false;
-    const payload = JSON.stringify([manualProvider,r.scope,r.at,r.decision,r.sanctions,r.source,r.assessment]);
+    const payload = JSON.stringify([domain,r.scope,r.at,r.decision,r.sanctions,r.source,r.assessment]);
     return verify('sha256',Buffer.from(payload),{key:c.key,dsaEncoding:'ieee-p1363'},Buffer.from(r.signature,'base64'));
   } catch { return false; }
 }

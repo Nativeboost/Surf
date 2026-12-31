@@ -135,7 +135,7 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
         {r.amlStatus!=='review' && r.sweepState==='review' && <div>Проверьте перевод в казначейство</div>}</td>
         <td>{states[r.paymentState]} · {usdt(r.totalCents)}{r.receivedUnits && <div>Получено {units(r.receivedUnits)} USDT</div>}
           {r.amlStatus && r.amlStatus!=='required' && <div>
-            {r.amlProvider==='manual_business_v1' && r.amlStatus==='pending'
+            {(r.amlProvider==='manual_business_v1'||r.amlProvider==='manual_business_topup_v1') && r.amlStatus==='pending'
               ? <a href="/admin/surf-risk">Ожидает ручной проверки · Risk &amp; Compliance</a>
               : labels['aml_'+r.amlStatus] || 'Проверка выполняется'}
             {r.scorechainMinimum != null && <div>Scorechain · {

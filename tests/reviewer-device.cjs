@@ -202,6 +202,11 @@ test('a replacement proves its exact case and keeps both signing keys usable in 
   assert.equal(used,spki);
   assert.equal(valid(['manual_business_v1',input.scope,report.at,'hold',...['one','two','three'].map(digest)],
     spki,report.signature),true);
+  const domain='manual_business_topup_v1';
+  const {report:funding}=await reloaded.signOnDevice({...input,domain});
+  const payloadFields=[input.scope,funding.at,'hold',...['one','two','three'].map(digest)];
+  assert.equal(valid([domain,...payloadFields],spki,funding.signature),true);
+  assert.equal(valid(['manual_business_v1',...payloadFields],spki,funding.signature),false);
   const restored=device(original);
   assert.equal(await restored.inspectReviewerKey(bound),'mismatch');
   assert.equal((await restored.signOnDevice({...input,backup})).spki,spki);
