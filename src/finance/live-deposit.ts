@@ -239,7 +239,8 @@ export async function createLiveDeposit(
   const direct = !topup && input.slug===businessProduct && directBusinessIssue() &&
     (pinned || process.env.SURF_BUSINESS_AML_MANDATE!==undefined);
   const config = await receivingConfig(app,direct);
-  if (direct && !await receiptLedgerReady(app.db.connection)) throw unavailable();
+  if (direct && !await receiptLedgerReady(app.db.connection))
+    throw new errors.ValidationError('Business invoice unavailable.');
   const store = app.db.query(deposits);
   // Top-ups inherit the owned card's product, never a caller-supplied slug.
   const target = topup && typeof input.cardReference === 'string' && orderReference.test(input.cardReference)

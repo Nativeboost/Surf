@@ -362,6 +362,7 @@ function checkoutFixture() {
     if(name==='events'||name==='claims'){
       const rows=name==='events'?state.events:[state.claim,...(state.extraClaims??[])].filter(Boolean);
       return {
+        count:async({where})=>rows.filter(r=>matches(r,where)).length,
         findOne:async({where})=>rows.find(row=>matches(row,where))??null,
         findMany:async({where,limit,select})=>rows.filter(row=>matches(row,where)).slice(0,limit)
           .map(row=>select?Object.fromEntries(select.map(key=>[key,row[key]])):row),
@@ -1080,6 +1081,7 @@ withPilot('a pre-bound reviewer can handle a renewed Business receipt only after
   const funding=async(who=reviewer)=>(await setup.reviewSetup(db,who)).trxFundingAddress;
   assert.equal(await funding(),undefined);
   state.row.sweepState='waiting_gas';
+  assert.equal(await review.signedReceiptReady(db,state.row),true);
   assert.equal(await funding(),'fixture-11');
   assert.equal(await funding(otherAdmin),undefined);
   state.resources=undefined;
@@ -1118,6 +1120,19 @@ withPilot('direct Business skips gas lookup without skipping the two signed deci
   }
   assert.equal(evidence.manualCleared(state.row),true);
   state.row.sweepState='waiting_gas';
+  assert.equal(await review.signedReceiptReady(db,state.row),true);
+  state.extraClaims=[{orderReference:state.row.reference,orderSlot:state.row.reference+':treasury',
+    transferKey:'tron-mainnet:'+'a'.repeat(64)+':0'}];
+  assert.equal(await review.signedReceiptReady(db,state.row),false);
+  state.extraClaims=[];
+  for(const delta of [{signedSweep:{}},{sweepState:'broadcast'},{issuerAttempts:1},
+    {additionalPaymentReview:true},{refundTxId:'f'.repeat(64)},{paymentReviewReason:'receipt_conflict'}])
+    assert.equal(await review.signedReceiptReady(db,{...state.row,...delta}),false);
+  const event=state.events.find(e=>e.eventKind==='aml_queued');
+  event.details.tatumSender='flagged';
+  assert.equal(await review.signedReceiptReady(db,state.row),false);
+  event.details.tatumSender='not_listed';
+  assert.equal(await review.signedReceiptReady(db,state.row),true);
   const before=structuredClone(state.row);
   const signed=await inspect();
   assert.equal(signed.reviewComplete,true);
