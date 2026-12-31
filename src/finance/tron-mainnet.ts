@@ -21,13 +21,17 @@ function stage(path:string) {
 }
 
 class TatumFailure extends Error {
+  readonly historyQuota:boolean;
   constructor(path:string,reason:'transport'|'timed out'|'json'|'Invalid Tatum history'|'Invalid Tatum transaction'|'Solid receipt is not available yet'|'key unavailable'|number) {
     super('Tatum '+stage(path)+' '+(typeof reason==='number' ? 'HTTP '+reason : reason));
+    this.historyQuota = reason===402 && stage(path)==='history-in';
   }
 }
 
+class GridFailure extends Error {}
+
 export function tronFailure(error:unknown) {
-  return error instanceof TatumFailure ? error.message : 'local verification';
+  return error instanceof TatumFailure || error instanceof GridFailure ? error.message : 'local verification';
 }
 
 async function tatumResponse(path: string, body?: object) {
@@ -140,4 +144,67 @@ export async function mainnetTransfers(address: string, openedAt: string, destin
     transfers.push(...await confirmedTransfers(id,destination ?? address));
   }
   return { transfers: transfers.filter(t => t.at >= Date.parse(openedAt) && (!destination || t.from===addressHex(address))), overflow:false };
+}
+
+// This reader cannot discover a new payment. Its only inputs from the signed
+// order are an already public address and transaction hash. No API credentials.
+async function gridRead<T>(kind:'history'|'receipt',value:string):Promise<T> {
+  const history=kind==='history';
+  const path=history
+    ? '/v1/accounts/'+value+'/transactions/trc20?only_confirmed=true&contract_address='+contract+'&limit=20'
+    : '/walletsolidity/gettransactioninfobyid';
+  const response=await fetch('https://api.trongrid.io'+path,{
+    method:history?'GET':'POST',redirect:'error',signal:AbortSignal.timeout(7000),
+    ...(history?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({value})}),
+  }).catch(()=>{throw new GridFailure('TronGrid '+kind+' unavailable');});
+  if(response.status!==200) {
+    await response.body?.cancel().catch(()=>{});
+    throw new GridFailure('TronGrid '+kind+' HTTP '+response.status);
+  }
+  try {return await response.json() as T;}
+  catch {throw new GridFailure('TronGrid '+kind+' json');}
+}
+
+// Both directions, no time filter. An isolated Surf address must have exactly
+// one USDT event. Never use an explorer's summary alone as settlement evidence.
+async function gridReceipt(address:string,id:string) {
+  if(!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address) || !word.test(id))
+    throw new GridFailure('TronGrid invalid reference');
+  const history=await gridRead<{success:boolean;meta?:{at:number;page_size:number;fingerprint?:string;links?:{next?:string}};
+    data?:{transaction_id:string;type:string;from:string;to:string;value:string;block_timestamp:number;
+      token_info?:{address:string;decimals:number}}[]}>('history',address);
+  const meta=history?.meta;
+  if(history?.success!==true || !meta || !Number.isSafeInteger(meta.at) || Math.abs(Date.now()-meta.at)>120000 ||
+      !Array.isArray(history.data) || !history.data.length || meta.page_size!==history.data.length ||
+      meta.fingerprint || meta.links?.next)
+    throw new GridFailure('TronGrid incomplete history');
+  if(history.data.length!==1) return null;
+  const entry=history.data[0];
+  if(entry?.type!=='Transfer' || entry.token_info?.address!==contract || entry.token_info.decimals!==6 ||
+      entry.transaction_id!==id || entry.to!==address || entry.from===address || entry.value!=='5000000')
+    return null;
+  // Keep the two reads in separate rate windows on the public mainnet node.
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  const receipt=await gridRead<Receipt>('receipt',id);
+  if(!receipt?.id || !Array.isArray(receipt.log) || !receipt.receipt?.result)
+    throw new GridFailure('TronGrid receipt unavailable');
+  const senderTopic=addressHex(address).padStart(64,'0');
+  if(receipt.log.some(log=>log.address?.toLowerCase()===addressHex(contract) &&
+      log.topics?.[0]?.toLowerCase()===event && log.topics[1]?.toLowerCase()===senderTopic)) return null;
+  const transfers=receiptTransfers(receipt,id,address);
+  const tx=transfers[0];
+  if(transfers.length!==1 || tx.units!==5000000n || tx.at!==entry.block_timestamp ||
+      tx.from!==addressHex(entry.from)) return null;
+  return tx;
+}
+
+export async function signedReceiptHistory(address:string,openedAt:string,id:string) {
+  const incoming=await mainnetTransfers(address,openedAt).catch(error=>{
+    if(error instanceof TatumFailure && error.historyQuota) return null;
+    throw error;
+  });
+  if(!incoming) return {source:'trongrid',tx:await gridReceipt(address,id)};
+  if(incoming.overflow || incoming.transfers.length!==1) return {source:'tatum',tx:null};
+  const outgoing=await transferHistory(address,Date.parse(openedAt),true);
+  return {source:'tatum',tx:outgoing.overflow || outgoing.ids.size ? null : incoming.transfers[0]};
 }
