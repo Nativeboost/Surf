@@ -21,7 +21,7 @@ function stage(path:string) {
 }
 
 class TatumFailure extends Error {
-  constructor(path:string,reason:'transport'|'timeout'|'json'|'Invalid Tatum history'|'Invalid Tatum transaction'|'Solid receipt is not available yet'|'key unavailable'|number) {
+  constructor(path:string,reason:'transport'|'timed out'|'json'|'Invalid Tatum history'|'Invalid Tatum transaction'|'Solid receipt is not available yet'|'key unavailable'|number) {
     super('Tatum '+stage(path)+' '+(typeof reason==='number' ? 'HTTP '+reason : reason));
   }
 }
@@ -41,7 +41,10 @@ async function tatumResponse(path: string, body?: object) {
       headers: { 'Content-Type': 'application/json', 'x-api-key': key },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(7000), redirect: 'error',
-    }).catch(error=>{throw new TatumFailure(path,error?.name==='TimeoutError' ? 'timeout' : 'transport');});
+    }).catch(error=>{
+      const timedOut=error?.name==='TimeoutError' || /timed out/i.test(error?.message ?? '');
+      throw new TatumFailure(path,timedOut ? 'timed out' : 'transport');
+    });
     if (response.ok) return response;
     const retry=response.headers?.get('retry-after') ?? '1';
     await response.body?.cancel().catch(()=>{});
