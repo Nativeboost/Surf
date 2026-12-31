@@ -12,6 +12,12 @@ The optional direct path uses the 5 USDT already held at the dedicated Surf addr
 
 Returning to `verify` pauses new issuer requests on custody orders. Explicit `false` keeps the legacy treasury path for uncollected payments. Their status checks continue. A daily read after a terminal issuer outcome records a later treasury transfer only if it exists. Refunds still require actual treasury evidence. Flex+ and top-ups keep their existing controls.
 
+### Applying production settings
+
+The operator controls `SURF_BUSINESS_DIRECT_ISSUE` in the production Worker dashboard. Keep it out of the committed `vars`. Wrangler uses [keep_vars](https://developers.cloudflare.com/workers/wrangler/configuration/#source-of-truth) to retain dashboard variables across code releases. Remove obsolete dashboard variables there explicitly.
+
+Strapi reads its environment at container start. A Worker version at 100% can still route to an older running CMS process. After a flag change, verify the start time of the **cms** instance and the effective mode in Risk & Compliance. Roll out the container if needed. This applies to pausing as well as enabling issuance. Check the original order in Sales after the scheduled reconciliation. Never retry by creating a second order.
+
 ## Dashboard states before activation
 
 The dashboard accepts simulated sales, Nile transfers and test top-ups only when `SURF_PROVIDER_MODE=sandbox` and neither invitation identifier matches the caller. In other modes the server rejects test requests and omits test data without deleting it. A public catalog price does not authorize a live order.
