@@ -4,7 +4,7 @@ import { directBusinessIssue } from './manual-aml-evidence';
 import { businessProduct, businessSubsidyLimit, pilotProduct, flexProduct, issuanceConfig, liveOrders, paidCheckout, releasablePayment, confirmedOrderFunds } from './paid-card-policy';
 import { transition } from './payment-events';
 import { paidKeyAllows } from './issuers/paid-key';
-import { IssuerRequestError } from './issuers/contract';
+import { CardIssueDenied, IssuerRequestError } from './issuers/contract';
 import { izipayPaidCard } from './issuers/izipay';
 import { storedCardId } from './issuers/registry';
 import { ledgerEnabled, markIssuerBalanceForRefresh } from './customer-ledger';
@@ -15,7 +15,8 @@ const leaseTime = 2 * minute;
 const attemptLimit = 3;
 const reviewAfter = 60 * minute;
 const webhookProvider = 'izipay-paid-flex';
-const reconcilableReviews = ['issuer_confirmation_unavailable','issuer_unavailable'];
+const deniedReviews = ['card_type_closed', 'issuer_forbidden'];
+const reconcilableReviews = ['issuer_confirmation_unavailable','issuer_unavailable', ...deniedReviews];
 
 const fundedOrder = {
   checkoutKind: paidCheckout, productSlug: { $in: [flexProduct, businessProduct] }, issuerProvider: 'izipay',
@@ -142,10 +143,16 @@ export async function reconcilePaidCards(app: Core.Strapi) {
     // Persist only bounded diagnostic fields. The issuer payload may contain card details.
     let phase: 'lookup' | 'terms' | 'issue' | 'local' = 'local';
     const evidence: Record<string, unknown> = {};
-    const finish = (kind: string, data: Record<string, unknown> = pending) =>
+    const finish = (kind: string, data: Record<string, unknown> = pending, details: Record<string, unknown> = {}) =>
       transition(app, id, kind, {
         where, data: { issuerCheckAt: null, ...data, issuerLease: null },
-      }, evidence);
+      }, { ...evidence, ...details });
+    // Keep an explicit rejection across failed or empty status reads. A signed
+    // webhook can still wake the order immediately for read-only reconciliation.
+    const denied = readOnly && deniedReviews.includes(row.issuerReviewReason);
+    const deferDenied = () => finish('issuer_check_deferred', {
+      issuerState: 'issuer_review', issuerCheckAt: new Date(Date.now() + 24 * 60 * minute),
+    });
     const review = (reason: string) => finish('issuer_review', {
       issuerState: 'issuer_review', issuerReviewReason: reason,
       ...(row.issuerAttempts && reconcilableReviews.includes(reason) ? {issuerCheckAt:new Date(Date.now()+10*minute)} : {}),
@@ -180,7 +187,8 @@ export async function reconcilePaidCards(app: Core.Strapi) {
           continue;
         }
         if (match.state !== 'absent' || overdue || readOnly || row.issuerAttempts >= attemptLimit) {
-          if (readOnly || overdue || (match.state === 'absent' && row.issuerAttempts >= attemptLimit))
+          if (denied && match.state !== 'pending') await deferDenied();
+          else if (readOnly || overdue || (match.state === 'absent' && row.issuerAttempts >= attemptLimit))
             await review('issuer_confirmation_unavailable');
           else await finish('issuer_waiting');
           continue;
@@ -226,13 +234,20 @@ export async function reconcilePaidCards(app: Core.Strapi) {
         await finish('issuer_accepted', { ...pending, issuerCardId, issuerFeeCents: receipt.feeCents });
       }
     } catch (error) {
+      if (error instanceof CardIssueDenied) {
+        await finish('issuer_denied', {
+          issuerState: 'issuer_review', issuerReviewReason: error.reason,
+          issuerCheckAt: new Date(Date.now() + 24 * 60 * minute),
+        }, { issuerHttpStatus: 403 });
+        continue;
+      }
       evidence.issuerStage = phase;
       evidence.issuerFailure = error instanceof IssuerRequestError ? error.kind : 'unverified';
       if (error instanceof IssuerRequestError && error.status != null &&
           Number.isInteger(error.status) && error.status >= 100 && error.status <= 599)
         evidence.issuerHttpStatus = error.status;
-      // A failed read must never move a review back into the submission queue.
-      if (readOnly || overdue) await review('issuer_confirmation_unavailable');
+      if (denied) await deferDenied();
+      else if (readOnly || overdue) await review('issuer_confirmation_unavailable');
       else await finish('issuer_reconciliation_needed');
     }
   }

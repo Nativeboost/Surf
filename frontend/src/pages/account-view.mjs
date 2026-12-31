@@ -1,4 +1,9 @@
-function invoiceStatus(state) {
+function invoiceStatus(state, issuerBlock) {
+  if (state === 'issuer_review') {
+    if (issuerBlock === 'card_type_closed') return 'Payment received. The issuer has stopped issuing new Business cards.';
+    if (issuerBlock === 'issuer_forbidden') return 'Payment received. The issuer blocked this card request.';
+    return 'Payment received · Card issuance unconfirmed';
+  }
   if (state === 'topup_pending') return 'Payment settled · Waiting for card top-up';
   if (state === 'topup_credited') return 'Top-up credited';
   if (state === 'topup_review') return 'Top-up under review';
@@ -8,7 +13,7 @@ function invoiceStatus(state) {
     aml_pending:'Transfer received · Verifying payment', treasury_pending:'Payment verified · Waiting for settlement',
     payment_received:'Payment received', paid:'Payment confirmed · Active · Sandbox',
     issuer_pending:'Payment settled · Waiting for card issuance', issuing:'Payment settled · Issuing card',
-    issuer_review:'Payment settled · Checking with the issuer', issuer_failed:'Card issuance failed · Refund under review',
+    issuer_failed:'Card issuance failed · Refund under review',
     issued:'Payment settled · Card issued', review:'Payment under review', refunded:'Refund confirmed',
     simulated_active:'Payment received · Test card active', expired:'Invoice expired',
   };
@@ -30,8 +35,11 @@ function businessStatus(order) {
   if (order.state === 'aml_pending' && order.productSlug === 'apple-google-pay' &&
       order.purpose !== 'topup' && order.totalCents === 500)
     return '5.00 USDT received · Verifying payment (manual review)';
-  return invoiceStatus(order.state);
+  return invoiceStatus(order.state,order.issuerBlock);
 }
+
+// The issuer may return a decision while the public state remains issuer_review.
+const invoiceVersion = invoice => invoice.reference + invoice.state + (invoice.issuerBlock ?? '');
 
 const transferNotice = 'Surf holds your transfer until review is complete. Refunds are not automatic.';
 
@@ -351,8 +359,8 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         const changed = data.state === 'paid' || (previousState !== undefined && data.state !== previousState &&
           ['review','issuer_failed','issuer_review','refunded','topup_credited'].includes(data.state));
         previousState = data.state;
-        if (changed && settled.current !== invoiceId+data.state) {
-          settled.current = invoiceId+data.state;
+        if (changed && settled.current !== invoiceVersion(data)) {
+          settled.current = invoiceVersion(data);
           onAccountChanged?.();
         }
       } catch(e) {
@@ -385,10 +393,10 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     if (!managed || !account?.liveOnly || !invoiceId || invoice?.reference !== invoiceId ||
         invoice.mode !== 'tron_mainnet' || invoice.productSlug !== 'apple-google-pay' ||
         invoice.purpose === 'topup' || invoice.totalCents !== 500 ||
-        !['received','aml_pending','treasury_pending','issuer_pending','issuing'].includes(invoice.state) ||
-        settled.current === invoiceId+invoice.state ||
-        issueOrders(account,500).some(p=>p.reference===invoiceId && p.state===invoice.state)) return;
-    settled.current = invoiceId+invoice.state;
+        !['received','aml_pending','treasury_pending','issuer_pending','issuing','issuer_review','issuer_failed'].includes(invoice.state) ||
+        settled.current === invoiceVersion(invoice) ||
+        issueOrders(account,500).some(p=>invoiceVersion(p)===invoiceVersion(invoice))) return;
+    settled.current = invoiceVersion(invoice);
     onAccountChanged?.();
   }, [account,invoice,invoiceId,managed,onAccountChanged]);
   React.useEffect(() => {
@@ -983,6 +991,7 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const method=live ? mainnet : sim ? simulation : methods[0];
     const businessPayment = !invoice && buy === 'apple-google-pay' && (paid || pending);
     const businessInvoice = live && !topupInvoice && hasWallet(invoice);
+    const issuanceReview = businessInvoice && invoice.state === 'issuer_review';
     const issuedBusiness = businessInvoice && invoice.state === 'issued';
     // Issuance and card availability are independent. An issued card can be
     // frozen, or the portfolio may not yet include this invoice's card.
@@ -1110,9 +1119,15 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
           businessInvoice && state==='checking' ? finalCheck(invoiceCheckedAt) :
           businessInvoice && state==='awaiting' && !awaiting ? 'Check payment details before sending funds.' :
           businessInvoice && state==='aml_pending' && invoice.asset==='USDT' && invoice.network==='TRON' ? businessStatus(invoice) :
-          state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state)),
+          state==='simulated_active'?'Payment received · Test card active':invoiceStatus(state,invoice.issuerBlock)),
         businessInvoice && ['received','aml_pending','review'].includes(state) &&
           h('p',{className:C.paymentNote},'Your transfer is on hold for review. Do not send another payment.'),
+        issuanceReview && h(React.Fragment,null,
+          h('p',{className:C.paymentNote},'Your payment is recorded against this order. No further payment is due. Contact support with your order number.',
+            h('small',null,'Order ',h('code',{className:C.orderReference},invoice.reference)),
+            invoiceCheckedAt > 0 && h('small',null,lastCheck(invoiceCheckedAt))),
+          link('Contact support','/dashboard/support',C.payAction),
+          act(busy ? 'Refreshing…' : 'Refresh order',()=>refreshInvoice.current?.(),C.backBtn)),
         awaiting && sim && act('Simulate USDT payment',async()=>{const d=await api('simulate',{reference:invoice.reference});setInvoice(d);settled.current=invoice.reference+'paid';onAccountChanged?.();setReload(x=>x+1);},clsBtn),
         businessInvoice && ['allocating','awaiting','checking','received','aml_pending','treasury_pending','issuer_pending','issuing'].includes(state) &&
           act(busy ? 'Checking…' : 'Check payment',()=>refreshInvoice.current?.(),C.payAction),
@@ -1128,13 +1143,13 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
     const step=(label,active)=>h('span',{className:active?C['steps--active']:undefined,'aria-current':active?'step':undefined},label);
     const businessTitle = active ? 'Your Business card is ready' :
       issued?.status === 'frozen' ? 'Your Business card is frozen' : 'Business card issued';
-    return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},issuedBusiness ? businessTitle : invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
+    return h(React.Fragment,null,h('header',{className:C.header},h('h1',{className:C.title},issuedBusiness ? businessTitle : issuanceReview ? 'Business order' : invoice ? (topupInvoice ? 'Top-up invoice' : 'Payment invoice') : 'Pay with crypto'),
       h('p',{className:C.subtitle},issuedBusiness ? 'Payment confirmed · 1 card issued' : businessInvoice || businessPayment ? 'Business · 1 card' : invoice ? (topupInvoice ? 'USDT payment details for your card top-up.' : 'Payment details for your card order.') : 'Choose the asset and network you’ll pay with.',
         hideBalancesByDefault && issuedBusiness && issued?.canReadBalance && balanceToggle()),
-      h('p',{className:C.steps},step('01 Card',false),' — ',step('02 Payment',!complete),' — ',step('03 Done',complete))),
+      h('p',{className:C.steps},step('01 Card',false),' — ',step(issuanceReview ? '02 Card issuance' : '02 Payment',!complete),' — ',step('03 Done',complete))),
       issuedBusiness ? h('div',{className:C.grid,'data-payment':true},body,issued && issuedCard(issued)) :
       h('div',{className:C.grid,'data-payment':businessInvoice || !invoice && (paid || pending) || undefined},mobile && body,summary(invoice ?? product,topupInvoice ? 'Card top-up' : units+(units===1?' card':' cards'),topupInvoice ? 'Payment amount' : live || (!invoice && (paid || pending)) ? 'Card price' : 'Issuance fee','$'+currency(!invoice && (paid || pending) ? displayCents : total),
-        pending ? null : topupInvoice ? 'The issuer credits your card after Surf verifies and receives the payment.' : live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
+        pending || issuanceReview ? null : topupInvoice ? 'The issuer credits your card after Surf verifies and receives the payment.' : live || (!invoice && paid) ? 'Card issuance starts after Surf verifies and receives the payment.' : 'Your card activates automatically once payment is confirmed.',link('← Back to cards',shop,C.backBtn)),!mobile && body));
   }
   const fundingNotice = query.has('funded') && account?.lastFundingReference===query.get('funded') &&
     h('div',{className:H.receiptNotice,role:'status'},
@@ -1183,16 +1198,33 @@ export default function SurfDashboardRoute({ React, Shell, Icon, H, F = H, C, Ca
         act('Check price',retry,C.checkPrice,portfolio?.isFetching),
         routeLink('/dashboard/support',C.supportLink,'Contact support')));
     const singlePilotCard = account?.liveOnly && account.liveCards?.length > 0;
+    const paidBusiness = businessOrder && ['issuing','issuer_pending','issuer_review','issuer_failed'].includes(businessOrder.state);
+    const purchases = account?.livePurchases ?? [];
+    const expiredOrders = account?.liveOnly ? issueOrders(account,500).filter(order => order.state === 'expired') : [];
+    const currentOrders = purchases.filter(order => !expiredOrders.includes(order) && !(paidBusiness && order === businessOrder));
+    const invoiceLink = order => h('p',{key:order.reference},
+      link((order.purpose === 'topup' ? 'Top-up' : planFor(order).title)+' · '+currency(order.totalCents)+' USDT · '+
+        (expiredOrders.includes(order) ? '…'+order.reference.slice(-8) : invoiceStatus(order.state,order.issuerBlock)),
+        shop+'?invoice='+encodeURIComponent(order.reference),C.changeMethodBtn));
     const accountFooter = h('div',{'data-surf-owned':true},
       !mobile && unavailable && purchaseNotice,
       error && h('p',{role:'alert'},error,' ',act('Retry',retry)),
       fundingNotice,
       singlePilotCard && liveCards(),
-      account?.livePurchases?.length > 0 && area('Live payment invoices',account.livePurchases.map(p =>
-        h('p',{key:p.reference},link((p.purpose === 'topup' ? 'Top-up' : planFor(p).title)+' · '+currency(p.totalCents)+' USDT · '+invoiceStatus(p.state),
-          shop+'?invoice='+encodeURIComponent(p.reference),C.changeMethodBtn)))),
+      paidBusiness && h('section',{className:C.methodCard,'aria-label':'Business order'},
+        h('div',{className:CardArtwork ? C.issuedHeading : undefined},
+          CardArtwork && h(CardArtwork,{variant:'wallet',className:C.issuedArt,network:'mastercard'}),
+          h('div',null,
+            h('h1',{className:C.methodCard__title},'Business · ',h('span',{style:{whiteSpace:'nowrap'}},currency(businessOrder.totalCents)+' USDT')),
+            h('p',{role:'status'},businessStatus(businessOrder)),
+            h('p',null,'No further payment is due.'))),
+        link('View order',shop+'?invoice='+businessOrder.reference,C.payAction),
+        businessOrder.state === 'issuer_review' && link('Contact support','/dashboard/support',C.backBtn)),
+      currentOrders.length > 0 && area('Live payment invoices',currentOrders.map(invoiceLink)),
+      expiredOrders.length > 0 && h('details',{className:C.expiredOrders},
+        h('summary',null,'Expired invoices ('+expiredOrders.length+')'),expiredOrders.map(invoiceLink)),
       !singlePilotCard && liveCards(),owned);
-    if (singlePilotCard) return h(Shell,null,accountFooter);
+    if (singlePilotCard || paidBusiness) return h(Shell,null,accountFooter);
     return h(Catalog,{catalog,onCheckout:sandbox ? undefined : openPlan,
       purchaseNotice:(mobile || invitation || showOrder) && purchaseNotice,accountFooter});
   }

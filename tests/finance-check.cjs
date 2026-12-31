@@ -5,6 +5,8 @@ const { readProvider } = require('../dist/src/finance/provider.js');
 require('./issuer-api.cjs');
 require('./izipay-pilot-check.cjs');
 require('./business-key.cjs');
+require('./issuer-decline.cjs');
+require('./business-receipts.cjs');
 require('./pilot-mail.cjs');
 require('./business-review-setup.cjs');
 require('./reviewer-device.cjs');

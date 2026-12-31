@@ -10,6 +10,7 @@ import { fundingPreview } from './funding-simulation';
 import { screeningStatus } from './deposit-scheduler';
 import { approveOverpayment } from './overpayment';
 import { linkTopUpReceipt } from './live-card-topup';
+import { recordBusinessClosure } from './business-issuer-closure';
 import { recordPaidCardRefund } from './paid-card-refund';
 import { setupReceivingWallet, walletStatus } from './receiving-wallet';
 import { flagPayment, liveSales } from './manual-activation';
@@ -159,6 +160,15 @@ export function registerFinance(strapi: Core.Strapi) {
         async handler(ctx:Context) {
           requireFinanceAdmin(ctx);
           ctx.body=await approveOverpayment(strapi,ctx.params.reference,ctx.request.body??{},'admin:'+ctx.state.user.id);
+        },
+      },
+      {
+        method:'POST',path:'/surf-finance/live-sales/:reference/issuer-closure',info:{type:'admin'},
+        config:{policies:['admin::isAuthenticatedAdmin']},
+        async handler(ctx:Context) {
+          requireFinanceAdmin(ctx);
+          const { requestId, attested } = (ctx.request.body ?? {}) as { requestId?:unknown; attested?:unknown };
+          ctx.body = await recordBusinessClosure(strapi,ctx.params.reference,requestId,attested,'admin:'+ctx.state.user.id);
         },
       },
       {

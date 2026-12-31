@@ -152,6 +152,22 @@
 .paymentNote { margin: 14px 0 0; color: #555a6a; font-size: 14px; line-height: 1.45; }
 .paymentNote strong { display: block; margin-bottom: 4px; color: #5238b4; font-size: 13px; }
 .paymentNote small { display: block; margin-top: 6px; color: #676d7b; font-size: 12px; }
+.orderReference { overflow-wrap: anywhere; user-select: all; }
+.payAction + .backBtn {
+  margin-top: 8px;
+  border: 0;
+  color: #5238b4;
+  cursor: pointer;
+}
+.payAction + .backBtn:disabled { opacity: .65; cursor: wait; }
+.expiredOrders {
+  margin-block: 12px 20px;
+  color: var(--color-muted);
+  font-size: 14px;
+}
+.expiredOrders summary { padding-block: 12px; cursor: pointer; }
+.expiredOrders p { margin: 0; }
+.expiredOrders a { display: inline-block; margin: 0; padding-block: 10px; }
 .transferNote { margin: 6px 0 0; font-size: 13px; line-height: 1.4; color: #44318f; }
 .successMark {
   display: grid;

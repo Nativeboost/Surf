@@ -65,7 +65,7 @@ function Transactions({ cards, planFor, currency, hidden, invoices, invoiceStatu
             <a href={'/dashboard/cards?invoice=' + encodeURIComponent(item.reference)}>
               {planFor(item).title} · {topup ? 'Top-up' : 'Issuance fee'}
             </a>
-            <span>{invoiceStatus(item.state)}</span>
+            <span>{invoiceStatus(item.state, item.issuerBlock)}</span>
           </span>
           <time dateTime={item.openedAt}>{Number.isFinite(+date) && dateFormat.format(date)}</time>
           <strong className={styles.invoiceAmount}>{hidden ? '••••••' : currency(item.totalCents) + ' USDT'}

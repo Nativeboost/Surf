@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useFetchClient } from '@strapi/strapi/admin';
 
 const labels:Record<string,string>={take:'Взято в работу',release:'Возвращено в очередь',opened:'Счёт создан',expired:'Срок истёк',accepted:'Платёж принят',review:'На сверке',
-  issuer_reserved:'Заказ взят в обработку',issuer_request:'Попытка выпуска',issuer_pending:'Ожидание эмитента',
-  issuer_reconciliation_needed:'Нет подтверждения операции',issuer_review:'Сверка с эмитентом',
-  issuer_waiting:'Ожидание подтверждения',issuer_accepted:'Получен идентификатор карты',issuer_issued:'Карта выпущена',
-  issuer_failed:'Эмитент сообщил об ошибке выпуска',
   business_rescreen_queued:'Перевод направлен на автоматическую проверку',business_received:'Платёж подтверждён на адресе Surf',
+  issuer_request:'Попытка выпуска',issuer_denied:'Эмитент отклонил запрос',
+  issuer_closure_attested:'Оператор подтвердил закрытие выпуска по журналу IZIPAY',
+  issuer_check_deferred:'Сверка отложена. Повторный выпуск остановлен',
+  issuer_review:'Сверка с эмитентом',issuer_reconciliation_needed:'Ответ о выпуске не подтверждён',
+  issuer_reserved:'Начата сверка заказа',issuer_issued:'Карта выпущена',
   aml_queued:'В очереди на проверку AML',aml_pending:'Проверка AMLBot',aml_review:'Нужна проверка AML',aml_clear:'Проверка AML пройдена',
   tatum_sender_hold:'Проверка адреса отправителя в Tatum остановила обработку',
   tatum_sender_flagged:'Tatum обнаружил адрес отправителя в списке риска',
@@ -31,11 +32,11 @@ interface Receipt {
     scorechain?:{id?:string;score?:number;reason?:string}};
   owner?:string; mine?:boolean; sweepTxId?:string; openedAt:string;
   history?:{id:number;createdAt:string;eventKind:string;details:{
-    issuerLookup?:string;issuerStage?:string;issuerFailure?:string;issuerHttpStatus?:number;
-    tatumSender?:'not_listed'|'flagged'|'unavailable';actor?:string;reviewer?:string;attemptTx?:string;sweepTxId?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
+    issuerLookup?:string;issuerStage?:string;issuerFailure?:string;
+    issuerHttpStatus?:number;issuerRequestId?:string;tatumSender?:'not_listed'|'flagged'|'unavailable';actor?:string;reviewer?:string;attemptTx?:string;sweepTxId?:string;treasuryTxId?:string;txId?:string;receivedUnits?:string;creditUnits?:string}}[];
   reference:string; productName:string; customerEmail:string; address:string; txId?:string; treasuryTxId?:string; sweepState?:string; treasuryAddress?:string; receivedUnits?:string;
   creditUnits?:string; reviewedBy?:string; reviewedAt?:string; checkoutKind?:string; paymentReviewReason?:string;
-  issuerState:string; issuerReviewReason?:string; issuerFeeCents?:number; refundTxId?:string; refundedAt?:string;
+  productSlug?:string; issuerState:string; issuerReviewReason?:string; issuerFeeCents?:number; refundTxId?:string; refundedAt?:string;
   topupReceiptId?:string; topupCreditCents?:number; topupObservedCents?:number;
   paidAt?:string; totalCents:number; paymentState:string; activated:boolean; additionalPaymentReview?:boolean;
 }
@@ -47,6 +48,11 @@ interface Result {
   count:number; paidCount:number; paidCents:number; rows:Receipt[]; refundedUnits:string;
 }
 const states:Record<string,string> = {allocating:'Подготовка адреса',confirmed:'Оплачен',received:'Получено на адрес заказа',awaiting:'Ожидается перевод',expired:'Срок истёк',review:'На сверке'};
+const issueReasons:Record<string,string> = {
+  card_type_closed:'IZIPAY закрыл выпуск этого типа карт. Оплата сохранена. Повторный выпуск остановлен.',
+  issuer_forbidden:'IZIPAY отклонил запрос. Проверьте ответ в журнале API. Повторный выпуск остановлен.',
+  issuer_confirmation_unavailable:'Эмитент не подтвердил выпуск. Сверьте номер заказа с журналом IZIPAY. Не создавайте второй заказ.',
+};
 const issuerStates:Record<string,string> = {not_requested:'Ожидает подтверждения расчёта',issuing:'Запрос отправляется',
   issuer_pending:'Ожидает эмитента',issuer_review:'Сверка с эмитентом',issuer_failed:'Требуется сверка возврата',issued:'Карта выпущена'};
 const usdt = (cents:number) => (cents/100).toFixed(2)+' USDT';
@@ -135,15 +141,15 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
             {r.history?.map(({id,createdAt,eventKind,details:d})=>{
               const tx=d.attemptTx || d.treasuryTxId || (eventKind==='signed'?d.sweepTxId:undefined) || d.txId;
               return <p key={id}>{new Date(createdAt).toLocaleString('ru-RU')} · {labels[eventKind] || eventKind}
-                {d.issuerLookup && <><br/>{lookupLabels[d.issuerLookup]}</>}
-                {d.issuerStage && d.issuerFailure && <><br/>{stageLabels[d.issuerStage]} · {failureLabels[d.issuerFailure]}
-                  {d.issuerHttpStatus && <> · HTTP {d.issuerHttpStatus}</>}</>}
                 {d.receivedUnits && <><br/>Получено по заказу {units(d.receivedUnits)} USDT</>}
                 {d.tatumSender==='not_listed' && <><br/>Tatum · адрес отправителя не найден в проверенных списках риска</>}
                 {d.tatumSender==='flagged' && <><br/>{labels.tatum_sender_flagged}</>}
                 {d.tatumSender==='unavailable' && <><br/>{labels.tatum_sender_unavailable}</>}
                 {d.creditUnits && <> · Долг {units(d.creditUnits)} USDT</>}
                 {eventKind==='approved' && <> · {d.reviewer}</>}{d.actor && <> · {d.actor}</>}
+                {d.issuerLookup && <><br/>{lookupLabels[d.issuerLookup]}</>}
+                {d.issuerStage && d.issuerFailure && <><br/>{stageLabels[d.issuerStage]} · {failureLabels[d.issuerFailure]}</>}
+                {d.issuerHttpStatus && <> · HTTP {d.issuerHttpStatus}</>}{d.issuerRequestId && <> · IZIPAY №{d.issuerRequestId}</>}
                 {tx && <a href={'https://tronscan.org/#/transaction/'+tx} target="_blank" rel="noreferrer"> TX ↗</a>}</p>;
             })}
           </details></td>
@@ -183,11 +189,20 @@ export default function LiveSales({reconciliation=false}:{reconciliation?:boolea
           {r.paidAt && <small>{new Date(r.paidAt).toLocaleString('ru-RU')}</small>}</td>
         <td>{r.refundedAt ? 'Возврат подтверждён' : r.checkoutKind==='izipay_topup' ? (r.issuerState==='funded' ? 'Пополнение зачислено' : 'Пополнение · '+issuerStates[r.issuerState]) : r.checkoutKind==='paid_izipay' ? (r.sweepState==='custody' && r.issuerState==='not_requested' ? 'В очереди на выпуск' : issuerStates[r.issuerState]) : r.activated ? 'Демо-карта из истории' : '—'}
           {r.issuerFeeCents != null && <div>Эмитент · ${(r.issuerFeeCents/100).toFixed(2)}</div>}
-          {r.issuerReviewReason && !r.refundedAt && <div><small>
-            {r.issuerState==='issuer_review' && r.issuerReviewReason==='issuer_confirmation_unavailable'
-              ? 'Выпуск не подтверждён. Surf проверяет статус без нового запроса на выпуск. Не создавайте второй заказ.'
-              : r.issuerReviewReason}
-          </small></div>}
+          {r.issuerReviewReason && !r.refundedAt && <small>{issueReasons[r.issuerReviewReason] || r.issuerReviewReason}</small>}
+          {r.mine && r.checkoutKind==='paid_izipay' && r.productSlug==='apple-google-pay' && r.sweepState==='custody' &&
+            r.issuerState==='issuer_review' && r.issuerReviewReason==='issuer_confirmation_unavailable' &&
+            !r.refundedAt && r.issuerFeeCents == null && r.history?.filter(e=>e.eventKind==='issuer_request').length===3 &&
+            <form onSubmit={event=>{
+              event.preventDefault();
+              const requestId = String(new FormData(event.currentTarget).get('requestId') ?? '').trim();
+              run(async()=>{ await post('/surf-finance/live-sales/'+r.reference+'/issuer-closure',{requestId,attested:true}); });
+            }}>
+              <label>Номер запроса IZIPAY<input name="requestId" required maxLength={16} pattern="[1-9][0-9]{0,15}" /></label>
+              <label><input type="checkbox" required /> В журнале совпадает client_card_ref и указан отказ 403
+                «This card type is closed for new cards» для mastercard_applepay.</label>
+              <button type="submit" disabled={busy}>Проверить список карт и записать отказ</button>
+            </form>}
           {r.topupReceiptId && <div>IZIPAY · {r.topupReceiptId}</div>}
           {r.topupCreditCents != null && <small>К зачислению ${(r.topupCreditCents/100).toFixed(2)}
             {r.topupObservedCents != null && ` · По данным IZIPAY $${(r.topupObservedCents/100).toFixed(2)}`}</small>}

@@ -517,10 +517,19 @@ export function purchaseState(row: {
   return row.paymentState;
 }
 
+// Expose only customer-facing states. Internal review metadata stays in Sales.
+function businessIssueBlock(row: { productSlug?: string; issuerState: string; paymentState: string },
+  checkoutKind?: string, reason?: string, refundedAt?: string) {
+  if (refundedAt || checkoutKind !== paidCheckout || row.productSlug !== businessProduct ||
+      row.paymentState !== 'confirmed' || row.issuerState !== 'issuer_review') return {};
+  return reason === 'card_type_closed' || reason === 'issuer_forbidden' ? { issuerBlock: reason } : {};
+}
+
 export async function recentLiveDeposits(app: Core.Strapi, buyer: Buyer) {
   const rows = await app.db.query(deposits).findMany({where:{customerRef:buyer.subject},orderBy:{id:'desc'},limit:10,
     select:['reference','productSlug','productName','totalCents','paymentState','issuerState','checkoutKind','amlStatus','amlProvider','sweepState','expiresAt','refundedAt','issuerReviewReason','openedAt','topupObservedCents']});
   return rows.map(({checkoutKind,amlStatus,amlProvider,sweepState,expiresAt,refundedAt,issuerReviewReason,topupObservedCents,...row})=>({
+    ...businessIssueBlock(row, checkoutKind, issuerReviewReason, refundedAt),
     ...(checkoutKind === paidTopUp && row.issuerState === 'funded' ? { creditCents:topupObservedCents } : {}),
     ...row,purpose:checkoutKind === paidTopUp ? 'topup' : 'issue',state:purchaseState({...row,checkoutKind,amlStatus,amlProvider,sweepState,expiresAt,refundedAt,issuerReviewReason}),
   }));
@@ -546,6 +555,7 @@ export async function liveInvoice(app: Core.Strapi, buyer: Buyer, reference: str
   }
   const showAddress = state === 'awaiting' && hasManagedIntake(row.checkoutKind);
   return {reference,mode:'tron_mainnet',state,totalCents:row.totalCents,productName:row.productName,productSlug:row.productSlug,
+    ...businessIssueBlock(row, row.checkoutKind, row.issuerReviewReason, row.refundedAt),
     ...(row.checkoutKind === paidTopUp ? { purpose:'topup', cardReference:row.topupCardReference, creditCents:row.topupCreditCents } : {}),
     quantity:1,network:'TRON',asset:'USDT',expiresAt:row.expiresAt,
     reviewReason:row.paymentReviewReason?.startsWith('tatum_sender_') ? 'payment_review' : row.paymentReviewReason,
